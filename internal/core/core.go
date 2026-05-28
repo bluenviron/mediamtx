@@ -39,6 +39,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/servers/rtmp"
 	"github.com/bluenviron/mediamtx/internal/servers/rtsp"
 	"github.com/bluenviron/mediamtx/internal/servers/srt"
+	"github.com/bluenviron/mediamtx/internal/servers/srtla"
 	"github.com/bluenviron/mediamtx/internal/servers/webrtc"
 	"github.com/bluenviron/mediamtx/internal/ui"
 	"github.com/bluenviron/mediamtx/internal/upgrade"
@@ -256,6 +257,7 @@ type Core struct {
 	webRTCServer    *webrtc.Server
 	srtServer       *srt.Server
 	moqServer       *moq.Server
+	srtlaServer     *srtla.Server
 	api             *api.API
 	ui              *ui.Server
 	confWatcher     *confwatcher.ConfWatcher
@@ -1053,6 +1055,21 @@ func (p *Core) createResources(initial bool) error {
 		p.moqServer = i
 	}
 
+	if p.conf.SRTLA &&
+		p.conf.SRT &&
+		p.srtlaServer == nil {
+		i := &srtla.Server{
+			Address:    p.conf.SRTLAAddress,
+			SRTAddress: p.conf.SRTAddress,
+			Parent:     p,
+		}
+		err = i.Initialize()
+		if err != nil {
+			return err
+		}
+		p.srtlaServer = i
+	}
+
 	if p.conf.API &&
 		p.api == nil {
 		i := &api.API{
@@ -1438,6 +1455,13 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		closeMetrics ||
 		closePathManager
 
+	closeSRTLAServer := newConf == nil ||
+		newConf.SRTLA != p.conf.SRTLA ||
+		newConf.SRTLAAddress != p.conf.SRTLAAddress ||
+		newConf.SRTAddress != p.conf.SRTAddress ||
+		newConf.SRT != p.conf.SRT ||
+		closeSRTServer
+
 	closeAPI := newConf == nil ||
 		newConf.API != p.conf.API ||
 		newConf.APIAddress != p.conf.APIAddress ||
@@ -1496,6 +1520,11 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 	if closeAPI && p.api != nil {
 		p.api.Close()
 		p.api = nil
+	}
+
+	if closeSRTLAServer && p.srtlaServer != nil {
+		p.srtlaServer.Close()
+		p.srtlaServer = nil
 	}
 
 	if closeSRTServer && p.srtServer != nil {
