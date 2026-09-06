@@ -384,7 +384,6 @@ func (pa *path) run() {
 		pa.fallbackHandler.Stop("path is closing")
 	}
 
-
 	if pa.source != nil {
 		if source, ok := pa.source.(*staticsources.Handler); ok {
 			if !pa.conf.SourceOnDemand || pa.onDemandStaticSourceState != pathOnDemandStateInitial {
@@ -1304,15 +1303,18 @@ func (pa *path) executeRemovePublisher() {
 		pa.primaryIsActive = false
 		pa.source = nil
 
-		if pa.fallbackSubStream != nil {
+		switch {
+		case pa.fallbackSubStream != nil:
 			pa.fallbackSubStream.FallbackSwap = true
 			pa.fallbackSubStream.Activate()
 			pa.Log(logger.Info, "primary publisher dropped, fallback source activated")
-		} else if pa.conf.FallbackSourceMode == "ondemand" && !pa.fallbackHandlerRunning {
+
+		case pa.conf.FallbackSourceMode == "ondemand" && !pa.fallbackHandlerRunning:
 			pa.fallbackHandler.Start(false, "")
 			pa.fallbackHandlerRunning = true
 			pa.Log(logger.Info, "primary publisher dropped, starting fallback source")
-		} else if pa.conf.FallbackSourceMode == "preconnect" {
+
+		case pa.conf.FallbackSourceMode == "preconnect":
 			pa.Log(logger.Warn, "primary publisher dropped, waiting for fallback source to connect")
 			pa.setNotAvailable()
 		}
