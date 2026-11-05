@@ -448,3 +448,17 @@ func TestOnListCanceledContext(t *testing.T) {
 	_, err := parseAndConcatenate(ctx, conf.RecordFormatFMP4, segments)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+func TestParseSegmentsCanceled(t *testing.T) {
+	fpath := filepath.Join(t.TempDir(), "2008-11-07_11-22-00-500000.mp4")
+	writeSegment1(t, fpath)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := parseSegments(ctx, []*recordstore.Segment{{
+		Fpath: fpath,
+		Start: time.Date(2008, 11, 7, 11, 22, 0, 500000000, time.Local),
+	}})
+	require.ErrorIs(t, err, context.Canceled)
+}
