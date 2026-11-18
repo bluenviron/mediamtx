@@ -105,3 +105,5 @@ require (
 	google.golang.org/protobuf v1.36.11 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )
+
+replace github.com/bluenviron/gortsplib/v5 => github.com/haydenm315/gortsplib/v5 v5.0.0-20261118153925-dd640ea5b971
