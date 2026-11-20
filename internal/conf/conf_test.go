@@ -776,10 +776,10 @@ func TestConfErrors(t *testing.T) {
 			"'srtPublishPassphrase' can only be used when source is 'publisher'",
 		},
 		{
-			"srtla without srt",
-			"srt: false\n" +
-				"srtla: true\n",
-			"'srt' must be enabled when SRTLA is enabled",
+			"srtla without address",
+			"srtla: true\n" +
+				"srtlaAddress: \"\"\n",
+			"'srtlaAddress' must be set when SRTLA is enabled",
 		},
 		{
 			"all_others aliases",
