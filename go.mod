@@ -13,7 +13,7 @@ require (
 	github.com/bluenviron/gohlslib/v2 v2.4.9
 	github.com/bluenviron/gortmplib v1.0.7
 	github.com/bluenviron/gortsplib/v5 v5.7.2-0.20261207132116-e30010866897
-	github.com/bluenviron/mediacommon/v2 v2.10.1
+	github.com/bluenviron/mediacommon/v2 v2.10.2-0.20261208093140-484d75db9bcc
 	github.com/datarhei/gosrt v0.13.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gin-contrib/pprof v1.5.8
@@ -105,3 +105,5 @@ require (
 	google.golang.org/protobuf v1.36.11 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )
+
+replace github.com/bluenviron/gortsplib/v5 => github.com/poeggi/gortsplib/v5 v5.0.0-20261210052611-6c60f334801c
