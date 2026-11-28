@@ -38,29 +38,36 @@ func parseSegment(ctx context.Context, seg *recordstore.Segment) (*parsedSegment
 }
 
 func parseSegments(ctx context.Context, segments []*recordstore.Segment) ([]*parsedSegment, error) {
-	parsed := make([]*parsedSegment, len(segments))
-
 	// process segments in parallel.
 	// parallel random access should improve performance in most cases.
 	// ref: https://pkolaczk.github.io/disk-parallelism/
-	var g errgroup.Group
-	g.SetLimit(maxParallelSegmentReads)
 
-	for i, seg := range segments {
-		g.Go(func() error {
-			// skip remaining segments when the client is gone.
-			err := ctx.Err()
-			if err != nil {
-				return err
+	workerCount := min(maxParallelSegmentReads, len(segments))
+	parsed := make([]*parsedSegment, len(segments))
+	group, workerCtx := errgroup.WithContext(ctx)
+
+	for worker := range workerCount {
+		group.Go(func() error {
+			for i := worker; i < len(segments); i += workerCount {
+				if err := workerCtx.Err(); err != nil {
+					return err
+				}
+
+				seg, err := parseSegment(workerCtx, segments[i])
+				if err != nil {
+					return err
+				}
+				parsed[i] = seg
 			}
-
-			parsed[i], err = parseSegment(ctx, seg)
-			return err
+			return nil
 		})
 	}
 
-	err := g.Wait()
-	if err != nil {
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
+
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
