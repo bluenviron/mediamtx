@@ -614,21 +614,28 @@ func (p *Core) createResources(initial bool) error {
 	}
 
 	if p.authManager == nil {
+		var pathConfs map[string]*conf.Path
+		if p.conf.HasDeprecatedCredentials {
+			pathConfs = p.conf.Paths
+		}
+
 		p.authManager = &auth.Manager{
-			Method:             p.conf.AuthMethod,
-			InternalUsers:      p.conf.AuthInternalUsersComputed,
-			HTTPAddress:        p.conf.AuthHTTPAddress,
-			HTTPFingerprint:    p.conf.AuthHTTPFingerprint,
-			HTTPExclude:        p.conf.AuthHTTPExclude,
-			JWTJWKS:            p.conf.AuthJWTJWKS,
-			JWTJWKSFingerprint: p.conf.AuthJWTJWKSFingerprint,
-			JWTClaimKey:        p.conf.AuthJWTClaimKey,
-			JWTExclude:         p.conf.AuthJWTExclude,
-			JWTInHTTPQuery:     p.conf.AuthJWTInHTTPQuery,
-			JWTIssuer:          p.conf.AuthJWTIssuer,
-			JWTAudience:        p.conf.AuthJWTAudience,
-			ReadTimeout:        time.Duration(p.conf.ReadTimeout),
-			Parent:             p,
+			Method:                   p.conf.AuthMethod,
+			HasDeprecatedCredentials: p.conf.HasDeprecatedCredentials,
+			InternalUsers:            p.conf.AuthInternalUsers,
+			PathConfs:                pathConfs,
+			HTTPAddress:              p.conf.AuthHTTPAddress,
+			HTTPFingerprint:          p.conf.AuthHTTPFingerprint,
+			HTTPExclude:              p.conf.AuthHTTPExclude,
+			JWTJWKS:                  p.conf.AuthJWTJWKS,
+			JWTJWKSFingerprint:       p.conf.AuthJWTJWKSFingerprint,
+			JWTClaimKey:              p.conf.AuthJWTClaimKey,
+			JWTExclude:               p.conf.AuthJWTExclude,
+			JWTInHTTPQuery:           p.conf.AuthJWTInHTTPQuery,
+			JWTIssuer:                p.conf.AuthJWTIssuer,
+			JWTAudience:              p.conf.AuthJWTAudience,
+			ReadTimeout:              time.Duration(p.conf.ReadTimeout),
+			Parent:                   p,
 		}
 		p.authManager.Initialize()
 	}
@@ -1069,8 +1076,11 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		}
 	}
 
+	pathsChanged := newConf != nil && !reflect.DeepEqual(newConf.Paths, p.conf.Paths)
+
 	closeAuthManager := newConf == nil ||
 		newConf.AuthMethod != p.conf.AuthMethod ||
+		newConf.HasDeprecatedCredentials != p.conf.HasDeprecatedCredentials ||
 		newConf.AuthHTTPAddress != p.conf.AuthHTTPAddress ||
 		newConf.AuthHTTPFingerprint != p.conf.AuthHTTPFingerprint ||
 		!reflect.DeepEqual(newConf.AuthHTTPExclude, p.conf.AuthHTTPExclude) ||
@@ -1082,8 +1092,13 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.AuthJWTIssuer != p.conf.AuthJWTIssuer ||
 		newConf.AuthJWTAudience != p.conf.AuthJWTAudience ||
 		newConf.ReadTimeout != p.conf.ReadTimeout
-	if !closeAuthManager && !reflect.DeepEqual(newConf.AuthInternalUsersComputed, p.conf.AuthInternalUsersComputed) {
-		p.authManager.ReloadInternalUsers(newConf.AuthInternalUsersComputed)
+	if !closeAuthManager {
+		if !reflect.DeepEqual(newConf.AuthInternalUsers, p.conf.AuthInternalUsers) {
+			p.authManager.ReloadInternalUsers(newConf.AuthInternalUsers)
+		}
+		if pathsChanged && newConf.HasDeprecatedCredentials {
+			p.authManager.ReloadPathConfs(newConf.Paths)
+		}
 	}
 
 	closeMetrics := newConf == nil ||
@@ -1114,7 +1129,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 
 	closeRecorderCleaner := newConf == nil ||
 		atLeastOneRecordDeleteAfter(newConf.Paths) != atLeastOneRecordDeleteAfter(p.conf.Paths)
-	if !closeRecorderCleaner && p.recordCleaner != nil && !reflect.DeepEqual(newConf.Paths, p.conf.Paths) {
+	if !closeRecorderCleaner && p.recordCleaner != nil && pathsChanged {
 		p.recordCleaner.ReloadPathConfs(newConf.Paths)
 	}
 
@@ -1130,7 +1145,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.WriteTimeout != p.conf.WriteTimeout ||
 		newConf.DumpPackets != p.conf.DumpPackets ||
 		closeAuthManager
-	if !closePlaybackServer && p.playbackServer != nil && !reflect.DeepEqual(newConf.Paths, p.conf.Paths) {
+	if !closePlaybackServer && p.playbackServer != nil && pathsChanged {
 		p.playbackServer.ReloadPathConfs(newConf.Paths)
 	}
 
@@ -1147,7 +1162,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.RTSPEncryption != p.conf.RTSPEncryption ||
 		closeMetrics ||
 		closeAuthManager
-	if !closePathManager && !reflect.DeepEqual(newConf.Paths, p.conf.Paths) {
+	if !closePathManager && pathsChanged {
 		p.pathManager.ReloadPathConfs(newConf.Paths)
 	}
 

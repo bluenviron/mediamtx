@@ -161,6 +161,26 @@ func anyPathHasDeprecatedCredentials(pathDefaults Path, paths map[string]*Option
 	return false
 }
 
+func validateInternalAuthCredentials(user Credential, pass Credential, digest bool) error {
+	if err := checkNotRedacted("pass", string(pass)); err != nil {
+		return err
+	}
+
+	if user == "" {
+		return fmt.Errorf("empty usernames are not supported")
+	}
+
+	if user == "any" && pass != "" {
+		return fmt.Errorf("using a password with 'any' user is not supported")
+	}
+
+	if digest && (user.IsHashed() || pass.IsHashed()) {
+		return fmt.Errorf("when RTSP digest is enabled, hashed credentials cannot be used")
+	}
+
+	return nil
+}
+
 func deepClone(rv reflect.Value) reflect.Value {
 	switch rv.Kind() {
 	case reflect.Pointer:
@@ -283,7 +303,6 @@ type Conf struct {
 	AuthJWTInHTTPQuery        *bool                        `json:"authJWTInHTTPQuery,omitempty" deprecated:"true"`
 	AuthJWTIssuer             string                       `json:"authJWTIssuer"`
 	AuthJWTAudience           string                       `json:"authJWTAudience"`
-	AuthInternalUsersComputed []AuthInternalUser           `json:"-"` // filled by Validate()
 
 	// Control API
 	API               bool       `json:"api"`
@@ -437,9 +456,10 @@ type Conf struct {
 	PathDefaults Path `json:"pathDefaults"`
 
 	// Paths
-	OptionalPaths            map[string]*OptionalPath `json:"paths"`
-	Paths                    map[string]*Path         `json:"-"` // filled by Validate()
-	HasDeprecatedCredentials bool                     `json:"-"` // filled by Validate()
+	OptionalPaths map[string]*OptionalPath `json:"paths"`
+	Paths         map[string]*Path         `json:"-"` // filled by Validate()
+
+	HasDeprecatedCredentials bool `json:"-"` // filled by Validate()
 }
 
 func (conf *Conf) setDefaults() {
@@ -679,6 +699,10 @@ func (conf *Conf) validate(l logger.Writer) error {
 	}
 
 	if anyPathHasDeprecatedCredentials(conf.PathDefaults, conf.OptionalPaths) {
+		if conf.AuthMethod != AuthMethodInternal {
+			return fmt.Errorf("legacy credentials require 'authMethod: internal'")
+		}
+
 		if !reflect.DeepEqual(conf.AuthInternalUsers, defaultAuthInternalUsers) {
 			return fmt.Errorf("authInternalUsers and legacy credentials " +
 				"(publishUser, publishPass, publishIPs, readUser, readPass, readIPs) cannot be used together")
@@ -689,28 +713,8 @@ func (conf *Conf) validate(l logger.Writer) error {
 			"These have been replaced by 'authInternalUsers'")
 
 		conf.HasDeprecatedCredentials = true
-
-		conf.AuthInternalUsersComputed = []AuthInternalUser{
-			{
-				User: "any",
-				IPs:  IPNetworks{mustParseCIDR("127.0.0.1/32"), mustParseCIDR("::1/128")},
-				Permissions: []AuthInternalUserPermission{
-					{
-						Action: AuthActionAPI,
-					},
-					{
-						Action: AuthActionMetrics,
-					},
-					{
-						Action: AuthActionPprof,
-					},
-				},
-			},
-		}
 	} else {
 		conf.HasDeprecatedCredentials = false
-
-		conf.AuthInternalUsersComputed = conf.AuthInternalUsers
 	}
 
 	// Control API (deprecated params)
@@ -1052,8 +1056,9 @@ func (conf *Conf) validate(l logger.Writer) error {
 	}
 
 	conf.Paths = make(map[string]*Path)
+	pathNames := sortedKeys(conf.OptionalPaths)
 
-	for _, name := range sortedKeys(conf.OptionalPaths) {
+	for _, name := range pathNames {
 		optional := conf.OptionalPaths[name]
 		if optional == nil {
 			optional = &OptionalPath{
@@ -1066,7 +1071,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 		conf.Paths[name] = pconf
 	}
 
-	for _, name := range sortedKeys(conf.OptionalPaths) {
+	for _, name := range pathNames {
 		err := conf.Paths[name].validate(conf, name, l)
 		if err != nil {
 			return err
@@ -1074,28 +1079,46 @@ func (conf *Conf) validate(l logger.Writer) error {
 	}
 
 	// Authentication
-	// (moved after Path.validate since it can change AuthInternalUsersComputed)
 
-	for _, u := range conf.AuthInternalUsersComputed {
-		err := checkNotRedacted("pass", string(u.Pass))
-		if err != nil {
-			return err
+	digest := conf.RTSP && slices.Contains(conf.RTSPAuthMethods, RTSPAuthMethod(auth.MethodDigestMD5))
+
+	if conf.HasDeprecatedCredentials {
+		for _, name := range pathNames {
+			pconf := conf.Paths[name]
+
+			var publishUser Credential = "any"
+			if pconf.PublishUser != nil && *pconf.PublishUser != "" {
+				publishUser = *pconf.PublishUser
+			}
+			var publishPass Credential
+			if pconf.PublishPass != nil {
+				publishPass = *pconf.PublishPass
+			}
+			if err := validateInternalAuthCredentials(publishUser, publishPass, digest); err != nil {
+				return err
+			}
+
+			var readUser Credential = "any"
+			if pconf.ReadUser != nil && *pconf.ReadUser != "" {
+				readUser = *pconf.ReadUser
+			}
+			var readPass Credential
+			if pconf.ReadPass != nil {
+				readPass = *pconf.ReadPass
+			}
+			if err := validateInternalAuthCredentials(readUser, readPass, digest); err != nil {
+				return err
+			}
+		}
+	} else if conf.AuthMethod == AuthMethodInternal {
+		for _, u := range conf.AuthInternalUsers {
+			if err := validateInternalAuthCredentials(u.User, u.Pass, digest); err != nil {
+				return err
+			}
 		}
 	}
 
 	switch conf.AuthMethod {
-	case AuthMethodInternal:
-		for _, u := range conf.AuthInternalUsersComputed {
-			// https://github.com/bluenviron/gortsplib/blob/55556f1ecfa2bd51b29fe14eddd70512a0361cbd/server_conn.go#L155-L156
-			if u.User == "" {
-				return fmt.Errorf("empty usernames are not supported")
-			}
-
-			if u.User == "any" && u.Pass != "" {
-				return fmt.Errorf("using a password with 'any' user is not supported")
-			}
-		}
-
 	case AuthMethodHTTP:
 		if conf.AuthHTTPAddress == "" {
 			return fmt.Errorf("'authHTTPAddress' is empty")
@@ -1128,7 +1151,6 @@ func (conf *Conf) validate(l logger.Writer) error {
 	}
 
 	// RTSP server
-	// (moved after authentication validation since it depends on AuthInternalUsersComputed)
 
 	if conf.RTSP {
 		if conf.RTSPEncryption == EncryptionNo || conf.RTSPEncryption == EncryptionOptional {
@@ -1197,15 +1219,8 @@ func (conf *Conf) validate(l logger.Writer) error {
 			return fmt.Errorf("at least one 'rtspAuthMethods' must be provided")
 		}
 
-		if slices.Contains(conf.RTSPAuthMethods, RTSPAuthMethod(auth.MethodDigestMD5)) {
-			if conf.AuthMethod != AuthMethodInternal {
-				return fmt.Errorf("when RTSP digest is enabled, the only supported auth method is 'internal'")
-			}
-			for _, user := range conf.AuthInternalUsersComputed {
-				if user.User.IsHashed() || user.Pass.IsHashed() {
-					return fmt.Errorf("when RTSP digest is enabled, hashed credentials cannot be used")
-				}
-			}
+		if digest && conf.AuthMethod != AuthMethodInternal {
+			return fmt.Errorf("when RTSP digest is enabled, the only supported auth method is 'internal'")
 		}
 	}
 

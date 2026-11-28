@@ -461,49 +461,13 @@ func TestConfDeprecatedAuth(t *testing.T) {
 	cfg, _, err := conf.Load(tmpf, nil, nil)
 	require.NoError(t, err)
 
-	require.Equal(t, []conf.AuthInternalUser{
-		{
-			User: "any",
-			IPs:  conf.IPNetworks{mustParseCIDR("127.0.0.1/32"), mustParseCIDR("::1/128")},
-			Permissions: []conf.AuthInternalUserPermission{
-				{
-					Action: conf.AuthActionAPI,
-				},
-				{
-					Action: conf.AuthActionMetrics,
-				},
-				{
-					Action: conf.AuthActionPprof,
-				},
-			},
-		},
-		{
-			User: "any",
-			IPs:  conf.IPNetworks{mustParseCIDR("0.0.0.0/0")},
-			Permissions: []conf.AuthInternalUserPermission{
-				{
-					Action: conf.AuthActionPublish,
-					Path:   "cam",
-				},
-			},
-		},
-		{
-			User: "myuser",
-			Pass: "mypass",
-			IPs:  conf.IPNetworks{mustParseCIDR("0.0.0.0/0")},
-			Permissions: []conf.AuthInternalUserPermission{
-				{
-					Action: conf.AuthActionRead,
-					Path:   "cam",
-				},
-				{
-					Action: conf.AuthActionPlayback,
-					Path:   "cam",
-				},
-			},
-		},
-	}, cfg.AuthInternalUsersComputed)
+	require.Equal(t, conf.AuthMethodInternal, cfg.AuthMethod)
+	require.True(t, cfg.HasDeprecatedCredentials)
 	require.Equal(t, defaultAuthInternalUsers(), cfg.AuthInternalUsers)
+
+	require.Equal(t, new(conf.Credential("myuser")), cfg.Paths["cam"].ReadUser)
+	require.Equal(t, new(conf.Credential("mypass")), cfg.Paths["cam"].ReadPass)
+	require.Nil(t, cfg.Paths["cam"].ReadIPs)
 }
 
 func TestConfDeprecatedAuthWithEnvUser(t *testing.T) {
@@ -526,9 +490,6 @@ func TestConfDeprecatedAuthWithExplicitDefaults(t *testing.T) {
 		"    readUser: myuser\n" +
 		"    readPass: mypass\n"
 
-	ref, _, err := conf.Load(createTempFile(t, []byte(legacy)), nil, nil)
-	require.NoError(t, err)
-
 	cfg, _, err := conf.Load(createTempFile(t, []byte(
 		"authInternalUsers:\n"+
 			"  - user: any\n"+
@@ -546,7 +507,60 @@ func TestConfDeprecatedAuthWithExplicitDefaults(t *testing.T) {
 			legacy)), nil, nil)
 	require.NoError(t, err)
 
-	require.Equal(t, ref.AuthInternalUsersComputed, cfg.AuthInternalUsersComputed)
+	require.True(t, cfg.HasDeprecatedCredentials)
+	require.Equal(t, defaultAuthInternalUsers(), cfg.AuthInternalUsers)
+}
+
+func TestConfDeprecatedAuthWithExternalMethod(t *testing.T) {
+	for _, ca := range []struct {
+		name   string
+		config string
+	}{
+		{
+			"http",
+			"authMethod: http\n" +
+				"authHTTPAddress: http://localhost:9000\n" +
+				"paths:\n  cam:\n    readUser: myuser\n    readPass: mypass\n",
+		},
+		{
+			"jwt",
+			"authMethod: jwt\n" +
+				"authJWTJWKS: http://localhost:9000\n" +
+				"pathDefaults:\n  readIPs: [127.0.0.1]\n",
+		},
+		{
+			"externalAuthenticationURL",
+			"externalAuthenticationURL: http://localhost:9000\n" +
+				"paths:\n  cam:\n    readUser: myuser\n    readPass: mypass\n",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			tmpf := createTempFile(t, []byte(ca.config))
+			_, _, err := conf.Load(tmpf, nil, nil)
+			require.EqualError(t, err, "legacy credentials require 'authMethod: internal'")
+		})
+	}
+}
+
+func TestConfInternalUsersIgnoredWithExternalMethod(t *testing.T) {
+	for _, ca := range []struct {
+		method conf.AuthMethod
+		config string
+	}{
+		{conf.AuthMethodHTTP, "authHTTPAddress: http://localhost:9000\n"},
+		{conf.AuthMethodJWT, "authJWTJWKS: http://localhost:9000\n"},
+	} {
+		t.Run(string(ca.method), func(t *testing.T) {
+			tmpf := createTempFile(t, []byte("authMethod: "+string(ca.method)+"\n"+ca.config+
+				"authInternalUsers:\n  - user: test\n    pass: <redacted>\n"))
+			cfg, _, err := conf.Load(tmpf, nil, nil)
+			require.NoError(t, err)
+
+			var patch conf.OptionalGlobal
+			require.NoError(t, json.Unmarshal([]byte(`{"authMethod":"internal"}`), &patch))
+			require.ErrorContains(t, cfg.PatchGlobal(&patch), `'pass' cannot be "<redacted>"`)
+		})
+	}
 }
 
 func TestConfDeprecatedWebRTCICEServersIPv6(t *testing.T) {
@@ -753,6 +767,16 @@ func TestConfErrors(t *testing.T) {
 				"  pass: test\n" +
 				"  permissions:\n" +
 				"  - action: publish\n",
+			"when RTSP digest is enabled, hashed credentials cannot be used",
+		},
+		{
+			"rtsp digest with hashed legacy credentials",
+			"rtspAuthMethods: [digest]\n" +
+				"pathDefaults:\n" +
+				"  publishUser: publisher\n" +
+				"  publishPass: sha256:test\n" +
+				"paths:\n" +
+				"  camera:\n",
 			"when RTSP digest is enabled, hashed credentials cannot be used",
 		},
 		{
@@ -1352,8 +1376,10 @@ func TestConfAddDeprecatedCredentialsTwice(t *testing.T) {
 
 	c2 := c1.Clone()
 	require.NoError(t, c2.PatchPath("test", &patch))
-	require.Len(t, c2.AuthInternalUsersComputed, 3)
-	require.Equal(t, conf.Credential("publisher"), c2.AuthInternalUsersComputed[1].User)
+	require.False(t, c1.HasDeprecatedCredentials)
+	require.True(t, c2.HasDeprecatedCredentials)
+	require.Equal(t, new(conf.Credential("publisher")), c2.Paths["test"].PublishUser)
+	require.Equal(t, new(conf.Credential("secret")), c2.Paths["test"].PublishPass)
 
 	c3 := c2.Clone()
 	require.NoError(t, c3.PatchPath("test", &patch))
