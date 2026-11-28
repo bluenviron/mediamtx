@@ -843,6 +843,7 @@ func (pconf *Path) validateDefaults(conf *Conf) error {
 func (pconf *Path) validate(
 	conf *Conf,
 	name string,
+	digest bool,
 	l logger.Writer,
 ) error {
 	pconf.Name = name
@@ -948,76 +949,42 @@ func (pconf *Path) validate(
 
 	// Authentication (deprecated)
 
-	if conf.HasDeprecatedCredentials {
-		func() {
-			var user HashableCredential = "any"
-			if pconf.PublishUser != nil && *pconf.PublishUser != "" {
-				user = *pconf.PublishUser
-			}
+	internalAuth := conf.AuthMethod == AuthMethodInternal
 
-			var pass HashableCredential
-			if pconf.PublishPass != nil && *pconf.PublishPass != "" {
-				pass = *pconf.PublishPass
-			}
+	var publishPass HashableCredential
+	if pconf.PublishPass != nil {
+		publishPass = *pconf.PublishPass
+		if err := checkNotRedacted(string(publishPass)); err != nil {
+			return fmt.Errorf("'pass' %w", err)
+		}
+	}
 
-			ips := IPNetworks{mustParseCIDR("0.0.0.0/0")}
-			if pconf.PublishIPs != nil && len(*pconf.PublishIPs) != 0 {
-				ips = *pconf.PublishIPs
-			}
+	if internalAuth && (pconf.PublishUser != nil || pconf.PublishPass != nil) {
+		var publishUser HashableCredential = "any"
+		if pconf.PublishUser != nil && *pconf.PublishUser != "" {
+			publishUser = *pconf.PublishUser
+		}
+		if err := validateInternalAuthCredentials(publishUser, publishPass, digest); err != nil {
+			return err
+		}
+	}
 
-			pathName := name
-			if name == "all_others" || name == "all" {
-				pathName = "~^.*$"
-			}
+	var readPass HashableCredential
+	if pconf.ReadPass != nil {
+		readPass = *pconf.ReadPass
+		if err := checkNotRedacted(string(readPass)); err != nil {
+			return fmt.Errorf("'pass' %w", err)
+		}
+	}
 
-			conf.AuthInternalUsersComputed = append(conf.AuthInternalUsersComputed, AuthInternalUser{
-				User: user,
-				Pass: pass,
-				IPs:  ips,
-				Permissions: []AuthInternalUserPermission{{
-					Action: AuthActionPublish,
-					Path:   pathName,
-				}},
-			})
-		}()
-
-		func() {
-			var user HashableCredential = "any"
-			if pconf.ReadUser != nil && *pconf.ReadUser != "" {
-				user = *pconf.ReadUser
-			}
-
-			var pass HashableCredential
-			if pconf.ReadPass != nil && *pconf.ReadPass != "" {
-				pass = *pconf.ReadPass
-			}
-
-			ips := IPNetworks{mustParseCIDR("0.0.0.0/0")}
-			if pconf.ReadIPs != nil && len(*pconf.ReadIPs) != 0 {
-				ips = *pconf.ReadIPs
-			}
-
-			pathName := name
-			if name == "all_others" || name == "all" {
-				pathName = "~^.*$"
-			}
-
-			conf.AuthInternalUsersComputed = append(conf.AuthInternalUsersComputed, AuthInternalUser{
-				User: user,
-				Pass: pass,
-				IPs:  ips,
-				Permissions: []AuthInternalUserPermission{
-					{
-						Action: AuthActionRead,
-						Path:   pathName,
-					},
-					{
-						Action: AuthActionPlayback,
-						Path:   pathName,
-					},
-				},
-			})
-		}()
+	if internalAuth && (pconf.ReadUser != nil || pconf.ReadPass != nil) {
+		var readUser HashableCredential = "any"
+		if pconf.ReadUser != nil && *pconf.ReadUser != "" {
+			readUser = *pconf.ReadUser
+		}
+		if err := validateInternalAuthCredentials(readUser, readPass, digest); err != nil {
+			return err
+		}
 	}
 
 	// Hooks

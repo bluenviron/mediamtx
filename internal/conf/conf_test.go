@@ -453,57 +453,22 @@ func TestConfEncryption(t *testing.T) {
 
 func TestConfDeprecatedAuth(t *testing.T) {
 	tmpf := createTempFile(t, []byte(
-		"paths:\n"+
+		"pathDefaults:\n"+
+			"  readPass: mypass\n"+
+			"paths:\n"+
 			"  cam:\n"+
-			"    readUser: myuser\n"+
-			"    readPass: mypass\n"))
+			"    readUser: myuser\n"))
 
 	cfg, _, err := conf.Load(tmpf, nil, nil)
 	require.NoError(t, err)
 
-	require.Equal(t, []conf.AuthInternalUser{
-		{
-			User: "any",
-			IPs:  conf.IPNetworks{mustParseCIDR("127.0.0.1/32"), mustParseCIDR("::1/128")},
-			Permissions: []conf.AuthInternalUserPermission{
-				{
-					Action: conf.AuthActionAPI,
-				},
-				{
-					Action: conf.AuthActionMetrics,
-				},
-				{
-					Action: conf.AuthActionPprof,
-				},
-			},
-		},
-		{
-			User: "any",
-			IPs:  conf.IPNetworks{mustParseCIDR("0.0.0.0/0")},
-			Permissions: []conf.AuthInternalUserPermission{
-				{
-					Action: conf.AuthActionPublish,
-					Path:   "cam",
-				},
-			},
-		},
-		{
-			User: "myuser",
-			Pass: "mypass",
-			IPs:  conf.IPNetworks{mustParseCIDR("0.0.0.0/0")},
-			Permissions: []conf.AuthInternalUserPermission{
-				{
-					Action: conf.AuthActionRead,
-					Path:   "cam",
-				},
-				{
-					Action: conf.AuthActionPlayback,
-					Path:   "cam",
-				},
-			},
-		},
-	}, cfg.AuthInternalUsersComputed)
+	require.Equal(t, conf.AuthMethodInternal, cfg.AuthMethod)
+	require.True(t, cfg.HasDeprecatedCredentials)
 	require.Equal(t, defaultAuthInternalUsers(), cfg.AuthInternalUsers)
+
+	require.Equal(t, new(conf.HashableCredential("myuser")), cfg.Paths["cam"].ReadUser)
+	require.Equal(t, new(conf.HashableCredential("mypass")), cfg.Paths["cam"].ReadPass)
+	require.Nil(t, cfg.Paths["cam"].ReadIPs)
 }
 
 func TestConfDeprecatedAuthWithEnvUser(t *testing.T) {
@@ -526,9 +491,6 @@ func TestConfDeprecatedAuthWithExplicitDefaults(t *testing.T) {
 		"    readUser: myuser\n" +
 		"    readPass: mypass\n"
 
-	ref, _, err := conf.Load(createTempFile(t, []byte(legacy)), nil, nil)
-	require.NoError(t, err)
-
 	cfg, _, err := conf.Load(createTempFile(t, []byte(
 		"authInternalUsers:\n"+
 			"  - user: any\n"+
@@ -546,7 +508,78 @@ func TestConfDeprecatedAuthWithExplicitDefaults(t *testing.T) {
 			legacy)), nil, nil)
 	require.NoError(t, err)
 
-	require.Equal(t, ref.AuthInternalUsersComputed, cfg.AuthInternalUsersComputed)
+	require.True(t, cfg.HasDeprecatedCredentials)
+	require.Equal(t, defaultAuthInternalUsers(), cfg.AuthInternalUsers)
+}
+
+func TestConfDeprecatedAuthWithExternalMethod(t *testing.T) {
+	for _, ca := range []struct {
+		name   string
+		config string
+		method conf.AuthMethod
+	}{
+		{
+			"http",
+			"authMethod: http\n" +
+				"authHTTPAddress: http://localhost:9000\n" +
+				"paths:\n  cam:\n    readUser: any\n    readPass: mypass\n",
+			conf.AuthMethodHTTP,
+		},
+		{
+			"jwt",
+			"authMethod: jwt\n" +
+				"authJWTJWKS: http://localhost:9000\n" +
+				"pathDefaults:\n  readIPs: [127.0.0.1]\n  publishIPs: []\n",
+			conf.AuthMethodJWT,
+		},
+		{
+			"externalAuthenticationURL",
+			"authMethod: internal\n" +
+				"externalAuthenticationURL: http://localhost:9000\n" +
+				"paths:\n  cam:\n    readUser: myuser\n    readPass: mypass\n",
+			conf.AuthMethodHTTP,
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			tmpf := createTempFile(t, []byte(ca.config))
+			cfg, _, err := conf.Load(tmpf, nil, nil)
+			require.NoError(t, err)
+			require.Equal(t, ca.method, cfg.AuthMethod)
+			require.True(t, cfg.HasDeprecatedCredentials)
+		})
+	}
+}
+
+func TestConfSwitchToExternalAuthWithDeprecatedCredentials(t *testing.T) {
+	cfg, _, err := conf.Load(createTempFile(t, []byte("pathDefaults:\n  readIPs: [127.0.0.1]\n")), nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, conf.AuthMethodInternal, cfg.AuthMethod)
+	readIPs := cfg.PathDefaults.ReadIPs
+	require.NotNil(t, readIPs)
+
+	var patch conf.OptionalGlobal
+	require.NoError(t, json.Unmarshal([]byte(`{"authMethod":"http","authHTTPAddress":"http://localhost:9000"}`), &patch))
+	require.NoError(t, cfg.PatchGlobal(&patch))
+	require.Equal(t, conf.AuthMethodHTTP, cfg.AuthMethod)
+	require.Equal(t, readIPs, cfg.PathDefaults.ReadIPs)
+}
+
+func TestConfRedactedInternalPassword(t *testing.T) {
+	for _, ca := range []struct {
+		method conf.AuthMethod
+		config string
+	}{
+		{conf.AuthMethodInternal, ""},
+		{conf.AuthMethodHTTP, "authHTTPAddress: http://localhost:9000\n"},
+		{conf.AuthMethodJWT, "authJWTJWKS: http://localhost:9000\n"},
+	} {
+		t.Run(string(ca.method), func(t *testing.T) {
+			tmpf := createTempFile(t, []byte("authMethod: "+string(ca.method)+"\n"+ca.config+
+				"authInternalUsers:\n  - user: test\n    pass: <redacted>\n"))
+			_, _, err := conf.Load(tmpf, nil, nil)
+			require.ErrorContains(t, err, `'pass' cannot be "<redacted>"`)
+		})
+	}
 }
 
 func TestConfDeprecatedWebRTCICEServersIPv6(t *testing.T) {
@@ -809,6 +842,27 @@ func TestConfErrors(t *testing.T) {
 				"  pass: test\n" +
 				"  permissions:\n" +
 				"  - action: publish\n",
+			"when RTSP digest is enabled, hashed credentials cannot be used",
+		},
+		{
+			"deprecated rtsp digest with hashed credentials",
+			"rtspAuthMethods: [basic]\n" +
+				"authMethods: [digest]\n" +
+				"authInternalUsers:\n" +
+				"- user: sha256:test\n" +
+				"  pass: test\n" +
+				"  permissions:\n" +
+				"  - action: publish\n",
+			"when RTSP digest is enabled, hashed credentials cannot be used",
+		},
+		{
+			"rtsp digest with hashed legacy credentials",
+			"rtspAuthMethods: [digest]\n" +
+				"pathDefaults:\n" +
+				"  publishUser: publisher\n" +
+				"  publishPass: sha256:test\n" +
+				"paths:\n" +
+				"  camera:\n",
 			"when RTSP digest is enabled, hashed credentials cannot be used",
 		},
 		{
@@ -1678,8 +1732,10 @@ func TestConfAddDeprecatedCredentialsTwice(t *testing.T) {
 
 	c2 := c1.Clone()
 	require.NoError(t, c2.PatchPath("test", &patch))
-	require.Len(t, c2.AuthInternalUsersComputed, 3)
-	require.Equal(t, conf.HashableCredential("publisher"), c2.AuthInternalUsersComputed[1].User)
+	require.False(t, c1.HasDeprecatedCredentials)
+	require.True(t, c2.HasDeprecatedCredentials)
+	require.Equal(t, new(conf.HashableCredential("publisher")), c2.Paths["test"].PublishUser)
+	require.Equal(t, new(conf.HashableCredential("secret")), c2.Paths["test"].PublishPass)
 
 	c3 := c2.Clone()
 	require.NoError(t, c3.PatchPath("test", &patch))

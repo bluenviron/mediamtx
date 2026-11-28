@@ -183,6 +183,17 @@ func matchInternalUserIDs(
 	return ids
 }
 
+func hasLegacyAuth(c *conf.Conf) bool {
+	return c.AuthMethod == conf.AuthMethodInternal && c.HasDeprecatedCredentials
+}
+
+func legacyAuthPathConfs(hasLegacyAuth bool, paths map[string]*conf.Path) map[string]*conf.Path {
+	if hasLegacyAuth {
+		return paths
+	}
+	return nil
+}
+
 var cli struct {
 	Confpath     string `arg:"" default:""`
 	Version      bool   `help:"print version"`
@@ -614,22 +625,26 @@ func (p *Core) createResources(initial bool) error {
 	}
 
 	if p.authManager == nil {
+		hasLegacyAuth := hasLegacyAuth(p.conf)
+
 		p.authManager = &auth.Manager{
-			Method:             p.conf.AuthMethod,
-			InternalUsers:      p.conf.AuthInternalUsersComputed,
-			HTTPAddress:        p.conf.AuthHTTPAddress,
-			HTTPFingerprint:    p.conf.AuthHTTPFingerprint,
-			HTTPExclude:        p.conf.AuthHTTPExclude,
-			JWTJWKS:            p.conf.AuthJWTJWKS,
-			JWTJWKSFingerprint: p.conf.AuthJWTJWKSFingerprint,
-			JWTClaimKey:        p.conf.AuthJWTClaimKey,
-			JWTExclude:         p.conf.AuthJWTExclude,
-			JWTInHTTPQuery:     p.conf.AuthJWTInHTTPQuery,
-			JWTIssuer:          p.conf.AuthJWTIssuer,
-			JWTAudience:        p.conf.AuthJWTAudience,
-			ReadTimeout:        time.Duration(p.conf.ReadTimeout),
-			Parent:             p,
+			Method:              p.conf.AuthMethod,
+			LegacyAuthPathConfs: legacyAuthPathConfs(hasLegacyAuth, p.conf.Paths),
+			InternalUsers:       p.conf.AuthInternalUsers,
+			HTTPAddress:         p.conf.AuthHTTPAddress,
+			HTTPFingerprint:     p.conf.AuthHTTPFingerprint,
+			HTTPExclude:         p.conf.AuthHTTPExclude,
+			JWTJWKS:             p.conf.AuthJWTJWKS,
+			JWTJWKSFingerprint:  p.conf.AuthJWTJWKSFingerprint,
+			JWTClaimKey:         p.conf.AuthJWTClaimKey,
+			JWTExclude:          p.conf.AuthJWTExclude,
+			JWTInHTTPQuery:      p.conf.AuthJWTInHTTPQuery,
+			JWTIssuer:           p.conf.AuthJWTIssuer,
+			JWTAudience:         p.conf.AuthJWTAudience,
+			ReadTimeout:         time.Duration(p.conf.ReadTimeout),
+			Parent:              p,
 		}
+		p.authManager.HasLegacyAuth.Store(hasLegacyAuth)
 		p.authManager.Initialize()
 	}
 
@@ -1069,6 +1084,8 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		}
 	}
 
+	pathsChanged := newConf != nil && !reflect.DeepEqual(newConf.Paths, p.conf.Paths)
+
 	closeAuthManager := newConf == nil ||
 		newConf.AuthMethod != p.conf.AuthMethod ||
 		newConf.AuthHTTPAddress != p.conf.AuthHTTPAddress ||
@@ -1082,8 +1099,24 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.AuthJWTIssuer != p.conf.AuthJWTIssuer ||
 		newConf.AuthJWTAudience != p.conf.AuthJWTAudience ||
 		newConf.ReadTimeout != p.conf.ReadTimeout
-	if !closeAuthManager && !reflect.DeepEqual(newConf.AuthInternalUsersComputed, p.conf.AuthInternalUsersComputed) {
-		p.authManager.ReloadInternalUsers(newConf.AuthInternalUsersComputed)
+	if !closeAuthManager {
+		if !reflect.DeepEqual(newConf.AuthInternalUsers, p.conf.AuthInternalUsers) {
+			p.authManager.ReloadInternalUsers(newConf.AuthInternalUsers)
+		}
+
+		curHasLegacyAuth := hasLegacyAuth(newConf)
+		prevHasLegacyAuth := hasLegacyAuth(p.conf)
+
+		curLegacyAuthPathConfs := legacyAuthPathConfs(curHasLegacyAuth, newConf.Paths)
+		prevLegacyAuthPathConfs := legacyAuthPathConfs(prevHasLegacyAuth, p.conf.Paths)
+
+		if !reflect.DeepEqual(curLegacyAuthPathConfs, prevLegacyAuthPathConfs) {
+			p.authManager.ReloadLegacyAuthPathConfs(curLegacyAuthPathConfs)
+		}
+
+		if curHasLegacyAuth != prevHasLegacyAuth {
+			p.authManager.ReloadHasLegacyAuth(curHasLegacyAuth)
+		}
 	}
 
 	closeMetrics := newConf == nil ||
@@ -1114,7 +1147,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 
 	closeRecorderCleaner := newConf == nil ||
 		atLeastOneRecordDeleteAfter(newConf.Paths) != atLeastOneRecordDeleteAfter(p.conf.Paths)
-	if !closeRecorderCleaner && p.recordCleaner != nil && !reflect.DeepEqual(newConf.Paths, p.conf.Paths) {
+	if !closeRecorderCleaner && p.recordCleaner != nil && pathsChanged {
 		p.recordCleaner.ReloadPathConfs(newConf.Paths)
 	}
 
@@ -1130,7 +1163,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.WriteTimeout != p.conf.WriteTimeout ||
 		newConf.DumpPackets != p.conf.DumpPackets ||
 		closeAuthManager
-	if !closePlaybackServer && p.playbackServer != nil && !reflect.DeepEqual(newConf.Paths, p.conf.Paths) {
+	if !closePlaybackServer && p.playbackServer != nil && pathsChanged {
 		p.playbackServer.ReloadPathConfs(newConf.Paths)
 	}
 
@@ -1147,7 +1180,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.RTSPEncryption != p.conf.RTSPEncryption ||
 		closeMetrics ||
 		closeAuthManager
-	if !closePathManager && !reflect.DeepEqual(newConf.Paths, p.conf.Paths) {
+	if !closePathManager && pathsChanged {
 		p.pathManager.ReloadPathConfs(newConf.Paths)
 	}
 
