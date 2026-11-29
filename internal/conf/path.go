@@ -71,6 +71,13 @@ func checkRedirect(target string) error {
 		return fmt.Errorf("not a valid RTSP URL")
 	}
 
+	// check for lowercase scheme
+	switch {
+	case strings.HasPrefix(target, "rtsp://"), strings.HasPrefix(target, "rtsps://"):
+	default:
+		return fmt.Errorf("RTSP redirect URLs must have a lowercase scheme")
+	}
+
 	if u.User != nil {
 		return fmt.Errorf("RTSP redirect URLs must not contain a username or password")
 	}
