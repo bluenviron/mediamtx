@@ -122,6 +122,18 @@ func TestRedactedWordIsReserved(t *testing.T) {
 				"this word is reserved to avoid confusion with redacted values returned by the API",
 		},
 		{
+			"publishPass",
+			"paths:\n  test:\n    publishUser: publisher\n    publishPass: <redacted>\n",
+			"'pass' cannot be \"<redacted>\", " +
+				"this word is reserved to avoid confusion with redacted values returned by the API",
+		},
+		{
+			"readPass",
+			"paths:\n  test:\n    readUser: reader\n    readPass: <redacted>\n",
+			"'pass' cannot be \"<redacted>\", " +
+				"this word is reserved to avoid confusion with redacted values returned by the API",
+		},
+		{
 			"hlsCDNSecret",
 			"hlsCDNSecret: <redacted>\n",
 			"'hlsCDNSecret' cannot be \"<redacted>\", " +

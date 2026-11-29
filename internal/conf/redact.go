@@ -213,6 +213,13 @@ func restoreRedactedPathValues(values any, old *Path) {
 	restoreStringField(rv, "SRTPublishPassphrase", old.SRTPublishPassphrase)
 	restoreStringField(rv, "WHEPBearerToken", old.WHEPBearerToken)
 
+	if old.PublishPass != nil {
+		restoreStringField(rv, "PublishPass", string(*old.PublishPass))
+	}
+	if old.ReadPass != nil {
+		restoreStringField(rv, "ReadPass", string(*old.ReadPass))
+	}
+
 	forward := rv.FieldByName("Forward")
 	if forward.IsValid() && !forward.IsNil() {
 		dests := *forward.Interface().(*Forward)
