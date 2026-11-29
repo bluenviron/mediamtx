@@ -280,7 +280,7 @@ func TestAPIPathsList(t *testing.T) {
 		p, ok := newInstance(t, "api: yes\n"+
 			"paths:\n"+
 			"  mypath:\n"+
-			"    source: http://127.0.0.1:1234/mypath\n"+
+			"    source: hls://127.0.0.1:1234/mypath\n"+
 			"    sourceOnDemand: yes\n")
 		require.Equal(t, true, ok)
 		defer p.Close()

@@ -135,7 +135,9 @@ func (s *Handler) Initialize() {
 			Parent:       s,
 		}
 
-	case strings.HasPrefix(s.Conf.Source, "http://") ||
+	case strings.HasPrefix(s.Conf.Source, "hls://") ||
+		strings.HasPrefix(s.Conf.Source, "hlss://") ||
+		strings.HasPrefix(s.Conf.Source, "http://") ||
 		strings.HasPrefix(s.Conf.Source, "https://"):
 		s.instance = &sshls.Source{
 			DumpPackets: s.DumpPackets,

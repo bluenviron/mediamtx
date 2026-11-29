@@ -481,8 +481,8 @@ pathDefaults:
   # * rtsps+ws://user:pass@host:port/path -> the stream is pulled from another RTSP server / camera, with secure WebSocket tunneling
   # * rtmp://user:pass@host:port/path#streamKey -> the stream is pulled from another RTMP server / camera
   # * rtmps://user:pass@host:port/path#streamKey -> the stream is pulled from another RTMP server / camera with RTMPS
-  # * http://user:pass@host:port/stream.m3u8 -> the stream is pulled from another HLS server / camera
-  # * https://user:pass@host:port/stream.m3u8 -> the stream is pulled from another HLS server / camera with HTTPS
+  # * hls://user:pass@host:port/stream.m3u8 -> the stream is pulled from another HLS server / camera
+  # * hlss://user:pass@host:port/stream.m3u8 -> the stream is pulled from another HLS server / camera with HTTPS
   # * udp+mpegts://ip:port -> the stream is pulled from MPEG-TS over UDP, by listening on the specified address
   # * unix+mpegts://socketPath -> the stream is pulled from MPEG-TS over a Unix socket
   # * udp+rtp://ip:port -> the stream is pulled from RTP over UDP, by listening on the specified address
