@@ -1223,31 +1223,6 @@ func (conf *Conf) Global() *Global {
 
 // PatchGlobal patches the global configuration.
 func (conf *Conf) PatchGlobal(optional *OptionalGlobal) error {
-	// when the value of a password is "<redacted>", which is the output of /config/global/get, keep the old password.
-	usersField := reflect.ValueOf(optional.Values).Elem().FieldByName("AuthInternalUsers")
-	if !usersField.IsNil() {
-		users := usersField.Elem().Interface().([]AuthInternalUser)
-		passwords := make(map[HashableCredential][]HashableCredential)
-		for _, user := range conf.AuthInternalUsers {
-			passwords[user.User] = append(passwords[user.User], user.Pass)
-		}
-
-		for i := range users {
-			oldPasswords := passwords[users[i].User]
-			if users[i].Pass == HashableCredential(redactedCredential) {
-				if len(oldPasswords) == 0 {
-					return fmt.Errorf("cannot keep redacted password for user %q: user not found", users[i].User)
-				}
-				users[i].Pass = oldPasswords[0]
-			}
-			if len(oldPasswords) != 0 {
-				passwords[users[i].User] = oldPasswords[1:]
-			}
-		}
-	}
-
-	restoreRedactedGlobalValues(optional.Values, conf)
-
 	copyStructFields(conf, optional.Values)
 
 	return conf.validate(nil)
@@ -1255,8 +1230,6 @@ func (conf *Conf) PatchGlobal(optional *OptionalGlobal) error {
 
 // PatchPathDefaults patches path default settings.
 func (conf *Conf) PatchPathDefaults(optional *OptionalPath) error {
-	restoreRedactedPathValues(optional.Values, &conf.PathDefaults)
-
 	copyStructFields(&conf.PathDefaults, optional.Values)
 
 	return conf.validate(nil)
@@ -1284,7 +1257,7 @@ func (conf *Conf) PatchInternalUser(index int, optUser *OptionalAuthInternalUser
 	if optUser.User != nil {
 		current.User = *optUser.User
 	}
-	if optUser.Pass != nil && *optUser.Pass != redactedCredential {
+	if optUser.Pass != nil {
 		current.Pass = *optUser.Pass
 	}
 	if optUser.IPs != nil {
@@ -1303,10 +1276,6 @@ func (conf *Conf) PatchInternalUser(index int, optUser *OptionalAuthInternalUser
 func (conf *Conf) ReplaceInternalUser(index int, user *AuthInternalUser) error {
 	if conf.HasDeprecatedCredentials {
 		return ErrAuthInternalUserDeprecatedCredentials
-	}
-
-	if user.Pass == redactedCredential {
-		user.Pass = conf.AuthInternalUsers[index].Pass
 	}
 
 	conf.AuthInternalUsers[index] = *user
@@ -1347,10 +1316,6 @@ func (conf *Conf) PatchPath(name string, optional2 *OptionalPath) error {
 		return ErrPathNotFound
 	}
 
-	if old, found := conf.Paths[name]; found {
-		restoreRedactedPathValues(optional2.Values, old)
-	}
-
 	copyStructFields(optional.Values, optional2.Values)
 
 	return conf.validate(nil)
@@ -1360,10 +1325,6 @@ func (conf *Conf) PatchPath(name string, optional2 *OptionalPath) error {
 func (conf *Conf) ReplacePath(name string, optional2 *OptionalPath) error {
 	if conf.OptionalPaths == nil {
 		conf.OptionalPaths = make(map[string]*OptionalPath)
-	}
-
-	if old, found := conf.Paths[name]; found {
-		restoreRedactedPathValues(optional2.Values, old)
 	}
 
 	conf.OptionalPaths[name] = optional2

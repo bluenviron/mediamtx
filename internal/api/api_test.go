@@ -68,7 +68,9 @@ func (p *testParent) Log(l logger.Level, s string, a ...any) {
 func (p *testParent) OnFatalError(context.Context, error) {
 }
 
-func (p *testParent) APIConfigSnapshot() *conf.Conf { return p.conf }
+func (p *testParent) APIConfigUnredactedSnapshot() *conf.Conf { return p.conf }
+
+func (p *testParent) APIConfigRedactedSnapshot() *conf.Conf { return p.conf }
 
 func (p *testParent) APIConfigGlobalPatch(_ context.Context, in conf.OptionalGlobal) error {
 	newConf := p.conf.Clone()
@@ -142,20 +144,22 @@ func (p *testParent) APIConfigPathsDelete(_ context.Context, name string) error 
 }
 
 func (p *testParent) APIConfigInternalUsersSnapshot() ([]defs.APIInternalUser, error) {
+	if p.conf.HasDeprecatedCredentials {
+		return nil, conf.ErrAuthInternalUserDeprecatedCredentials
+	}
+
 	if len(p.ids) != len(p.conf.AuthInternalUsers) {
 		p.ids = make([]uuid.UUID, len(p.conf.AuthInternalUsers))
 		for i := range p.ids {
 			p.ids[i] = uuid.New()
 		}
 	}
-	c := conf.Redact(p.conf)
-	items := make([]defs.APIInternalUser, len(c.AuthInternalUsers))
-	for i, user := range c.AuthInternalUsers {
+	items := make([]defs.APIInternalUser, len(p.conf.AuthInternalUsers))
+	for i, user := range p.conf.AuthInternalUsers {
 		items[i] = defs.APIInternalUser{
 			ID:          p.ids[i],
 			Pos:         i + 1,
 			User:        user.User,
-			Pass:        user.Pass,
 			IPs:         user.IPs,
 			Permissions: user.Permissions,
 		}
@@ -202,9 +206,6 @@ func (p *testParent) APIConfigInternalUsersReplace(_ context.Context, id uuid.UU
 	for i, existing := range p.ids {
 		if existing == id {
 			c := p.conf.Clone()
-			if user.Pass == "<redacted>" {
-				user.Pass = c.AuthInternalUsers[i].Pass
-			}
 
 			err := c.ReplaceInternalUser(i, &user)
 			if err != nil {
