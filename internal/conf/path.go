@@ -66,9 +66,15 @@ func checkRedirect(target string) error {
 		return IsValidPathName(target[1:])
 	}
 
-	if _, err := base.ParseURL(target); err != nil {
+	u, err := base.ParseURL(target)
+	if err != nil {
 		return fmt.Errorf("not a valid RTSP URL")
 	}
+
+	if u.User != nil {
+		return fmt.Errorf("RTSP redirect URLs must not contain a username or password")
+	}
+
 	return nil
 }
 

@@ -819,6 +819,20 @@ func TestConfErrors(t *testing.T) {
 			`'fallback': not a valid RTSP URL`,
 		},
 		{
+			"malformed fallback with userinfo",
+			"paths:\n" +
+				"  my_path:\n" +
+				"    fallback: rtsp://user:pass%ZZ@localhost/other",
+			`'fallback': not a valid RTSP URL`,
+		},
+		{
+			"fallback with username",
+			"paths:\n" +
+				"  my_path:\n" +
+				"    fallback: rtsp://user@localhost/other",
+			`'fallback': RTSP redirect URLs must not contain a username or password`,
+		},
+		{
 			"invalid source redirect",
 			"paths:\n" +
 				"  my_path:\n" +
@@ -832,6 +846,14 @@ func TestConfErrors(t *testing.T) {
 				"  my_path:\n" +
 				"    sourceRedirect: invalid://invalid",
 			`'sourceRedirect': not a valid RTSP URL`,
+		},
+		{
+			"source redirect with credentials",
+			"paths:\n" +
+				"  my_path:\n" +
+				"    source: redirect\n" +
+				"    sourceRedirect: rtsps://user:pass@localhost/other",
+			`'sourceRedirect': RTSP redirect URLs must not contain a username or password`,
 		},
 		{
 			"useless source redirect",
@@ -1447,6 +1469,16 @@ func TestPathDefaultsValidation(t *testing.T) {
 			"malformed redirect",
 			"pathDefaults:\n  sourceRedirect: 'rtsp://user:secret@host:badport'\n",
 			"pathDefaults: 'sourceRedirect': not a valid RTSP URL",
+		},
+		{
+			"fallback with credentials",
+			"pathDefaults:\n  fallback: rtsp://user:pass@localhost/other\n",
+			"pathDefaults: 'fallback': RTSP redirect URLs must not contain a username or password",
+		},
+		{
+			"source redirect with credentials",
+			"pathDefaults:\n  sourceRedirect: rtsp://user:pass@localhost/other\n",
+			"pathDefaults: 'sourceRedirect': RTSP redirect URLs must not contain a username or password",
 		},
 		{
 			"credential-free fallback and redirect",
