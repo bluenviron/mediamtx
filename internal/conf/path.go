@@ -249,12 +249,12 @@ type Path struct {
 	RecordDeleteAfter     Duration     `json:"recordDeleteAfter"`
 
 	// Authentication (deprecated)
-	PublishUser *Credential `json:"publishUser,omitempty" deprecated:"true"`
-	PublishPass *Credential `json:"publishPass,omitempty" deprecated:"true"`
-	PublishIPs  *IPNetworks `json:"publishIPs,omitempty" deprecated:"true"`
-	ReadUser    *Credential `json:"readUser,omitempty" deprecated:"true"`
-	ReadPass    *Credential `json:"readPass,omitempty" deprecated:"true"`
-	ReadIPs     *IPNetworks `json:"readIPs,omitempty" deprecated:"true"`
+	PublishUser *HashableCredential `json:"publishUser,omitempty" deprecated:"true"`
+	PublishPass *HashableCredential `json:"publishPass,omitempty" deprecated:"true"`
+	PublishIPs  *IPNetworks         `json:"publishIPs,omitempty" deprecated:"true"`
+	ReadUser    *HashableCredential `json:"readUser,omitempty" deprecated:"true"`
+	ReadPass    *HashableCredential `json:"readPass,omitempty" deprecated:"true"`
+	ReadIPs     *IPNetworks         `json:"readIPs,omitempty" deprecated:"true"`
 
 	// Publisher source
 	OverridePublisher        bool   `json:"overridePublisher"`
@@ -932,12 +932,12 @@ func (pconf *Path) validate(
 
 	if conf.HasDeprecatedCredentials {
 		func() {
-			var user Credential = "any"
+			var user HashableCredential = "any"
 			if pconf.PublishUser != nil && *pconf.PublishUser != "" {
 				user = *pconf.PublishUser
 			}
 
-			var pass Credential
+			var pass HashableCredential
 			if pconf.PublishPass != nil && *pconf.PublishPass != "" {
 				pass = *pconf.PublishPass
 			}
@@ -964,12 +964,12 @@ func (pconf *Path) validate(
 		}()
 
 		func() {
-			var user Credential = "any"
+			var user HashableCredential = "any"
 			if pconf.ReadUser != nil && *pconf.ReadUser != "" {
 				user = *pconf.ReadUser
 			}
 
-			var pass Credential
+			var pass HashableCredential
 			if pconf.ReadPass != nil && *pconf.ReadPass != "" {
 				pass = *pconf.ReadPass
 			}

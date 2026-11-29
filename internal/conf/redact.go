@@ -47,11 +47,11 @@ func redactSecretString(s string) string {
 	return redactedCredential
 }
 
-func redactSecretCredential(c Credential) Credential {
+func redactSecretCredential(c HashableCredential) HashableCredential {
 	if c == "" {
 		return c
 	}
-	return Credential(redactedCredential)
+	return HashableCredential(redactedCredential)
 }
 
 func restoreSecret(s string, old string) string {

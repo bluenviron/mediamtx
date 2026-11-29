@@ -1603,7 +1603,7 @@ func TestAPIConfigInternalUsers(t *testing.T) {
 	internalUserRequest(t, client, http.MethodPatch, "patch/"+id.String(), map[string]any{
 		"user": "bob", "pass": "<redacted>",
 	}, http.StatusOK)
-	require.Equal(t, conf.Credential("secret"), p.conf.AuthInternalUsers[2].Pass)
+	require.Equal(t, conf.HashableCredential("secret"), p.conf.AuthInternalUsers[2].Pass)
 	_, authErr := p.authManager.Authenticate(&auth.Request{
 		Action:      conf.AuthActionAPI,
 		IP:          net.ParseIP("127.0.0.1"),
@@ -1616,7 +1616,7 @@ func TestAPIConfigInternalUsers(t *testing.T) {
 	internalUserRequest(t, client, http.MethodPost, "replace/"+id.String(), map[string]any{
 		"user": "carol", "pass": "<redacted>", "permissions": []any{map[string]any{"action": "api"}},
 	}, http.StatusOK)
-	require.Equal(t, conf.Credential("secret"), p.conf.AuthInternalUsers[2].Pass)
+	require.Equal(t, conf.HashableCredential("secret"), p.conf.AuthInternalUsers[2].Pass)
 	require.Equal(t, "carol", internalUserRequest(t, client, http.MethodGet, "get/"+id.String(), nil,
 		http.StatusOK)["user"])
 
