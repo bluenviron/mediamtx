@@ -14,8 +14,6 @@ paths:
     forward:
       # use whip:// for HTTP and whips:// for HTTPS.
       - dest: whip://host:port/mystream/whip
-        # Token to insert in the Authorization: Bearer header.
-        whipBearerToken: ""
         # If the destination is HTTPS and the destination TLS certificate is self-signed
         # or invalid, you can provide the fingerprint of the certificate in order to
         # validate it anyway. It can be obtained by running:
@@ -25,3 +23,27 @@ paths:
 ```
 
 If the remote server is a _MediaMTX_ instance, remember to add a `/whip` suffix after the stream name, since in _MediaMTX_ [it's part of the WHIP URL](../3-publish/05-webrtc-clients.md).
+
+## Authentication
+
+If you need to use HTTP Basic authentication (user / password), put the credentials in the URL:
+
+```yml
+paths:
+  mypath:
+    forward:
+      - dest: whip://user:pass@host:port/path
+```
+
+If username or password contain special characters (like ?, :, etc), they need to be [url-encoded](https://www.urlencoder.org/). Also avoid using colons (:) in usernames since they might be unsupported.
+
+Otherwise if you need to use a token / header header to authenticate, fill `whipBearerToken`:
+
+```yml
+paths:
+  mypath:
+    forward:
+      - dest: whip://host:port/path
+        # Token to insert in the Authorization: Bearer header.
+        whipBearerToken: ""
+```

@@ -21,7 +21,7 @@ paths:
     sourceFingerprint:
 ```
 
-If username or password contain special characters (like ?, :, etc), they need to be [url-encoded](https://www.urlencoder.org/).
+If username or password contain special characters (like ?, :, etc), they need to be [url-encoded](https://www.urlencoder.org/). Also avoid using colons (:) in usernames since they might be unsupported.
 
 If host is a stateless IPv6 address, wrap the address in square brackets and write the zone separator `%` as `%25`, for example `hls://[fe80::1234:5678:9abc:def0%25eth0]:8080/path`.
 
