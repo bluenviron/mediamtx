@@ -159,8 +159,8 @@ func TestConfFromFile(t *testing.T) {
 			source: "rtmp://$G1:$G2/live?token=$G3",
 		},
 		{
-			name:   "https with placeholders",
-			source: "https://$G1/$G2/index.m3u8",
+			name:   "hlss with placeholders",
+			source: "hlss://$G1/$G2/index.m3u8",
 		},
 		{
 			name:   "srt with placeholders",

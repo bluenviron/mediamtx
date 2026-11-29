@@ -179,6 +179,31 @@ func TestPathDeprecationWarnings(t *testing.T) {
 			[]string{"parameter 'sourceProtocol'"},
 		},
 		{
+			"inherited legacy HLS source warns only once",
+			"pathDefaults:\n" +
+				"  source: http://localhost/stream.m3u8\n" +
+				"paths:\n" +
+				"  stream1:\n" +
+				"  stream2:\n",
+			[]string{"source 'http'"},
+		},
+		{
+			"legacy secure HLS source",
+			"paths:\n" +
+				"  stream:\n" +
+				"    source: https://localhost/stream.m3u8\n",
+			[]string{"source 'https'"},
+		},
+		{
+			"current HLS sources",
+			"paths:\n" +
+				"  stream1:\n" +
+				"    source: hls://localhost/stream.m3u8\n" +
+				"  stream2:\n" +
+				"    source: hlss://localhost/stream.m3u8\n",
+			nil,
+		},
+		{
 			"publisher with RTSP and camera settings",
 			"paths:\n" +
 				"  publisher:\n" +

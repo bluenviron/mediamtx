@@ -449,7 +449,14 @@ func (pconf Path) Clone() *Path {
 }
 
 func (pconf *Path) logDeprecations(l logger.Writer) {
-	if strings.HasPrefix(pconf.Source, "unix+rtp://") {
+	switch {
+	case strings.HasPrefix(pconf.Source, "http://"):
+		l.Log(logger.Warn, "source 'http' is deprecated, use 'hls' instead")
+
+	case strings.HasPrefix(pconf.Source, "https://"):
+		l.Log(logger.Warn, "source 'https' is deprecated, use 'hlss' instead")
+
+	case strings.HasPrefix(pconf.Source, "unix+rtp://"):
 		l.Log(logger.Warn, "source 'unix+rtp' is deprecated due to intrinsic instability, use 'udp+rtp' instead")
 	}
 
@@ -752,7 +759,8 @@ func (pconf *Path) validateShared(conf *Conf) error {
 			return fmt.Errorf("'source': %w", err)
 		}
 
-	case strings.HasPrefix(pconf.Source, "http://"), strings.HasPrefix(pconf.Source, "https://"):
+	case strings.HasPrefix(pconf.Source, "hls://"), strings.HasPrefix(pconf.Source, "hlss://"),
+		strings.HasPrefix(pconf.Source, "http://"), strings.HasPrefix(pconf.Source, "https://"):
 		if _, err := validateURL(pconf.Source); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}

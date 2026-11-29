@@ -2,8 +2,12 @@ package hls_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
@@ -17,7 +21,8 @@ import (
 	"github.com/bluenviron/mediamtx/internal/test"
 )
 
-func TestSource(t *testing.T) {
+func testSource(t *testing.T, scheme string, secure bool) {
+	t.Helper()
 	track1 := &mpegts.Track{
 		Codec: &tscodecs.H264{},
 	}
@@ -38,58 +43,61 @@ func TestSource(t *testing.T) {
 		track2,
 	}
 
-	s := &http.Server{
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			switch {
-			case r.Method == http.MethodGet && r.URL.Path == "/stream.m3u8":
-				w.Header().Set("Content-Type", `application/vnd.apple.mpegurl`)
-				w.Write([]byte("#EXTM3U\n" +
-					"#EXT-X-VERSION:3\n" +
-					"#EXT-X-ALLOW-CACHE:NO\n" +
-					"#EXT-X-TARGETDURATION:2\n" +
-					"#EXT-X-MEDIA-SEQUENCE:0\n" +
-					"#EXTINF:2,\n" +
-					"segment1.ts\n" +
-					"#EXTINF:2,\n" +
-					"segment2.ts\n" +
-					"#EXTINF:2,\n" +
-					"segment2.ts\n" +
-					"#EXT-X-ENDLIST\n"))
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/stream.m3u8":
+			w.Header().Set("Content-Type", `application/vnd.apple.mpegurl`)
+			w.Write([]byte("#EXTM3U\n" +
+				"#EXT-X-VERSION:3\n" +
+				"#EXT-X-ALLOW-CACHE:NO\n" +
+				"#EXT-X-TARGETDURATION:2\n" +
+				"#EXT-X-MEDIA-SEQUENCE:0\n" +
+				"#EXTINF:2,\n" +
+				"segment1.ts\n" +
+				"#EXTINF:2,\n" +
+				"segment2.ts\n" +
+				"#EXTINF:2,\n" +
+				"segment2.ts\n" +
+				"#EXT-X-ENDLIST\n"))
 
-			case r.Method == http.MethodGet && r.URL.Path == "/segment1.ts":
-				w.Header().Set("Content-Type", `video/MP2T`)
+		case r.Method == http.MethodGet && r.URL.Path == "/segment1.ts":
+			w.Header().Set("Content-Type", `video/MP2T`)
 
-				w := &mpegts.Writer{W: w, Tracks: tracks}
-				err := w.Initialize()
-				require.NoError(t, err)
+			w := &mpegts.Writer{W: w, Tracks: tracks}
+			err := w.Initialize()
+			require.NoError(t, err)
 
-				err = w.WriteMPEG4Audio(track2, 1*90000, [][]byte{{1, 2, 3, 4}})
-				require.NoError(t, err)
+			err = w.WriteMPEG4Audio(track2, 1*90000, [][]byte{{1, 2, 3, 4}})
+			require.NoError(t, err)
 
-				err = w.WriteH264(track1, 2*90000, 2*90000, [][]byte{
-					{7, 1, 2, 3}, // SPS
-					{8},          // PPS
-				})
-				require.NoError(t, err)
+			err = w.WriteH264(track1, 2*90000, 2*90000, [][]byte{
+				{7, 1, 2, 3}, // SPS
+				{8},          // PPS
+			})
+			require.NoError(t, err)
 
-			case r.Method == http.MethodGet && r.URL.Path == "/segment2.ts":
-				w.Header().Set("Content-Type", `video/MP2T`)
+		case r.Method == http.MethodGet && r.URL.Path == "/segment2.ts":
+			w.Header().Set("Content-Type", `video/MP2T`)
 
-				w := &mpegts.Writer{W: w, Tracks: tracks}
-				err := w.Initialize()
-				require.NoError(t, err)
+			w := &mpegts.Writer{W: w, Tracks: tracks}
+			err := w.Initialize()
+			require.NoError(t, err)
 
-				err = w.WriteMPEG4Audio(track2, 3*90000, [][]byte{{1, 2, 3, 4}})
-				require.NoError(t, err)
-			}
-		}),
+			err = w.WriteMPEG4Audio(track2, 3*90000, [][]byte{{1, 2, 3, 4}})
+			require.NoError(t, err)
+		}
+	}))
+	defer s.Close()
+
+	pconf := &conf.Path{}
+	if secure {
+		s.StartTLS()
+		pconf.SourceFingerprint = fmt.Sprintf("%x", sha256.Sum256(s.Certificate().Raw))
+	} else {
+		s.Start()
 	}
 
-	ln, err := net.Listen("tcp", "localhost:5780")
-	require.NoError(t, err)
-
-	go s.Serve(ln)
-	defer s.Shutdown(context.Background())
+	_, address, _ := strings.Cut(s.URL, "://")
 
 	p := &test.StaticSourceParent{}
 	p.Initialize()
@@ -110,8 +118,8 @@ func TestSource(t *testing.T) {
 	go func() {
 		so.Run(defs.StaticSourceRunParams{ //nolint:errcheck
 			Context:        ctx,
-			ResolvedSource: "http://localhost:5780/stream.m3u8",
-			Conf:           &conf.Path{},
+			ResolvedSource: scheme + "://" + address + "/stream.m3u8",
+			Conf:           pconf,
 			ReloadConf:     reloadConf,
 		})
 		close(done)
@@ -123,6 +131,22 @@ func TestSource(t *testing.T) {
 
 	// the source must be listening on ReloadConf
 	reloadConf <- nil
+}
+
+func TestSource(t *testing.T) {
+	for _, ca := range []struct {
+		scheme string
+		secure bool
+	}{
+		{"hls", false},
+		{"hlss", true},
+		{"http", false},
+		{"https", true},
+	} {
+		t.Run(ca.scheme, func(t *testing.T) {
+			testSource(t, ca.scheme, ca.secure)
+		})
+	}
 }
 
 func TestSourceCookie(t *testing.T) {

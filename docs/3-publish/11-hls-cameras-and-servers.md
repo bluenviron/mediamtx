@@ -11,8 +11,8 @@ HLS is a streaming protocol that works by splitting streams into segments, and b
 ```yml
 paths:
   proxied:
-    # Use http:// for plain HTTP and https:// for HTTPS.
-    source: http://user:pass@host:port/path
+    # Use hls:// for plain HTTP and hlss:// for HTTPS.
+    source: hls://user:pass@host:port/path
     # If the source is HTTPS and the source TLS certificate is self-signed
     # or invalid, you can provide the fingerprint of the certificate in order to
     # validate it anyway. It can be obtained by running:
@@ -23,6 +23,6 @@ paths:
 
 If username or password contain special characters (like ?, :, etc), they need to be [url-encoded](https://www.urlencoder.org/).
 
-If host is a stateless IPv6 address, wrap the address in square brackets and write the zone separator `%` as `%25`, for example `http://[fe80::1234:5678:9abc:def0%25eth0]:8080/path`.
+If host is a stateless IPv6 address, wrap the address in square brackets and write the zone separator `%` as `%25`, for example `hls://[fe80::1234:5678:9abc:def0%25eth0]:8080/path`.
 
 The resulting stream will be available on path `/proxied`.
