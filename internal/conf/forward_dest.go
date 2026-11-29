@@ -2,7 +2,6 @@ package conf
 
 import (
 	"fmt"
-	"net/url"
 	"strings"
 )
 
@@ -12,12 +11,6 @@ type ForwardDest struct {
 	DestFingerprint string       `json:"destFingerprint"`
 	MoQTransport    MoQTransport `json:"moqTransport"`
 	WHIPBearerToken string       `json:"whipBearerToken"`
-}
-
-func validateForwardDest(dest string) (*url.URL, error) {
-	replaced := strings.ReplaceAll(dest, "$MTX_PATH", "path")
-
-	return validateURL(replaced)
 }
 
 func (p *ForwardDest) validate() error {
@@ -33,13 +26,17 @@ func (p *ForwardDest) validate() error {
 		return fmt.Errorf("'dest' %w", err)
 	}
 
-	u, err := validateForwardDest(p.Dest)
+	u, err := validateURL(strings.ReplaceAll(p.Dest, "$MTX_PATH", "path"))
 	if err != nil {
 		return fmt.Errorf("'dest': %w", err)
 	}
 
-	switch u.Scheme {
-	case "rtmp", "rtmps", "rtsp", "rtsps", "srt", "moqt", "whip", "whips":
+	// use HasPrefix rather than u.Scheme in order to check for lowecase
+	switch {
+	case strings.HasPrefix(p.Dest, "rtmp://"), strings.HasPrefix(p.Dest, "rtmps://"),
+		strings.HasPrefix(p.Dest, "rtsp://"), strings.HasPrefix(p.Dest, "rtsps://"),
+		strings.HasPrefix(p.Dest, "srt://"), strings.HasPrefix(p.Dest, "moqt://"),
+		strings.HasPrefix(p.Dest, "whip://"), strings.HasPrefix(p.Dest, "whips://"):
 	default:
 		return fmt.Errorf(
 			"unsupported scheme '%s', supported ones are rtmp, rtmps, rtsp, rtsps, srt, moqt, whip and whips",

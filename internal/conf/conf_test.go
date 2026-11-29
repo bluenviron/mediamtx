@@ -841,6 +841,14 @@ func TestConfErrors(t *testing.T) {
 			`'sourceRedirect': not a valid RTSP URL`,
 		},
 		{
+			"source redirect with mixed-case scheme",
+			"paths:\n" +
+				"  my_path:\n" +
+				"    source: redirect\n" +
+				"    sourceRedirect: RtSpS://localhost/other",
+			`'sourceRedirect': RTSP redirect URLs must have a lowercase scheme`,
+		},
+		{
 			"invalid source redirect takes precedence over wrong source type",
 			"paths:\n" +
 				"  my_path:\n" +
@@ -1305,6 +1313,23 @@ func TestConfErrors(t *testing.T) {
 			"",
 		},
 		{
+			"valid rtmp forward destination with path placeholder",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    forward:\n" +
+				"    - dest: rtmp://localhost/live/$MTX_PATH\n",
+			"",
+		},
+		{
+			"forward destination with uppercase scheme",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    forward:\n" +
+				"    - dest: RTMP://localhost/live\n",
+			"invalid 'forward': entry 0: unsupported scheme 'rtmp', supported ones are " +
+				"rtmp, rtmps, rtsp, rtsps, srt, moqt, whip and whips",
+		},
+		{
 			"invalid forward destination",
 			"paths:\n" +
 				"  mypath:\n" +
@@ -1454,6 +1479,12 @@ func TestPathDefaultsValidation(t *testing.T) {
 			"invalid forwarding destination",
 			"pathDefaults:\n  forward:\n  - dest: rtmp://\n",
 			"pathDefaults: invalid 'forward': entry 0: 'dest': not a valid URL",
+		},
+		{
+			"forward destination with mixed-case scheme",
+			"pathDefaults:\n  forward:\n  - dest: SrT://localhost:9000\n",
+			"pathDefaults: invalid 'forward': entry 0: unsupported scheme 'srt', supported ones are " +
+				"rtmp, rtmps, rtsp, rtsps, srt, moqt, whip and whips",
 		},
 		{
 			"invalid always-available track",
