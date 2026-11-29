@@ -13,12 +13,6 @@ paths:
   proxied:
     # Use hls:// for plain HTTP and hlss:// for HTTPS.
     source: hls://user:pass@host:port/path
-    # If the source is HTTPS and the source TLS certificate is self-signed
-    # or invalid, you can provide the fingerprint of the certificate in order to
-    # validate it anyway. It can be obtained by running:
-    # openssl s_client -connect source_ip:source_port </dev/null 2>/dev/null | sed -n '/BEGIN/,/END/p' > server.crt
-    # openssl x509 -in server.crt -noout -fingerprint -sha256 | cut -d "=" -f2 | tr -d ':'
-    sourceFingerprint:
 ```
 
 If username or password contain special characters (like ?, :, etc), they need to be [url-encoded](https://www.urlencoder.org/). Also avoid using colons (:) in usernames since they might be unsupported.
@@ -26,3 +20,21 @@ If username or password contain special characters (like ?, :, etc), they need t
 If host is a stateless IPv6 address, wrap the address in square brackets and write the zone separator `%` as `%25`, for example `hls://[fe80::1234:5678:9abc:def0%25eth0]:8080/path`.
 
 The resulting stream will be available on path `/proxied`.
+
+## Self-signed certificates
+
+If the source uses HTTPS and its TLS certificate is self-signed or invalid, you can provide the fingerprint of the certificate in order to validate it anyway. It can be obtained by running:
+
+```sh
+openssl s_client -connect source_host:source_port </dev/null 2>/dev/null \
+  | openssl x509 -noout -fingerprint -sha256 | cut -d '=' -f 2 | tr -d ':'
+```
+
+Add it to `sourceFingerprint`:
+
+```yml
+paths:
+  proxied:
+    source: hlss://user:pass@host:port/path
+    sourceFingerprint: FINGERPRINT
+```

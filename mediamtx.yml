@@ -105,8 +105,8 @@ authHTTPAddress:
 # If the HTTP authentication URL has a self-signed or invalid certificate,
 # you can provide the fingerprint of the certificate in order to
 # validate it anyway. It can be obtained by running:
-# openssl s_client -connect auth_http_domain:443 </dev/null 2>/dev/null | sed -n '/BEGIN/,/END/p' > server.crt
-# openssl x509 -in server.crt -noout -fingerprint -sha256 | cut -d "=" -f2 | tr -d ':'
+# openssl s_client -connect auth_http_domain:443 </dev/null 2>/dev/null \
+#   | openssl x509 -noout -fingerprint -sha256 | cut -d '=' -f 2 | tr -d ':'
 authHTTPFingerprint:
 # Actions to exclude from HTTP-based authentication.
 # Format is the same as the one of user permissions.
@@ -131,8 +131,8 @@ authJWTJWKS:
 # If the JWKS URL has a self-signed or invalid certificate,
 # you can provide the fingerprint of the certificate in order to
 # validate it anyway. It can be obtained by running:
-# openssl s_client -connect jwt_jwks_domain:443 </dev/null 2>/dev/null | sed -n '/BEGIN/,/END/p' > server.crt
-# openssl x509 -in server.crt -noout -fingerprint -sha256 | cut -d "=" -f2 | tr -d ':'
+# openssl s_client -connect jwt_jwks_domain:443 </dev/null 2>/dev/null \
+#   | openssl x509 -noout -fingerprint -sha256 | cut -d '=' -f 2 | tr -d ':'
 authJWTJWKSFingerprint:
 # name of the claim that contains permissions.
 authJWTClaimKey: mediamtx_permissions
@@ -498,9 +498,7 @@ pathDefaults:
   source: publisher
   # If the source is a URL, and the source TLS certificate is self-signed
   # or invalid, you can provide the fingerprint of the certificate in order to
-  # validate it anyway. It can be obtained by running:
-  # openssl s_client -connect source_ip:source_port </dev/null 2>/dev/null | sed -n '/BEGIN/,/END/p' > server.crt
-  # openssl x509 -in server.crt -noout -fingerprint -sha256 | cut -d "=" -f2 | tr -d ':'
+  # validate it anyway. Take a look at the documentation to get it.
   sourceFingerprint:
   # If the source is a URL, it will be pulled only when at least
   # one reader is connected, saving bandwidth.
@@ -558,9 +556,10 @@ pathDefaults:
     # - dest:
     #   # If the destination TLS certificate is self-signed
     #   # or invalid, you can provide the fingerprint of the certificate in order to
-    #   # validate it anyway. It can be obtained by running:
-    #   # openssl s_client -connect dest_ip:dest_port </dev/null 2>/dev/null | sed -n '/BEGIN/,/END/p' > server.crt
-    #   # openssl x509 -in server.crt -noout -fingerprint -sha256 | cut -d "=" -f2 | tr -d ':'
+    #   # validate it anyway. For TLS over TCP, run:
+    #   # openssl s_client -connect dest_host:dest_port </dev/null 2>/dev/null \
+    #   #   | openssl x509 -noout -fingerprint -sha256 | cut -d '=' -f 2 | tr -d ':'
+    #   # For Media-over-QUIC, see the QUIC command in the MoQ forwarding guide.
     #   destFingerprint:
     #   # Transport protocol used when forwarding with Media-over-QUIC. available values are "quic", "webtransport".
     #   moqTransport: quic
