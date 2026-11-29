@@ -522,6 +522,17 @@ func (pconf *Path) validate(
 			return err
 		}
 
+		ports := pconf.RTSPUDPSourcePortRange
+		if len(ports) != 2 {
+			return fmt.Errorf("'rtspUDPSourcePortRange' must contain exactly two ports")
+		}
+		if ports[0] == 0 || ports[0] > 65535 || ports[1] == 0 || ports[1] > 65535 {
+			return fmt.Errorf("'rtspUDPSourcePortRange' ports must be between 1 and 65535")
+		}
+		if ports[0] >= ports[1] {
+			return fmt.Errorf("'rtspUDPSourcePortRange' start port must be less than end port")
+		}
+
 		if pconf.SourceProtocol != nil {
 			l.Log(logger.Warn, "parameter 'sourceProtocol' is deprecated and has been replaced with 'rtspTransport'")
 			pconf.RTSPTransport = *pconf.SourceProtocol

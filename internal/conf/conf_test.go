@@ -646,6 +646,47 @@ func TestConfErrors(t *testing.T) {
 			"invalid path name '': cannot be empty",
 		},
 		{
+			"RTSP source inherits a one-port range",
+			"pathDefaults:\n  rtspUDPSourcePortRange: [32768]\n" +
+				"paths:\n  cam:\n    source: rtsp://localhost/stream\n",
+			"'rtspUDPSourcePortRange' must contain exactly two ports",
+		},
+		{
+			"RTSP source with an empty port range",
+			"paths:\n  cam:\n    source: rtsp://localhost/stream\n    rtspUDPSourcePortRange: []\n",
+			"'rtspUDPSourcePortRange' must contain exactly two ports",
+		},
+		{
+			"RTSP source with a three-port range",
+			"paths:\n  cam:\n    source: rtsp://localhost/stream\n    rtspUDPSourcePortRange: [32768, 32769, 32770]\n",
+			"'rtspUDPSourcePortRange' must contain exactly two ports",
+		},
+		{
+			"RTSP source with port zero",
+			"paths:\n  cam:\n    source: rtsp://localhost/stream\n    rtspUDPSourcePortRange: [0, 32768]\n",
+			"'rtspUDPSourcePortRange' ports must be between 1 and 65535",
+		},
+		{
+			"RTSP source with a port above 65535",
+			"paths:\n  cam:\n    source: rtsp://localhost/stream\n    rtspUDPSourcePortRange: [32768, 65536]\n",
+			"'rtspUDPSourcePortRange' ports must be between 1 and 65535",
+		},
+		{
+			"RTSP source with a reversed port range",
+			"paths:\n  cam:\n    source: rtsp://localhost/stream\n    rtspUDPSourcePortRange: [60999, 32768]\n",
+			"'rtspUDPSourcePortRange' start port must be less than end port",
+		},
+		{
+			"RTSP source with equal port range endpoints",
+			"paths:\n  cam:\n    source: rtsp://localhost/stream\n    rtspUDPSourcePortRange: [32768, 32768]\n",
+			"'rtspUDPSourcePortRange' start port must be less than end port",
+		},
+		{
+			"RTSP source with a valid port range",
+			"paths:\n  cam:\n    source: rtsp://localhost/stream\n    rtspUDPSourcePortRange: [65534, 65535]\n",
+			"",
+		},
+		{
 			"double raspberry pi camera",
 			"paths:\n" +
 				"  cam1:\n" +
