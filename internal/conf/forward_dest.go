@@ -20,25 +20,22 @@ func validateForwardDest(dest string) (*url.URL, error) {
 	return validateURL(replaced)
 }
 
-// Validate validates the configuration.
-func (p *ForwardDest) Validate() error {
+func (p *ForwardDest) validate() error {
 	if p.Dest == "" {
 		return fmt.Errorf("destination is empty")
 	}
 
-	err := checkNotRedacted("whipBearerToken", p.WHIPBearerToken)
-	if err != nil {
-		return err
+	if err := checkNotRedacted(p.WHIPBearerToken); err != nil {
+		return fmt.Errorf("'whipBearerToken' %w", err)
 	}
 
-	err = checkURLNotRedacted("dest", p.Dest)
-	if err != nil {
-		return err
+	if err := checkURLNotRedacted(p.Dest); err != nil {
+		return fmt.Errorf("'dest' %w", err)
 	}
 
 	u, err := validateForwardDest(p.Dest)
 	if err != nil {
-		return err
+		return fmt.Errorf("'dest': %w", err)
 	}
 
 	switch u.Scheme {

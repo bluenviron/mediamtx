@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -274,6 +276,53 @@ func TestAPIConfigRedactedSecretsRoundTrip(t *testing.T) {
 	require.Equal(t, "srt://127.0.0.1:9000?streamid=read:cam:user:pass&passphrase=secret1234&latency=200",
 		srtCam.Source)
 	require.Equal(t, "srt://host:9001?passphrase=other1234&streamid=publish:x", srtCam.Forward[0].Dest)
+}
+
+func TestAPIConfigPathDefaultsRedactedSourceRoundTrip(t *testing.T) {
+	const source = "rtsp://user:pass@localhost/stream"
+	const redacted = "rtsp://<redacted>:<redacted>@localhost/stream"
+	p, hc := newConfigAPI(t, "pathDefaults:\n  source: "+source+"\n")
+
+	defaults := configAPIRequest(t, hc, http.MethodGet, "path-defaults/get", nil, http.StatusOK)
+	require.Equal(t, redacted, defaults["source"])
+
+	configAPIRequest(t, hc, http.MethodPatch, "path-defaults/patch", map[string]any{
+		"source":     defaults["source"],
+		"maxReaders": 1,
+	}, http.StatusOK)
+	waitConfigAPIReload(t, p, hc, func(c *conf.Conf) bool { return c.PathDefaults.MaxReaders == 1 })
+	require.Equal(t, source, p.APIConfigUnredactedSnapshot().PathDefaults.Source)
+}
+
+func TestAPIConfigPathDefaultsInvalidURLsDoNotExposeCredentials(t *testing.T) {
+	const source = "rtsp://camera:source-secret@localhost/stream"
+	const dest = "rtmp://publisher:forward-secret@localhost/live"
+	logPath := filepath.Join(t.TempDir(), "mediamtx.log")
+	p, hc := newConfigAPI(t, "logDestinations: [file]\nlogFile: "+logPath+"\n"+
+		"pathDefaults:\n  source: "+source+"\n  forward:\n  - dest: "+dest+"\n")
+
+	res := configAPIRequest(t, hc, http.MethodPatch, "path-defaults/patch", map[string]any{
+		"source": "rtsp://<redacted>:<redacted>@localhost:invalid/stream",
+	}, http.StatusBadRequest)
+	require.Equal(t, "pathDefaults: 'source': not a valid URL", res["error"])
+
+	res = configAPIRequest(t, hc, http.MethodPatch, "path-defaults/patch", map[string]any{
+		"forward": []map[string]any{{
+			"dest": "rtmp://<redacted>:<redacted>@localhost:invalid/live",
+		}},
+	}, http.StatusBadRequest)
+	require.Equal(t, "pathDefaults: invalid 'forward': entry 0: 'dest': not a valid URL", res["error"])
+
+	defaults := p.APIConfigUnredactedSnapshot().PathDefaults
+	require.Equal(t, source, defaults.Source)
+	require.Equal(t, dest, defaults.Forward[0].Dest)
+
+	logs, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+	require.Contains(t, string(logs), "pathDefaults: 'source': not a valid URL")
+	require.Contains(t, string(logs), "pathDefaults: invalid 'forward': entry 0: 'dest': not a valid URL")
+	require.NotContains(t, string(logs), "source-secret")
+	require.NotContains(t, string(logs), "forward-secret")
 }
 
 func TestAPIConfigRedactedLegacyICEServersRoundTrip(t *testing.T) {
