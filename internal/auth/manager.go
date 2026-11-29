@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -238,7 +237,7 @@ func (m *Manager) authenticateInternal(req *Request) (*Result, error) {
 
 func (m *Manager) authenticateLegacy(req *Request) (*Result, error) {
 	switch req.Action {
-	case conf.AuthActionRead, conf.AuthActionPublish, conf.AuthActionPlayback:
+	case conf.AuthActionRead, conf.AuthActionPublish:
 		m.mutex.RLock()
 		pathConfs := m.PathConfs
 		m.mutex.RUnlock()
@@ -246,15 +245,9 @@ func (m *Manager) authenticateLegacy(req *Request) (*Result, error) {
 		pathConf, _, err := conf.FindPathConf(pathConfs, req.Path)
 		if err == nil {
 			user, pass, ips := legacyCredentials(pathConf, req.Action)
-			allowedIP := (len(ips) == 0 && req.IP.To4() != nil) || ips.Contains(req.IP)
-			if allowedIP && verifyCredentials(req, user, pass) {
+			if (len(ips) == 0 || ips.Contains(req.IP)) && verifyCredentials(req, user, pass) {
 				return &Result{User: req.Credentials.User}, nil
 			}
-		}
-
-	case conf.AuthActionAPI, conf.AuthActionMetrics, conf.AuthActionPprof:
-		if req.IP.Equal(net.IPv4(127, 0, 0, 1)) || req.IP.Equal(net.IPv6loopback) {
-			return &Result{User: req.Credentials.User}, nil
 		}
 	}
 
