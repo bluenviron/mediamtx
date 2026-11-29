@@ -1,8 +1,10 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/bluenviron/mediamtx/internal/conf"
@@ -70,6 +72,15 @@ func redactURL(s string) string {
 	return u.Join(redactSecretString(u.User), redactSecretString(u.Pass))
 }
 
+func redactForward(forward conf.Forward) conf.Forward {
+	redacted := slices.Clone(forward)
+	for i := range redacted {
+		redacted[i].Dest = redactURL(redacted[i].Dest)
+		redacted[i].WHIPBearerToken = redactSecretString(redacted[i].WHIPBearerToken)
+	}
+	return redacted
+}
+
 func redactPath(p *conf.Path) {
 	p.Source = redactURL(p.Source)
 
@@ -77,10 +88,7 @@ func redactPath(p *conf.Path) {
 	p.SRTPublishPassphrase = redactSecretString(p.SRTPublishPassphrase)
 	p.WHEPBearerToken = redactSecretString(p.WHEPBearerToken)
 
-	for i := range p.Forward {
-		p.Forward[i].Dest = redactURL(p.Forward[i].Dest)
-		p.Forward[i].WHIPBearerToken = redactSecretString(p.Forward[i].WHIPBearerToken)
-	}
+	p.Forward = redactForward(p.Forward)
 
 	if p.PublishPass != nil {
 		*p.PublishPass = redactSecretCredential(*p.PublishPass)
@@ -180,33 +188,122 @@ func restoreStringField(values reflect.Value, name string, old string) {
 	field.Elem().SetString(restoreSecret(field.Elem().String(), old))
 }
 
-// restoreRedactedPathValues replaces redacted values, as returned by the API,
-// with the corresponding values of the old path.
-func restoreRedactedPathValues(values any, old *conf.Path) {
-	rv := reflect.ValueOf(values).Elem()
+func restoreForward(forward conf.Forward, old conf.Forward) {
+	for i := range min(len(forward), len(old)) {
+		forward[i].Dest = restoreURL(forward[i].Dest, old[i].Dest)
+		forward[i].WHIPBearerToken = restoreSecret(forward[i].WHIPBearerToken, old[i].WHIPBearerToken)
+	}
+}
 
-	restoreURLField(rv, "Source", old.Source)
-	restoreStringField(rv, "SRTReadPassphrase", old.SRTReadPassphrase)
-	restoreStringField(rv, "SRTPublishPassphrase", old.SRTPublishPassphrase)
-	restoreStringField(rv, "WHEPBearerToken", old.WHEPBearerToken)
+func normalizeForwardDest(dest conf.ForwardDest) conf.ForwardDest {
+	dest.MoQTransport = cmp.Or(dest.MoQTransport, conf.MoQTransportQUIC)
+	return dest
+}
+
+func restoreUnchangedForwardEntries(forward conf.Forward, old conf.Forward, redacted conf.Forward) {
+	matches := make(map[conf.ForwardDest]*conf.ForwardDest)
+	for i, dest := range redacted {
+		if dest == old[i] {
+			continue
+		}
+		key := normalizeForwardDest(dest)
+		if _, exists := matches[key]; exists {
+			matches[key] = nil
+		} else {
+			matches[key] = &old[i]
+		}
+	}
+
+	for i, dest := range forward {
+		key := normalizeForwardDest(dest)
+		if match := matches[key]; match != nil {
+			forward[i].Dest = match.Dest
+			forward[i].WHIPBearerToken = match.WHIPBearerToken
+			delete(matches, key)
+		}
+	}
+}
+
+func restoreRedactedForwardField(values reflect.Value, overrides reflect.Value, old conf.Forward) {
+	field := values.FieldByName("Forward")
+	if field.IsNil() {
+		return
+	}
+
+	forward := *field.Interface().(*conf.Forward)
+	if !overrides.IsValid() || !overrides.FieldByName("Forward").IsNil() {
+		restoreForward(forward, old)
+		return
+	}
+
+	redacted := redactForward(old)
+	if slices.Equal(redacted, old) {
+		return
+	}
+	if slices.EqualFunc(forward, redacted, func(a conf.ForwardDest, b conf.ForwardDest) bool {
+		return normalizeForwardDest(a) == normalizeForwardDest(b)
+	}) {
+		field.SetZero()
+		return
+	}
+
+	restoreUnchangedForwardEntries(forward, old, redacted)
+}
+
+func equalPathSecret[T ~string](a T, b T) bool {
+	return a == b
+}
+
+func restoreRedactedPathField[T any](
+	values reflect.Value,
+	overrides reflect.Value,
+	name string,
+	old T,
+	redact func(T) T,
+	restore func(T, T) T,
+	equal func(T, T) bool,
+) {
+	field := values.FieldByName(name)
+	if field.IsNil() {
+		return
+	}
+
+	value := field.Interface().(*T)
+	if !overrides.IsValid() || !overrides.FieldByName(name).IsNil() {
+		*value = restore(*value, old)
+		return
+	}
+
+	redacted := redact(old)
+	if equal(*value, redacted) && !equal(redacted, old) {
+		field.SetZero()
+	}
+	// Leave placeholders in edited inherited fields for config validation to reject.
+}
+
+func restoreRedactedPathValues(values any, old *conf.Path, oldOverrides *conf.OptionalPath) {
+	rv := reflect.ValueOf(values).Elem()
+	var overrides reflect.Value
+	if oldOverrides != nil {
+		overrides = reflect.ValueOf(oldOverrides.Values).Elem()
+	}
+
+	restoreRedactedPathField(rv, overrides, "Source", old.Source, redactURL, restoreURL, equalPathSecret)
+	restoreRedactedPathField(rv, overrides, "SRTReadPassphrase", old.SRTReadPassphrase,
+		redactSecretString, restoreSecret, equalPathSecret)
+	restoreRedactedPathField(rv, overrides, "SRTPublishPassphrase", old.SRTPublishPassphrase,
+		redactSecretString, restoreSecret, equalPathSecret)
+	restoreRedactedPathField(rv, overrides, "WHEPBearerToken", old.WHEPBearerToken,
+		redactSecretString, restoreSecret, equalPathSecret)
+	restoreRedactedForwardField(rv, overrides, old.Forward)
 
 	if old.PublishPass != nil {
-		restoreStringField(rv, "PublishPass", string(*old.PublishPass))
+		restoreRedactedPathField(rv, overrides, "PublishPass", *old.PublishPass,
+			redactSecretCredential, restoreSecret, equalPathSecret)
 	}
 	if old.ReadPass != nil {
-		restoreStringField(rv, "ReadPass", string(*old.ReadPass))
-	}
-
-	forward := rv.FieldByName("Forward")
-	if forward.IsValid() && !forward.IsNil() {
-		dests := *forward.Interface().(*conf.Forward)
-		for i := range dests {
-			if i >= len(old.Forward) {
-				break
-			}
-			dests[i].Dest = restoreURL(dests[i].Dest, old.Forward[i].Dest)
-			dests[i].WHIPBearerToken = restoreSecret(dests[i].WHIPBearerToken, old.Forward[i].WHIPBearerToken)
-		}
+		restoreRedactedPathField(rv, overrides, "ReadPass", *old.ReadPass,
+			redactSecretCredential, restoreSecret, equalPathSecret)
 	}
 }
 

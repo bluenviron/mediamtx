@@ -106,7 +106,7 @@ func (p *Core) doAPIConfigGlobalPatch(in conf.OptionalGlobal) (*conf.Conf, error
 }
 
 func (p *Core) doAPIConfigPathDefaultsPatch(in conf.OptionalPath) (*conf.Conf, error) {
-	restoreRedactedPathValues(in.Values, &p.conf.PathDefaults)
+	restoreRedactedPathValues(in.Values, &p.conf.PathDefaults, nil)
 
 	newConf := p.conf.Clone()
 
@@ -133,7 +133,7 @@ func (p *Core) doAPIConfigPathAdd(name string, in conf.OptionalPath) (*conf.Conf
 
 func (p *Core) doAPIConfigPathPatch(name string, in conf.OptionalPath) (*conf.Conf, error) {
 	if old, ok := p.conf.Paths[name]; ok {
-		restoreRedactedPathValues(in.Values, old)
+		restoreRedactedPathValues(in.Values, old, p.conf.OptionalPaths[name])
 	}
 
 	newConf := p.conf.Clone()
@@ -149,7 +149,7 @@ func (p *Core) doAPIConfigPathPatch(name string, in conf.OptionalPath) (*conf.Co
 
 func (p *Core) doAPIConfigPathReplace(name string, in conf.OptionalPath) (*conf.Conf, error) {
 	if old, ok := p.conf.Paths[name]; ok {
-		restoreRedactedPathValues(in.Values, old)
+		restoreRedactedPathValues(in.Values, old, p.conf.OptionalPaths[name])
 	}
 
 	newConf := p.conf.Clone()

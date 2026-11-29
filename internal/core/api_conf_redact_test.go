@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -292,6 +293,188 @@ func TestAPIConfigPathDefaultsRedactedSourceRoundTrip(t *testing.T) {
 	}, http.StatusOK)
 	waitConfigAPIReload(t, p, hc, func(c *conf.Conf) bool { return c.PathDefaults.MaxReaders == 1 })
 	require.Equal(t, source, p.APIConfigUnredactedSnapshot().PathDefaults.Source)
+}
+
+func TestAPIConfigPathsRedactedInheritanceRoundTrip(t *testing.T) {
+	for _, ca := range []struct {
+		action string
+		method string
+	}{
+		{"patch", http.MethodPatch},
+		{"replace", http.MethodPost},
+	} {
+		t.Run(ca.action, func(t *testing.T) {
+			const source = "rtsp://camera:default-secret@localhost/stream"
+			const dest = "rtmp://publisher:forward-secret@localhost/live"
+			const passphrase = "default-passphrase"
+			const token = "default-token"
+			p, hc := newConfigAPI(t, "pathDefaults:\n"+
+				"  sourceOnDemand: yes\n"+
+				"  source: "+source+"\n"+
+				"  srtReadPassphrase: "+passphrase+"\n"+
+				"  forward:\n"+
+				"    - dest: "+dest+"\n"+
+				"      whipBearerToken: "+token+"\n"+
+				"paths:\n"+
+				"  inherited:\n"+
+				"  explicit:\n"+
+				"    source: "+source+"\n"+
+				"    srtReadPassphrase: "+passphrase+"\n"+
+				"    forward:\n"+
+				"      - dest: "+dest+"\n"+
+				"        whipBearerToken: "+token+"\n")
+
+			for _, name := range []string{"inherited", "explicit"} {
+				path := configAPIRequest(t, hc, http.MethodGet, "paths/get/"+name, nil, http.StatusOK)
+				path["maxReaders"] = 2
+				configAPIRequest(t, hc, ca.method, "paths/"+ca.action+"/"+name, path, http.StatusOK)
+				waitConfigAPIReload(t, p, hc, func(c *conf.Conf) bool { return c.Paths[name].MaxReaders == 2 })
+			}
+
+			const newSource = "rtsp://camera:rotated-secret@localhost/stream"
+			const newDest = "rtmp://publisher:rotated-forward-secret@localhost/live"
+			const newPassphrase = "rotated-passphrase"
+			const newToken = "rotated-token"
+			configAPIRequest(t, hc, http.MethodPatch, "path-defaults/patch", map[string]any{
+				"source":            newSource,
+				"srtReadPassphrase": newPassphrase,
+				"forward":           conf.Forward{{Dest: newDest, WHIPBearerToken: newToken}},
+			}, http.StatusOK)
+			waitConfigAPIReload(t, p, hc, func(c *conf.Conf) bool { return c.PathDefaults.Source == newSource })
+
+			paths := p.APIConfigUnredactedSnapshot().Paths
+			require.Equal(t, newSource, paths["inherited"].Source)
+			require.Equal(t, newPassphrase, paths["inherited"].SRTReadPassphrase)
+			require.Equal(t, conf.Forward{{
+				Dest: newDest, WHIPBearerToken: newToken, MoQTransport: conf.MoQTransportQUIC,
+			}}, paths["inherited"].Forward)
+			require.Equal(t, source, paths["explicit"].Source)
+			require.Equal(t, passphrase, paths["explicit"].SRTReadPassphrase)
+			require.Equal(t, conf.Forward{{
+				Dest: dest, WHIPBearerToken: token, MoQTransport: conf.MoQTransportQUIC,
+			}}, paths["explicit"].Forward)
+		})
+	}
+}
+
+func TestAPIConfigPathsEditedInheritedRedactedFields(t *testing.T) {
+	for _, ca := range []struct {
+		action string
+		method string
+	}{
+		{"patch", http.MethodPatch},
+		{"replace", http.MethodPost},
+	} {
+		t.Run(ca.action, func(t *testing.T) {
+			p, hc := newConfigAPI(t, `pathDefaults:
+  sourceOnDemand: yes
+  source: rtsp://camera:default-secret@localhost/stream
+  forward:
+    - dest: rtmp://publisher:forward-secret@localhost/live
+      whipBearerToken: default-token
+paths:
+  cam:
+`)
+			endpoint := "paths/" + ca.action + "/cam"
+			res := configAPIRequest(t, hc, ca.method, endpoint, map[string]any{
+				"source": "rtsp://<redacted>:<redacted>@example.test/stream",
+			}, http.StatusBadRequest)
+			require.Contains(t, res["error"], "'source' cannot contain \"<redacted>\"")
+
+			const newDest = "rtmp://publisher:new-secret@example.test/live"
+			res = configAPIRequest(t, hc, ca.method, endpoint, map[string]any{
+				"forward": conf.Forward{{Dest: newDest, WHIPBearerToken: "<redacted>"}},
+			}, http.StatusBadRequest)
+			require.Contains(t, res["error"], "'whipBearerToken' cannot be \"<redacted>\"")
+
+			const newSource = "rtsp://camera:new-secret@example.test/stream"
+			forward := conf.Forward{{Dest: newDest, WHIPBearerToken: "new-token", MoQTransport: conf.MoQTransportQUIC}}
+			configAPIRequest(t, hc, ca.method, endpoint, map[string]any{
+				"source":  newSource,
+				"forward": forward,
+			}, http.StatusOK)
+			waitConfigAPIReload(t, p, hc, func(c *conf.Conf) bool { return c.Paths["cam"].Source == newSource })
+			require.Equal(t, forward, p.APIConfigUnredactedSnapshot().Paths["cam"].Forward)
+		})
+	}
+}
+
+func TestAPIConfigPathsEditInheritedForwardList(t *testing.T) {
+	old := conf.Forward{
+		{Dest: "rtmp://publisher:forward-secret@localhost/live", MoQTransport: conf.MoQTransportQUIC},
+		{Dest: "srt://localhost:9001?passphrase=other1234&streamid=publish:x", MoQTransport: conf.MoQTransportQUIC},
+		{Dest: "whips://localhost/live", WHIPBearerToken: "default-token", MoQTransport: conf.MoQTransportQUIC},
+	}
+	newDest := conf.ForwardDest{Dest: "rtsp://localhost/extra", MoQTransport: conf.MoQTransportQUIC}
+
+	for _, action := range []struct {
+		name   string
+		method string
+	}{
+		{"patch", http.MethodPatch},
+		{"replace", http.MethodPost},
+	} {
+		for _, edit := range []struct {
+			name  string
+			order []int
+		}{
+			{"append", []int{0, 1, 2, 3}},
+			{"remove_and_reorder", []int{2, 0}},
+		} {
+			t.Run(action.name+"/"+edit.name, func(t *testing.T) {
+				p, hc := newConfigAPI(t, "pathDefaults:\n"+
+					"  forward:\n"+
+					"    - dest: "+old[0].Dest+"\n"+
+					"    - dest: "+old[1].Dest+"\n"+
+					"    - dest: "+old[2].Dest+"\n"+
+					"      whipBearerToken: "+old[2].WHIPBearerToken+"\n"+
+					"paths:\n  cam:\n")
+				defaults := p.APIConfigUnredactedSnapshot().PathDefaults.Forward
+
+				path := configAPIRequest(t, hc, http.MethodGet, "paths/get/cam", nil, http.StatusOK)
+				redacted := path["forward"].([]any)
+				require.Equal(t, "rtmp://<redacted>:<redacted>@localhost/live", redacted[0].(map[string]any)["dest"])
+				require.Equal(t, "srt://localhost:9001?passphrase=<redacted>&streamid=<redacted>",
+					redacted[1].(map[string]any)["dest"])
+				require.Equal(t, "<redacted>", redacted[2].(map[string]any)["whipBearerToken"])
+
+				choices := slices.Concat(redacted, []any{newDest})
+				unredacted := slices.Concat(old, conf.Forward{newDest})
+				forward := make([]any, len(edit.order))
+				want := make(conf.Forward, len(edit.order))
+				for i, index := range edit.order {
+					forward[i] = choices[index]
+					want[i] = unredacted[index]
+				}
+				path["forward"] = forward
+				path["maxReaders"] = 1
+				configAPIRequest(t, hc, action.method, "paths/"+action.name+"/cam", path, http.StatusOK)
+				waitConfigAPIReload(t, p, hc, func(c *conf.Conf) bool { return c.Paths["cam"].MaxReaders == 1 })
+				snapshot := p.APIConfigUnredactedSnapshot()
+				require.Equal(t, want, snapshot.Paths["cam"].Forward)
+				require.Equal(t, defaults, snapshot.PathDefaults.Forward)
+			})
+		}
+	}
+}
+
+func TestAPIConfigPathsAmbiguousInheritedForwardCredentials(t *testing.T) {
+	_, hc := newConfigAPI(t, `pathDefaults:
+  forward:
+    - dest: whips://localhost/live
+      whipBearerToken: first-token
+    - dest: whips://localhost/live
+      whipBearerToken: second-token
+paths:
+  cam:
+`)
+
+	path := configAPIRequest(t, hc, http.MethodGet, "paths/get/cam", nil, http.StatusOK)
+	redacted := path["forward"].([]any)
+	require.Equal(t, redacted[0], redacted[1])
+	path["forward"] = append(redacted, map[string]any{"dest": "rtsp://localhost/extra"})
+	res := configAPIRequest(t, hc, http.MethodPatch, "paths/patch/cam", path, http.StatusBadRequest)
+	require.Contains(t, res["error"], "'whipBearerToken' cannot be \"<redacted>\"")
 }
 
 func TestAPIConfigPathDefaultsInvalidURLsDoNotExposeCredentials(t *testing.T) {

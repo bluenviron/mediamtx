@@ -163,6 +163,14 @@ func anyPathHasDeprecatedCredentials(pathDefaults Path, paths map[string]*Option
 
 func deepClone(rv reflect.Value) reflect.Value {
 	switch rv.Kind() {
+	case reflect.Interface:
+		if rv.IsNil() {
+			return rv
+		}
+		cloned := reflect.New(rv.Type()).Elem()
+		cloned.Set(deepClone(rv.Elem()))
+		return cloned
+
 	case reflect.Pointer:
 		if rv.IsNil() {
 			return rv
