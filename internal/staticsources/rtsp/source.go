@@ -440,12 +440,12 @@ func (s *Source) runInner(
 		select {
 		case err = <-clientErr:
 			demuxer.Close()
-			<-demuxerErr
+			<-demuxerErr //nolint:errcheck
 			return err
 
 		case err = <-demuxerErr:
 			c.Close()
-			<-clientErr
+			<-clientErr //nolint:errcheck
 			return err
 		}
 	}

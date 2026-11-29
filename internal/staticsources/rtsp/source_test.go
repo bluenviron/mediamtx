@@ -1064,7 +1064,7 @@ func TestSourceMPEGTSDemuxDisconnect(t *testing.T) {
 				}
 			case <-time.After(2 * time.Second):
 				ctxCancel()
-				<-runErr
+				<-runErr //nolint:errcheck
 				t.Fatalf("source Run did not return after %s", ca)
 			}
 		})
