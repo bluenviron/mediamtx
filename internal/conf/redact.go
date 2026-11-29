@@ -2,14 +2,12 @@ package conf
 
 import (
 	"fmt"
-	"regexp"
+	"net/url"
 	"strings"
 )
 
 // RedactedCredential is the reserved placeholder for credentials in API responses.
 const RedactedCredential = "<redacted>"
-
-var reSRTSecretParam = regexp.MustCompile(`[?&](passphrase|streamid)=([^&#]*)`)
 
 func checkNotRedacted(value string) error {
 	if value == RedactedCredential {
@@ -98,16 +96,34 @@ type SRTSecretParam struct {
 	ValueEnd   int
 }
 
-// SRTSecretParams returns the names and value spans of secret parameters in an SRT URL.
+// SRTSecretParams returns the decoded names and raw value spans of secret parameters in an SRT URL.
 func SRTSecretParams(s string) []SRTSecretParam {
-	matches := reSRTSecretParam.FindAllStringSubmatchIndex(s, -1)
-	params := make([]SRTSecretParam, len(matches))
-	for i, match := range matches {
-		params[i] = SRTSecretParam{
-			Name:       s[match[2]:match[3]],
-			ValueStart: match[4],
-			ValueEnd:   match[5],
+	s, _, _ = strings.Cut(s, "#")
+	prefix, query, ok := strings.Cut(s, "?")
+	if !ok {
+		return nil
+	}
+
+	var params []SRTSecretParam
+	offset := len(prefix) + 1
+	for pair := range strings.SplitSeq(query, "&") {
+		end := offset + len(pair)
+		offset = end + 1
+
+		var key, value string
+		key, value, ok = strings.Cut(pair, "=")
+		if !ok {
+			continue
 		}
+		name, err := url.QueryUnescape(key)
+		if err != nil || (name != "passphrase" && name != "streamid") {
+			continue
+		}
+		params = append(params, SRTSecretParam{
+			Name:       name,
+			ValueStart: end - len(value),
+			ValueEnd:   end,
+		})
 	}
 	return params
 }

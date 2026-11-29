@@ -189,6 +189,10 @@ authHTTPExclude:
 }
 
 func TestAPIConfigRedactedSecretsRoundTrip(t *testing.T) {
+	const srtSource = "srt://127.0.0.1:9000?strea%6Did=read%3Acam%3auser%3Apass&note=x?passphrase=public&" +
+		"pass%70hrase=secret%2B1234&latency=200"
+	const srtDest = "srt://host:9001?p%61ssphrase=other%2b1234&latency=300&stream%69d=publish%3Ax#keep?streamid=public"
+
 	p, hc := newConfigAPI(t, "hlsCDNSecret: cdnsecret\n"+
 		"authHTTPAddress: http://authuser:authpass@127.0.0.1:9120/auth\n"+
 		"authJWTJWKS: https://jwkuser:jwkpass@127.0.0.1:9120/keys?x=a@b\n"+
@@ -209,10 +213,10 @@ func TestAPIConfigRedactedSecretsRoundTrip(t *testing.T) {
 		"      - dest: rtmp://pubuser:pubpass@host/app\n"+
 		"        whipBearerToken: whiptoken\n"+
 		"  srtcam:\n"+
-		"    source: srt://127.0.0.1:9000?streamid=read:cam:user:pass&passphrase=secret1234&latency=200\n"+
+		"    source: "+srtSource+"\n"+
 		"    sourceOnDemand: yes\n"+
 		"    forward:\n"+
-		"      - dest: srt://host:9001?passphrase=other1234&streamid=publish:x\n")
+		"      - dest: "+srtDest+"\n")
 
 	global := configAPIRequest(t, hc, http.MethodGet, "global/get", nil, http.StatusOK)
 	require.Equal(t, "<redacted>", global["hlsCDNSecret"])
@@ -257,25 +261,24 @@ func TestAPIConfigRedactedSecretsRoundTrip(t *testing.T) {
 	require.Equal(t, "whiptoken", cam.Forward[0].WHIPBearerToken)
 
 	srtPath := configAPIRequest(t, hc, http.MethodGet, "paths/get/srtcam", nil, http.StatusOK)
-	require.Equal(t, "srt://127.0.0.1:9000?streamid=<redacted>&passphrase=<redacted>&latency=200", srtPath["source"])
-	require.Equal(t, "srt://host:9001?passphrase=<redacted>&streamid=<redacted>",
+	require.Equal(t, "srt://127.0.0.1:9000?strea%6Did=<redacted>&note=x?passphrase=public&"+
+		"pass%70hrase=<redacted>&latency=200", srtPath["source"])
+	require.Equal(t, "srt://host:9001?p%61ssphrase=<redacted>&latency=300&stream%69d=<redacted>#keep?streamid=public",
 		srtPath["forward"].([]any)[0].(map[string]any)["dest"])
 
 	srtPath["maxReaders"] = 1
 	configAPIRequest(t, hc, http.MethodPatch, "paths/patch/srtcam", srtPath, http.StatusOK)
 	waitConfigAPIReload(t, p, hc, func(c *conf.Conf) bool { return c.Paths["srtcam"].MaxReaders == 1 })
 	srtCam := p.APIConfigUnredactedSnapshot().Paths["srtcam"]
-	require.Equal(t, "srt://127.0.0.1:9000?streamid=read:cam:user:pass&passphrase=secret1234&latency=200",
-		srtCam.Source)
-	require.Equal(t, "srt://host:9001?passphrase=other1234&streamid=publish:x", srtCam.Forward[0].Dest)
+	require.Equal(t, srtSource, srtCam.Source)
+	require.Equal(t, srtDest, srtCam.Forward[0].Dest)
 
 	srtPath["maxReaders"] = 2
 	configAPIRequest(t, hc, http.MethodPost, "paths/replace/srtcam", srtPath, http.StatusOK)
 	waitConfigAPIReload(t, p, hc, func(c *conf.Conf) bool { return c.Paths["srtcam"].MaxReaders == 2 })
 	srtCam = p.APIConfigUnredactedSnapshot().Paths["srtcam"]
-	require.Equal(t, "srt://127.0.0.1:9000?streamid=read:cam:user:pass&passphrase=secret1234&latency=200",
-		srtCam.Source)
-	require.Equal(t, "srt://host:9001?passphrase=other1234&streamid=publish:x", srtCam.Forward[0].Dest)
+	require.Equal(t, srtSource, srtCam.Source)
+	require.Equal(t, srtDest, srtCam.Forward[0].Dest)
 }
 
 func TestAPIConfigPathDefaultsRedactedSourceRoundTrip(t *testing.T) {
