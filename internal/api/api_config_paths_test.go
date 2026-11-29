@@ -124,6 +124,56 @@ func TestConfigPathsGet(t *testing.T) {
 	require.Equal(t, "<redacted>", out["readPass"])
 }
 
+func TestConfigPathsRedactedLegacyPasswordsRoundTrip(t *testing.T) {
+	cnf := tempConf(t, "api: yes\n"+
+		"pathDefaults:\n"+
+		"  publishUser: publisher\n"+
+		"  publishPass: defaultpubpass\n"+
+		"  readUser: reader\n"+
+		"  readPass: defaultreadpass\n"+
+		"paths:\n"+
+		"  cam:\n"+
+		"    publishPass: campubpass\n"+
+		"    readPass: camreadpass\n"+
+		"  other:\n")
+
+	parent := &testParent{conf: cnf}
+	a := api.API{
+		Address:      "localhost:9997",
+		ReadTimeout:  conf.Duration(10 * time.Second),
+		WriteTimeout: conf.Duration(10 * time.Second),
+		AuthManager:  test.NilAuthManager,
+		Parent:       parent,
+	}
+	err := a.Initialize()
+	require.NoError(t, err)
+	defer a.Close()
+
+	tr := &http.Transport{}
+	defer tr.CloseIdleConnections()
+	hc := &http.Client{Transport: tr}
+
+	var defaults map[string]any
+	httpRequest(t, hc, http.MethodGet, "http://localhost:9997/v3/config/path-defaults/get", nil, &defaults)
+	require.Equal(t, "<redacted>", defaults["publishPass"])
+	require.Equal(t, "<redacted>", defaults["readPass"])
+	httpRequest(t, hc, http.MethodPatch, "http://localhost:9997/v3/config/path-defaults/patch", defaults, nil)
+	require.Equal(t, "defaultpubpass", string(*parent.conf.PathDefaults.PublishPass))
+	require.Equal(t, "defaultreadpass", string(*parent.conf.PathDefaults.ReadPass))
+
+	var path map[string]any
+	httpRequest(t, hc, http.MethodGet, "http://localhost:9997/v3/config/paths/get/cam", nil, &path)
+	require.Equal(t, "<redacted>", path["publishPass"])
+	require.Equal(t, "<redacted>", path["readPass"])
+	httpRequest(t, hc, http.MethodPatch, "http://localhost:9997/v3/config/paths/patch/cam", path, nil)
+	require.Equal(t, "campubpass", string(*parent.conf.Paths["cam"].PublishPass))
+	require.Equal(t, "camreadpass", string(*parent.conf.Paths["cam"].ReadPass))
+
+	httpRequest(t, hc, http.MethodPost, "http://localhost:9997/v3/config/paths/replace/cam", path, nil)
+	require.Equal(t, "campubpass", string(*parent.conf.Paths["cam"].PublishPass))
+	require.Equal(t, "camreadpass", string(*parent.conf.Paths["cam"].ReadPass))
+}
+
 func TestConfigPathsAdd(t *testing.T) {
 	cnf := tempConf(t, "api: yes\n")
 
