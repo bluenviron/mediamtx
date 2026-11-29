@@ -1321,9 +1321,9 @@ func TestConfDefaultsAreNotShared(t *testing.T) {
 	conf1.AuthInternalUsers[0].User = "modified"
 	conf1.AuthInternalUsers[0].Permissions[0].Path = "modified"
 
-	require.Equal(t, conf.Credential("any"), conf2.AuthInternalUsers[0].User)
+	require.Equal(t, conf.HashableCredential("any"), conf2.AuthInternalUsers[0].User)
 	require.Equal(t, "", conf2.AuthInternalUsers[0].Permissions[0].Path)
-	require.Equal(t, conf.Credential("any"), defaultAuthInternalUsers()[0].User)
+	require.Equal(t, conf.HashableCredential("any"), defaultAuthInternalUsers()[0].User)
 	require.Equal(t, "", defaultAuthInternalUsers()[0].Permissions[0].Path)
 }
 
@@ -1353,7 +1353,7 @@ func TestConfAddDeprecatedCredentialsTwice(t *testing.T) {
 	c2 := c1.Clone()
 	require.NoError(t, c2.PatchPath("test", &patch))
 	require.Len(t, c2.AuthInternalUsersComputed, 3)
-	require.Equal(t, conf.Credential("publisher"), c2.AuthInternalUsersComputed[1].User)
+	require.Equal(t, conf.HashableCredential("publisher"), c2.AuthInternalUsersComputed[1].User)
 
 	c3 := c2.Clone()
 	require.NoError(t, c3.PatchPath("test", &patch))

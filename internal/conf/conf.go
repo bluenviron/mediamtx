@@ -148,11 +148,11 @@ func anyPathHasDeprecatedCredentials(pathDefaults Path, paths map[string]*Option
 	for _, pa := range paths {
 		if pa != nil {
 			rva := reflect.ValueOf(pa.Values).Elem()
-			if rva.FieldByName("PublishUser").Interface().(*Credential) != nil ||
-				rva.FieldByName("PublishPass").Interface().(*Credential) != nil ||
+			if rva.FieldByName("PublishUser").Interface().(*HashableCredential) != nil ||
+				rva.FieldByName("PublishPass").Interface().(*HashableCredential) != nil ||
 				rva.FieldByName("PublishIPs").Interface().(*IPNetworks) != nil ||
-				rva.FieldByName("ReadUser").Interface().(*Credential) != nil ||
-				rva.FieldByName("ReadPass").Interface().(*Credential) != nil ||
+				rva.FieldByName("ReadUser").Interface().(*HashableCredential) != nil ||
+				rva.FieldByName("ReadPass").Interface().(*HashableCredential) != nil ||
 				rva.FieldByName("ReadIPs").Interface().(*IPNetworks) != nil {
 				return true
 			}
@@ -1227,14 +1227,14 @@ func (conf *Conf) PatchGlobal(optional *OptionalGlobal) error {
 	usersField := reflect.ValueOf(optional.Values).Elem().FieldByName("AuthInternalUsers")
 	if !usersField.IsNil() {
 		users := usersField.Elem().Interface().([]AuthInternalUser)
-		passwords := make(map[Credential][]Credential)
+		passwords := make(map[HashableCredential][]HashableCredential)
 		for _, user := range conf.AuthInternalUsers {
 			passwords[user.User] = append(passwords[user.User], user.Pass)
 		}
 
 		for i := range users {
 			oldPasswords := passwords[users[i].User]
-			if users[i].Pass == Credential(redactedCredential) {
+			if users[i].Pass == HashableCredential(redactedCredential) {
 				if len(oldPasswords) == 0 {
 					return fmt.Errorf("cannot keep redacted password for user %q: user not found", users[i].User)
 				}

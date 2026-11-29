@@ -15,41 +15,41 @@ func TestRedact(t *testing.T) {
 		AuthInternalUsers: []conf.AuthInternalUser{
 			{
 				User: "user1",
-				Pass: conf.Credential("pass1"),
+				Pass: conf.HashableCredential("pass1"),
 			},
 			{
 				User: "user2",
-				Pass: conf.Credential("pass2"),
+				Pass: conf.HashableCredential("pass2"),
 			},
 		},
 		PathDefaults: conf.Path{
-			PublishPass: func() *conf.Credential {
-				v := conf.Credential("publishpass")
+			PublishPass: func() *conf.HashableCredential {
+				v := conf.HashableCredential("publishpass")
 				return &v
 			}(),
-			ReadPass: func() *conf.Credential {
-				v := conf.Credential("readpass")
+			ReadPass: func() *conf.HashableCredential {
+				v := conf.HashableCredential("readpass")
 				return &v
 			}(),
 		},
 		Paths: map[string]*conf.Path{
 			"path1": {
-				PublishPass: func() *conf.Credential {
-					v := conf.Credential("path1publishpass")
+				PublishPass: func() *conf.HashableCredential {
+					v := conf.HashableCredential("path1publishpass")
 					return &v
 				}(),
-				ReadPass: func() *conf.Credential {
-					v := conf.Credential("path1readpass")
+				ReadPass: func() *conf.HashableCredential {
+					v := conf.HashableCredential("path1readpass")
 					return &v
 				}(),
 			},
 			"path2": {
-				PublishPass: func() *conf.Credential {
-					v := conf.Credential("path2publishpass")
+				PublishPass: func() *conf.HashableCredential {
+					v := conf.HashableCredential("path2publishpass")
 					return &v
 				}(),
-				ReadPass: func() *conf.Credential {
-					v := conf.Credential("path2readpass")
+				ReadPass: func() *conf.HashableCredential {
+					v := conf.HashableCredential("path2readpass")
 					return &v
 				}(),
 			},

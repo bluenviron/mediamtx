@@ -133,8 +133,8 @@ func TestConfigGlobalPatchRedactedPasswords(t *testing.T) {
 	out["readTimeout"] = "7s"
 	httpRequest(t, hc, http.MethodPatch, "http://localhost:9997/v3/config/global/patch", out, nil)
 
-	require.Equal(t, conf.Credential("newbobpass"), parent.conf.AuthInternalUsers[0].Pass)
-	require.Equal(t, conf.Credential("alicepass"), parent.conf.AuthInternalUsers[1].Pass)
+	require.Equal(t, conf.HashableCredential("newbobpass"), parent.conf.AuthInternalUsers[0].Pass)
+	require.Equal(t, conf.HashableCredential("alicepass"), parent.conf.AuthInternalUsers[1].Pass)
 	require.Equal(t, conf.Duration(7*time.Second), parent.conf.ReadTimeout)
 
 	users[1].(map[string]any)["user"] = "charlie"
@@ -147,16 +147,16 @@ func TestConfigGlobalPatchRedactedPasswords(t *testing.T) {
 	defer res.Body.Close()
 	require.Equal(t, http.StatusBadRequest, res.StatusCode)
 	checkError(t, res.Body, "cannot keep redacted password for user \"charlie\": user not found")
-	require.Equal(t, conf.Credential("alicepass"), parent.conf.AuthInternalUsers[1].Pass)
+	require.Equal(t, conf.HashableCredential("alicepass"), parent.conf.AuthInternalUsers[1].Pass)
 
 	httpRequest(t, hc, http.MethodPatch, "http://localhost:9997/v3/config/global/patch",
 		map[string]any{"readTimeout": "8s"}, nil)
-	require.Equal(t, conf.Credential("alicepass"), parent.conf.AuthInternalUsers[1].Pass)
+	require.Equal(t, conf.HashableCredential("alicepass"), parent.conf.AuthInternalUsers[1].Pass)
 
 	users[1].(map[string]any)["user"] = "charlie"
 	users[1].(map[string]any)["pass"] = "charliepass"
 	httpRequest(t, hc, http.MethodPatch, "http://localhost:9997/v3/config/global/patch", out, nil)
-	require.Equal(t, conf.Credential("charliepass"), parent.conf.AuthInternalUsers[1].Pass)
+	require.Equal(t, conf.HashableCredential("charliepass"), parent.conf.AuthInternalUsers[1].Pass)
 }
 
 func TestConfigGlobalPatchUnknownField(t *testing.T) { //nolint:dupl
