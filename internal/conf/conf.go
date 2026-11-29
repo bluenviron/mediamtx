@@ -679,6 +679,10 @@ func (conf *Conf) validate(l logger.Writer) error {
 	}
 
 	if anyPathHasDeprecatedCredentials(conf.PathDefaults, conf.OptionalPaths) {
+		if conf.AuthMethod != AuthMethodInternal {
+			return fmt.Errorf("legacy credentials require 'authMethod: internal'")
+		}
+
 		if !reflect.DeepEqual(conf.AuthInternalUsers, defaultAuthInternalUsers) {
 			return fmt.Errorf("authInternalUsers and legacy credentials " +
 				"(publishUser, publishPass, publishIPs, readUser, readPass, readIPs) cannot be used together")

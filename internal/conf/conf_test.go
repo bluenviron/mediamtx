@@ -549,6 +549,37 @@ func TestConfDeprecatedAuthWithExplicitDefaults(t *testing.T) {
 	require.Equal(t, ref.AuthInternalUsersComputed, cfg.AuthInternalUsersComputed)
 }
 
+func TestConfDeprecatedAuthWithExternalMethod(t *testing.T) {
+	for _, ca := range []struct {
+		name   string
+		config string
+	}{
+		{
+			"http",
+			"authMethod: http\n" +
+				"authHTTPAddress: http://localhost:9000\n" +
+				"paths:\n  cam:\n    readUser: myuser\n    readPass: mypass\n",
+		},
+		{
+			"jwt",
+			"authMethod: jwt\n" +
+				"authJWTJWKS: http://localhost:9000\n" +
+				"pathDefaults:\n  readIPs: [127.0.0.1]\n",
+		},
+		{
+			"externalAuthenticationURL",
+			"externalAuthenticationURL: http://localhost:9000\n" +
+				"paths:\n  cam:\n    readUser: myuser\n    readPass: mypass\n",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			tmpf := createTempFile(t, []byte(ca.config))
+			_, _, err := conf.Load(tmpf, nil, nil)
+			require.EqualError(t, err, "legacy credentials require 'authMethod: internal'")
+		})
+	}
+}
+
 func TestConfDeprecatedWebRTCICEServersIPv6(t *testing.T) {
 	tmpf := createTempFile(t, []byte(
 		"webrtcICEServers:\n"+
