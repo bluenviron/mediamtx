@@ -1708,6 +1708,9 @@ func TestAPIConfigInternalUsersDeprecatedCredentials(t *testing.T) {
 	client := &http.Client{Transport: tr}
 
 	id := uuid.New().String()
+	internalUserRequest(t, client, http.MethodGet, "list", nil, http.StatusBadRequest)
+	internalUserRequest(t, client, http.MethodGet, "get/"+id, nil, http.StatusBadRequest)
+
 	user := map[string]any{"user": "new", "pass": "password"}
 	internalUserRequest(t, client, http.MethodPost, "add", user, http.StatusBadRequest)
 	internalUserRequest(t, client, http.MethodPatch, "patch/"+id, user, http.StatusNotFound)

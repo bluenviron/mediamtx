@@ -66,7 +66,7 @@ func recordingsOfPath(
 }
 
 func (a *API) onRecordingsList(ctx *gin.Context) {
-	c := a.Parent.APIConfigSnapshot()
+	c := a.Parent.APIConfigUnredactedSnapshot()
 
 	pathNames := recordstore.FindAllPathsWithSegments(c.Paths)
 
@@ -97,7 +97,7 @@ func (a *API) onRecordingsGet(ctx *gin.Context) {
 		return
 	}
 
-	c := a.Parent.APIConfigSnapshot()
+	c := a.Parent.APIConfigUnredactedSnapshot()
 
 	pathConf, _, err := conf.FindPathConf(c.Paths, pathName)
 	if err != nil {
@@ -117,7 +117,7 @@ func (a *API) onRecordingsSegmentsDelete(ctx *gin.Context) {
 		return
 	}
 
-	c := a.Parent.APIConfigSnapshot()
+	c := a.Parent.APIConfigUnredactedSnapshot()
 
 	pathConf, _, err := conf.FindPathConf(c.Paths, pathName)
 	if err != nil {
