@@ -11,16 +11,16 @@ const RedactedCredential = "<redacted>"
 
 var reSRTSecretParam = regexp.MustCompile(`[?&](passphrase|streamid)=([^&#]*)`)
 
-func checkNotRedacted(field string, value string) error {
+func checkNotRedacted(value string) error {
 	if value == RedactedCredential {
-		return fmt.Errorf("'%s' cannot be %q, "+
+		return fmt.Errorf("cannot be %q, "+
 			"this word is reserved to avoid confusion with redacted values returned by the API",
-			field, RedactedCredential)
+			RedactedCredential)
 	}
 	return nil
 }
 
-func checkURLNotRedacted(field string, value string) error {
+func checkURLNotRedacted(value string) error {
 	redacted := false
 
 	if strings.HasPrefix(value, "srt://") {
@@ -33,9 +33,9 @@ func checkURLNotRedacted(field string, value string) error {
 	}
 
 	if redacted {
-		return fmt.Errorf("'%s' cannot contain %q, "+
+		return fmt.Errorf("cannot contain %q, "+
 			"this word is reserved to avoid confusion with redacted values returned by the API",
-			field, RedactedCredential)
+			RedactedCredential)
 	}
 	return nil
 }

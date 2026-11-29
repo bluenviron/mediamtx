@@ -259,15 +259,15 @@ func TestAdminAllowOriginsDeprecation(t *testing.T) {
 						config = name + ": " + ca.value + "\n"
 					}
 
-					l := &warningCounter{}
+					l := &warningRecorder{}
 					cfg, _, err := conf.Load(createTempFile(t, []byte(config)), nil, l)
 					require.NoError(t, err)
 
 					if ca.warn {
-						require.Equal(t, 1, l.count)
-						require.Contains(t, l.last, "parameter '"+name+"' is deprecated")
+						require.Len(t, l.messages, 1)
+						require.Contains(t, l.messages[0], "parameter '"+name+"' is deprecated")
 					} else {
-						require.Zero(t, l.count)
+						require.Empty(t, l.messages)
 					}
 
 					snapshot, err := json.Marshal(cfg.Global())
@@ -649,6 +649,11 @@ func TestConfErrors(t *testing.T) {
 			"RTSP source inherits a one-port range",
 			"pathDefaults:\n  rtspUDPSourcePortRange: [32768]\n" +
 				"paths:\n  cam:\n    source: rtsp://localhost/stream\n",
+			"pathDefaults: 'rtspUDPSourcePortRange' must contain exactly two ports",
+		},
+		{
+			"publisher with a three-port RTSP range",
+			"paths:\n  cam:\n    source: publisher\n    rtspUDPSourcePortRange: [32768, 32769, 32770]\n",
 			"'rtspUDPSourcePortRange' must contain exactly two ports",
 		},
 		{
@@ -685,6 +690,11 @@ func TestConfErrors(t *testing.T) {
 			"RTSP source with a valid port range",
 			"paths:\n  cam:\n    source: rtsp://localhost/stream\n    rtspUDPSourcePortRange: [65534, 65535]\n",
 			"",
+		},
+		{
+			"publisher with invalid Raspberry Pi camera width",
+			"paths:\n  cam:\n    source: publisher\n    rpiCameraWidth: 0\n",
+			"invalid 'rpiCameraWidth' value",
 		},
 		{
 			"double raspberry pi camera",
@@ -725,7 +735,12 @@ func TestConfErrors(t *testing.T) {
 			"paths:\n" +
 				"  mypath:\n" +
 				"    srtReadPassphrase: a\n",
-			`invalid 'readRTPassphrase': must be between 10 and 79 characters`,
+			`invalid 'srtReadPassphrase': must be between 10 and 79 characters`,
+		},
+		{
+			"srt publish passphrase with non-publisher source",
+			"paths:\n  mypath:\n    source: rtsp://localhost/stream\n    srtPublishPassphrase: longenough\n",
+			"'srtPublishPassphrase' can only be used when source is 'publisher'",
 		},
 		{
 			"all_others aliases",
@@ -801,7 +816,7 @@ func TestConfErrors(t *testing.T) {
 			"paths:\n" +
 				"  my_path:\n" +
 				"    fallback: invalid://invalid",
-			`'invalid://invalid' is not a valid RTSP URL`,
+			`'fallback': not a valid RTSP URL`,
 		},
 		{
 			"invalid source redirect",
@@ -809,13 +824,20 @@ func TestConfErrors(t *testing.T) {
 				"  my_path:\n" +
 				"    source: redirect\n" +
 				"    sourceRedirect: invalid://invalid",
-			`'invalid://invalid' is not a valid RTSP URL`,
+			`'sourceRedirect': not a valid RTSP URL`,
+		},
+		{
+			"invalid source redirect takes precedence over wrong source type",
+			"paths:\n" +
+				"  my_path:\n" +
+				"    sourceRedirect: invalid://invalid",
+			`'sourceRedirect': not a valid RTSP URL`,
 		},
 		{
 			"useless source redirect",
 			"paths:\n" +
 				"  my_path:\n" +
-				"    sourceRedirect: invalid://invalid",
+				"    sourceRedirect: /other",
 			`'sourceRedirect' is useless when source is not 'redirect'`,
 		},
 		{
@@ -1191,21 +1213,21 @@ func TestConfErrors(t *testing.T) {
 			"paths:\n" +
 				"  mypath:\n" +
 				"    source: udp://$G1\n",
-			"'udp://$G1' is missing the port",
+			"'source': missing port",
 		},
 		{
 			"missing rtmp authority",
 			"paths:\n" +
 				"  mypath:\n" +
 				"    source: rtmp://$G1:$G2@\n",
-			"'rtmp://$G1:$G2@' is not a valid URL",
+			"'source': not a valid URL",
 		},
 		{
 			"rtsp source username without password",
 			"paths:\n" +
 				"  mypath:\n" +
 				"    source: rtsp://user@localhost/stream\n",
-			"username was provided but password is missing; " +
+			"'source': username was provided but password is missing; " +
 				"if the password is intentionally empty, use 'user:@host'",
 		},
 		{
@@ -1213,14 +1235,14 @@ func TestConfErrors(t *testing.T) {
 			"paths:\n" +
 				"  mypath:\n" +
 				"    source: rtsp://:pass@localhost/stream\n",
-			"password was provided but username is missing",
+			"'source': password was provided but username is missing",
 		},
 		{
 			"rtmp source username without password",
 			"paths:\n" +
 				"  mypath:\n" +
 				"    source: rtmp://user@localhost/stream\n",
-			"username was provided but password is missing; " +
+			"'source': username was provided but password is missing; " +
 				"if the password is intentionally empty, use 'user:@host'",
 		},
 		{
@@ -1229,7 +1251,7 @@ func TestConfErrors(t *testing.T) {
 				"  mypath:\n" +
 				"    forward:\n" +
 				"    - dest: rtsp://user@localhost/stream\n",
-			"invalid 'forward': entry 0: username was provided but password is missing; " +
+			"invalid 'forward': entry 0: 'dest': username was provided but password is missing; " +
 				"if the password is intentionally empty, use 'user:@host'",
 		},
 		{
@@ -1281,6 +1303,206 @@ func TestConfErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPathDefaultsValidation(t *testing.T) {
+	for _, ca := range []struct {
+		name string
+		cfg  string
+		err  string
+	}{
+		{
+			"invalid record path without paths",
+			"pathDefaults:\n  recordPath: invalid\n",
+			"pathDefaults: 'recordPath' must contain %path",
+		},
+		{
+			"invalid record path overridden by every path",
+			"pathDefaults:\n  recordPath: invalid\npaths:\n  cam:\n    recordPath: './%path/%s'\n",
+			"pathDefaults: 'recordPath' must contain %path",
+		},
+		{
+			"playback requires fractional seconds in the default record path",
+			"playback: true\npathDefaults:\n  recordPath: './%path/%s'\n",
+			"pathDefaults: 'recordPath' must contain %f",
+		},
+		{
+			"playback requires fractional seconds even when every path overrides the default",
+			"playback: true\npathDefaults:\n  recordPath: './%path/%s'\n" +
+				"paths:\n  cam:\n    recordPath: './%path/%s-%f'\n",
+			"pathDefaults: 'recordPath' must contain %f",
+		},
+		{
+			"invalid deprecated record path takes precedence",
+			"recordPath: invalid\npathDefaults:\n  recordPath: './%path/%s'\n",
+			"pathDefaults: 'recordPath' must contain %path",
+		},
+		{
+			"valid deprecated record path takes precedence",
+			"recordPath: './%path/%s'\npathDefaults:\n  recordPath: invalid\n",
+			"",
+		},
+		{
+			"invalid source type",
+			"pathDefaults:\n  source: unsupported://host\n",
+			"pathDefaults: 'source': unsupported source type",
+		},
+		{
+			"publisher is not a URL scheme",
+			"pathDefaults:\n  source: publisher://host\n",
+			"pathDefaults: 'source': unsupported source type",
+		},
+		{
+			"Unix source requires scheme delimiter",
+			"pathDefaults:\n  source: unix+mpegts\n",
+			"pathDefaults: 'source': unsupported source type",
+		},
+		{
+			"Unix source does not require a host",
+			"pathDefaults:\n  source: unix+mpegts:///tmp/stream.sock\n",
+			"",
+		},
+		{
+			"invalid default RTSP UDP source port range without paths",
+			"pathDefaults:\n  source: rtsp://localhost/stream\n  rtspUDPSourcePortRange: [32768]\n",
+			"pathDefaults: 'rtspUDPSourcePortRange' must contain exactly two ports",
+		},
+		{
+			"invalid default RTSP UDP source port range with publisher source",
+			"pathDefaults:\n  rtspUDPSourcePortRange: [32768]\n",
+			"pathDefaults: 'rtspUDPSourcePortRange' must contain exactly two ports",
+		},
+		{
+			"missing UDP source port",
+			"pathDefaults:\n  source: udp+rtp://localhost\n",
+			"pathDefaults: 'source': missing port",
+		},
+		{
+			"invalid default Raspberry Pi camera exposure",
+			"pathDefaults:\n  source: rpiCamera\n  rpiCameraExposure: unsupported\n",
+			"pathDefaults: invalid 'rpiCameraExposure' value",
+		},
+		{
+			"invalid default Raspberry Pi camera exposure with publisher source",
+			"pathDefaults:\n  rpiCameraExposure: unsupported\n",
+			"pathDefaults: invalid 'rpiCameraExposure' value",
+		},
+		{
+			"invalid default Raspberry Pi camera exposure overridden by every path",
+			"pathDefaults:\n  rpiCameraExposure: unsupported\n" +
+				"paths:\n  cam:\n    source: rpiCamera\n    rpiCameraExposure: normal\n",
+			"pathDefaults: invalid 'rpiCameraExposure' value",
+		},
+		{
+			"invalid default Raspberry Pi camera hardware H264 profile",
+			"pathDefaults:\n  rpiCameraHardwareH264Profile: auto\n",
+			"pathDefaults: invalid 'rpiCameraHardwareH264Profile' value",
+		},
+		{
+			"invalid default Raspberry Pi camera hardware H264 level",
+			"pathDefaults:\n  rpiCameraHardwareH264Level: '5.0'\n",
+			"pathDefaults: invalid 'rpiCameraHardwareH264Level' value",
+		},
+		{
+			"invalid default Raspberry Pi camera software H264 profile",
+			"pathDefaults:\n  rpiCameraSoftwareH264Profile: auto\n",
+			"pathDefaults: invalid 'rpiCameraSoftwareH264Profile' value",
+		},
+		{
+			"invalid default Raspberry Pi camera software H264 level",
+			"pathDefaults:\n  rpiCameraSoftwareH264Level: '5.0'\n",
+			"pathDefaults: invalid 'rpiCameraSoftwareH264Level' value",
+		},
+		{
+			"invalid default Raspberry Pi camera profile alias takes precedence",
+			"pathDefaults:\n  rpiCameraProfile: auto\n  rpiCameraHardwareH264Profile: high\n",
+			"pathDefaults: invalid 'rpiCameraHardwareH264Profile' value",
+		},
+		{
+			"invalid default Raspberry Pi camera level alias takes precedence",
+			"pathDefaults:\n  rpiCameraLevel: '5.0'\n  rpiCameraHardwareH264Level: '4.1'\n",
+			"pathDefaults: invalid 'rpiCameraHardwareH264Level' value",
+		},
+		{
+			"default Raspberry Pi camera secondary does not need a primary path yet",
+			"pathDefaults:\n  source: rpiCamera\n  rpiCameraSecondary: true\n",
+			"",
+		},
+		{
+			"invalid forwarding destination",
+			"pathDefaults:\n  forward:\n  - dest: rtmp://\n",
+			"pathDefaults: invalid 'forward': entry 0: 'dest': not a valid URL",
+		},
+		{
+			"invalid always-available track",
+			"pathDefaults:\n  alwaysAvailableTracks:\n  - codec: H264\n    sampleRate: 8000\n",
+			"pathDefaults: sampleRate must not be specified for codec 'H264'",
+		},
+		{
+			"segment too long",
+			"pathDefaults:\n  recordSegmentDuration: 25h\n",
+			"pathDefaults: maximum segment duration is 1 day",
+		},
+		{
+			"malformed redirect",
+			"pathDefaults:\n  sourceRedirect: 'rtsp://user:secret@host:badport'\n",
+			"pathDefaults: 'sourceRedirect': not a valid RTSP URL",
+		},
+		{
+			"credential-free fallback and redirect",
+			"pathDefaults:\n  fallback: rtsps://host/stream\n  sourceRedirect: /local\n" +
+				"paths:\n  cam:\n    source: redirect\n",
+			"",
+		},
+		{
+			"path supplies redirect target",
+			"pathDefaults:\n  source: redirect\npaths:\n  cam:\n    sourceRedirect: /local\n",
+			"",
+		},
+		{
+			"resolved path still requires redirect target",
+			"pathDefaults:\n  source: redirect\npaths:\n  cam:\n",
+			"source redirect must be filled",
+		},
+		{
+			"path supplies pull source",
+			"pathDefaults:\n  sourceOnDemand: true\npaths:\n  cam:\n    source: rtsp://user:@host/stream\n",
+			"",
+		},
+		{
+			"path supplies RTP SDP to a templated source",
+			"pathDefaults:\n  source: udp+rtp://$G1:$G2\n  sourceOnDemand: true\n" +
+				"paths:\n  '~^([^/]+)/([0-9]+)$':\n    rtpSDP: 'v=0'\n",
+			"",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			_, _, err := conf.Load(createTempFile(t, []byte(ca.cfg)), nil, nil)
+			if ca.err == "" {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, ca.err)
+			}
+		})
+	}
+}
+
+func TestPathDefaultsRPICameraAliasPrecedence(t *testing.T) {
+	tmpf := createTempFile(t, []byte("pathDefaults:\n"+
+		"  rpiCameraProfile: high\n"+
+		"  rpiCameraHardwareH264Profile: unsupported\n"+
+		"  rpiCameraLevel: '4.2'\n"+
+		"  rpiCameraHardwareH264Level: '5.0'\n"+
+		"paths:\n"+
+		"  cam:\n"+
+		"    source: rpiCamera\n"))
+
+	cfg, _, err := conf.Load(tmpf, nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, "unsupported", *cfg.PathDefaults.RPICameraHardwareH264Profile)
+	require.Equal(t, "5.0", *cfg.PathDefaults.RPICameraHardwareH264Level)
+	require.Equal(t, "high", *cfg.Paths["cam"].RPICameraHardwareH264Profile)
+	require.Equal(t, "4.2", *cfg.Paths["cam"].RPICameraHardwareH264Level)
 }
 
 func TestDeprecatedAvailabilityHooks(t *testing.T) {

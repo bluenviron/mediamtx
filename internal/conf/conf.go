@@ -866,17 +866,16 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 	}
 
-	if err := checkNotRedacted("hlsCDNSecret", conf.HLSCDNSecret); err != nil {
-		return err
+	if err := checkNotRedacted(conf.HLSCDNSecret); err != nil {
+		return fmt.Errorf("'hlsCDNSecret' %w", err)
 	}
 
-	for field, value := range map[string]string{
-		"authHTTPAddress": conf.AuthHTTPAddress,
-		"authJWTJWKS":     conf.AuthJWTJWKS,
-	} {
-		if err := checkURLNotRedacted(field, value); err != nil {
-			return err
-		}
+	if err := checkURLNotRedacted(conf.AuthHTTPAddress); err != nil {
+		return fmt.Errorf("'authHTTPAddress' %w", err)
+	}
+
+	if err := checkURLNotRedacted(conf.AuthJWTJWKS); err != nil {
+		return fmt.Errorf("'authJWTJWKS' %w", err)
 	}
 
 	if conf.HLSCDNSecret != "" {
@@ -947,14 +946,12 @@ func (conf *Conf) validate(l logger.Writer) error {
 	// WebRTC
 
 	for _, server := range conf.WebRTCICEServers2Computed {
-		err := checkNotRedacted("webrtcICEServers2 username", server.Username)
-		if err != nil {
-			return err
+		if err := checkNotRedacted(server.Username); err != nil {
+			return fmt.Errorf("'webrtcICEServers2 username' %w", err)
 		}
 
-		err = checkNotRedacted("webrtcICEServers2 password", server.Password)
-		if err != nil {
-			return err
+		if err := checkNotRedacted(server.Password); err != nil {
+			return fmt.Errorf("'webrtcICEServers2 password' %w", err)
 		}
 	}
 
@@ -1041,6 +1038,11 @@ func (conf *Conf) validate(l logger.Writer) error {
 
 	// paths
 
+	conf.PathDefaults.logDeprecations(l)
+	if err := conf.PathDefaults.validateDefaults(conf); err != nil {
+		return fmt.Errorf("pathDefaults: %w", err)
+	}
+
 	hasAllOthers := false
 	for name := range conf.OptionalPaths {
 		if name == "all" || name == "all_others" || name == "~^.*$" {
@@ -1062,7 +1064,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 			conf.OptionalPaths[name] = optional
 		}
 
-		pconf := newPath(&conf.PathDefaults, optional)
+		pconf := newPath(&conf.PathDefaults, optional, l)
 		conf.Paths[name] = pconf
 	}
 
@@ -1077,9 +1079,8 @@ func (conf *Conf) validate(l logger.Writer) error {
 	// (moved after Path.validate since it can change AuthInternalUsersComputed)
 
 	for _, u := range conf.AuthInternalUsersComputed {
-		err := checkNotRedacted("pass", string(u.Pass))
-		if err != nil {
-			return err
+		if err := checkNotRedacted(string(u.Pass)); err != nil {
+			return fmt.Errorf("'pass' %w", err)
 		}
 	}
 

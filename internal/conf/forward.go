@@ -7,10 +7,9 @@ import (
 // Forward is a list of ForwardDest.
 type Forward []ForwardDest
 
-// Validate validates the configuration.
-func (p Forward) Validate() error {
+func (p Forward) validate() error {
 	for i, entry := range p {
-		err := entry.Validate()
+		err := entry.validate()
 		if err != nil {
 			return fmt.Errorf("entry %d: %w", i, err)
 		}

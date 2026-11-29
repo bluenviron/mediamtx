@@ -35,6 +35,24 @@ func TestRedactedWordIsReserved(t *testing.T) {
 				"this word is reserved to avoid confusion with redacted values returned by the API",
 		},
 		{
+			"default readPass",
+			"pathDefaults:\n  readPass: <redacted>\n",
+			"pathDefaults: 'pass' cannot be \"<redacted>\", " +
+				"this word is reserved to avoid confusion with redacted values returned by the API",
+		},
+		{
+			"default WHEP token",
+			"pathDefaults:\n  whepBearerToken: <redacted>\n",
+			"pathDefaults: 'whepBearerToken' cannot be \"<redacted>\", " +
+				"this word is reserved to avoid confusion with redacted values returned by the API",
+		},
+		{
+			"default source overridden by every path",
+			"pathDefaults:\n  source: rtsp://user:<redacted>@host/stream\npaths:\n  cam:\n    source: publisher\n",
+			"pathDefaults: 'source' cannot contain \"<redacted>\", " +
+				"this word is reserved to avoid confusion with redacted values returned by the API",
+		},
+		{
 			"hlsCDNSecret",
 			"hlsCDNSecret: <redacted>\n",
 			"'hlsCDNSecret' cannot be \"<redacted>\", " +
