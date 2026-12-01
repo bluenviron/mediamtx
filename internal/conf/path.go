@@ -219,6 +219,8 @@ type Path struct {
 	Regexp *regexp.Regexp `json:"-"`    // filled by Validate()
 	Name   string         `json:"name"` // filled by Validate()
 
+	// Groups are the ones of mediamtx.yml, in that order.
+
 	// General
 	Source                     string   `json:"source"`
 	SourceFingerprint          string   `json:"sourceFingerprint"`
@@ -530,6 +532,9 @@ func (pconf *Path) logDeprecations(l logger.Writer) {
 }
 
 func (pconf *Path) validateShared(conf *Conf) error {
+	// Groups are the ones of mediamtx.yml, in that order,
+	// except for groups that depend on other ones.
+
 	// General
 
 	if err := checkURLNotRedacted(pconf.Source); err != nil {
@@ -840,10 +845,6 @@ func (pconf *Path) validate(
 	name string,
 	l logger.Writer,
 ) error {
-	if err := pconf.validateShared(conf); err != nil {
-		return err
-	}
-
 	pconf.Name = name
 
 	switch {
@@ -863,35 +864,12 @@ func (pconf *Path) validate(
 		pconf.Regexp = pattern
 	}
 
-	// Publisher source
-
-	if pconf.DisablePublisherOverride != nil {
-		pconf.OverridePublisher = !*pconf.DisablePublisherOverride
+	if err := pconf.validateShared(conf); err != nil {
+		return err
 	}
 
-	// RTSP source
-
-	if pconf.SourceProtocol != nil {
-		pconf.RTSPTransport = *pconf.SourceProtocol
-	}
-
-	if pconf.SourceAnyPortEnable != nil {
-		pconf.RTSPAnyPort = *pconf.SourceAnyPortEnable
-	}
-
-	// Raspberry Pi Camera source
-
-	if pconf.RPICameraProfile != nil {
-		pconf.RPICameraHardwareH264Profile = pconf.RPICameraProfile
-	}
-
-	if pconf.RPICameraLevel != nil {
-		pconf.RPICameraHardwareH264Level = pconf.RPICameraLevel
-	}
-
-	if pconf.RPICameraJPEGQuality != nil {
-		pconf.RPICameraMJPEGQuality = *pconf.RPICameraJPEGQuality
-	}
+	// Groups are the ones of mediamtx.yml, in that order,
+	// except for groups that depend on other ones.
 
 	// Always available
 
@@ -936,6 +914,36 @@ func (pconf *Path) validate(
 
 	if pconf.RecordDeleteAfter != 0 && pconf.RecordDeleteAfter < pconf.RecordSegmentDuration {
 		return fmt.Errorf("'recordDeleteAfter' cannot be lower than 'recordSegmentDuration'")
+	}
+
+	// Publisher source
+
+	if pconf.DisablePublisherOverride != nil {
+		pconf.OverridePublisher = !*pconf.DisablePublisherOverride
+	}
+
+	// RTSP source
+
+	if pconf.SourceProtocol != nil {
+		pconf.RTSPTransport = *pconf.SourceProtocol
+	}
+
+	if pconf.SourceAnyPortEnable != nil {
+		pconf.RTSPAnyPort = *pconf.SourceAnyPortEnable
+	}
+
+	// Raspberry Pi Camera source
+
+	if pconf.RPICameraProfile != nil {
+		pconf.RPICameraHardwareH264Profile = pconf.RPICameraProfile
+	}
+
+	if pconf.RPICameraLevel != nil {
+		pconf.RPICameraHardwareH264Level = pconf.RPICameraLevel
+	}
+
+	if pconf.RPICameraJPEGQuality != nil {
+		pconf.RPICameraMJPEGQuality = *pconf.RPICameraJPEGQuality
 	}
 
 	// Authentication (deprecated)
