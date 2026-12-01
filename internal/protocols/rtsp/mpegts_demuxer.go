@@ -118,12 +118,16 @@ func (d *MPEGTSDemuxer) Wait(ctx context.Context) error {
 
 func (d *MPEGTSDemuxer) run(pr *io.PipeReader) {
 	err := d.doRun(pr)
+
+	_ = pr.Close()
+
 	if err != nil && !errors.Is(err, io.EOF) {
 		d.Log.Log(logger.Error, "MPEG-TS demuxer error: %v", err)
 		if d.OnError != nil {
 			d.OnError(err)
 		}
 	}
+
 	d.errChan <- err
 }
 
