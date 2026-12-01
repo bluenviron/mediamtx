@@ -251,6 +251,8 @@ var defaultAuthInternalUsers = []AuthInternalUser{
 
 // Conf is a configuration.
 type Conf struct {
+	// Groups are the ones of mediamtx.yml, in that order.
+
 	// General
 	LogLevel            LogLevel        `json:"logLevel"`
 	LogDestinations     LogDestinations `json:"logDestinations"`
@@ -631,6 +633,9 @@ func (conf Conf) Clone() *Conf {
 
 // validate checks the configuration for errors, converts deprecated fields into new ones, fills computed fields.
 func (conf *Conf) validate(l logger.Writer) error {
+	// Groups are the ones of mediamtx.yml, in that order,
+	// except for groups that depend on other ones.
+
 	if l == nil {
 		l = &nilLogger{}
 	}
@@ -662,11 +667,6 @@ func (conf *Conf) validate(l logger.Writer) error {
 
 	if conf.UDPMaxPayloadSize > 1472 {
 		return fmt.Errorf("'udpMaxPayloadSize' must be less than 1472")
-	}
-
-	// SRT carries the latency as 16-bit milliseconds.
-	if conf.SRTMinLatency < 0 || conf.SRTMinLatency > Duration(65535*time.Millisecond) {
-		return fmt.Errorf("'srtMinLatency' must be between 0 and 65535ms")
 	}
 
 	// Authentication (deprecated params)
@@ -732,7 +732,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 	}
 
-	// Metrics (deprecated params)
+	// Metrics server (deprecated params)
 
 	if conf.MetricsAllowOrigins != nil && len(*conf.MetricsAllowOrigins) != 0 {
 		l.Log(logger.Warn, "parameter 'metricsAllowOrigins' is deprecated and will be removed in a future release")
@@ -743,7 +743,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 		conf.MetricsAllowOrigins = &[]string{*conf.MetricsAllowOrigin}
 	}
 
-	// Metrics
+	// Metrics server
 
 	if conf.Metrics {
 		if conf.MetricsAddress == "" {
@@ -751,7 +751,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 	}
 
-	// PPROF (deprecated params)
+	// PPROF server (deprecated params)
 
 	if conf.PPROFAllowOrigins != nil && len(*conf.PPROFAllowOrigins) != 0 {
 		l.Log(logger.Warn, "parameter 'pprofAllowOrigins' is deprecated and will be removed in a future release")
@@ -762,7 +762,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 		conf.PPROFAllowOrigins = &[]string{*conf.PPROFAllowOrigin}
 	}
 
-	// PPROF
+	// PPROF server
 
 	if conf.PPROF {
 		if conf.PPROFAddress == "" {
@@ -770,14 +770,14 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 	}
 
-	// Playback (deprecated params)
+	// Playback server (deprecated params)
 
 	if conf.PlaybackAllowOrigin != nil {
 		l.Log(logger.Warn, "parameter 'playbackAllowOrigin' is deprecated and has been replaced with 'playbackAllowOrigins'")
 		conf.PlaybackAllowOrigins = []string{*conf.PlaybackAllowOrigin}
 	}
 
-	// Playback
+	// Playback server
 
 	if conf.Playback {
 		if conf.PlaybackAddress == "" {
@@ -817,14 +817,14 @@ func (conf *Conf) validate(l logger.Writer) error {
 		conf.RTSPServerKey = *conf.ServerKey
 	}
 
-	// RTMP (deprecated params)
+	// RTMP server (deprecated params)
 
 	if conf.RTMPDisable != nil {
 		l.Log(logger.Warn, "parameter 'rtmpDisabled' is deprecated and has been replaced with 'rtmp'")
 		conf.RTMP = !*conf.RTMPDisable
 	}
 
-	// RTMP
+	// RTMP server
 
 	if conf.RTMP {
 		if conf.RTMPAddress == "" {
@@ -832,7 +832,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 	}
 
-	// HLS (deprecated params)
+	// HLS server (deprecated params)
 
 	if conf.HLSDisable != nil {
 		l.Log(logger.Warn, "parameter 'hlsDisable' is deprecated and has been replaced with 'hls'")
@@ -844,7 +844,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 		conf.HLSAllowOrigins = []string{*conf.HLSAllowOrigin}
 	}
 
-	// HLS
+	// HLS server
 
 	if conf.HLS {
 		if conf.HLSAddress == "" {
@@ -870,21 +870,13 @@ func (conf *Conf) validate(l logger.Writer) error {
 		return fmt.Errorf("'hlsCDNSecret' %w", err)
 	}
 
-	if err := checkURLNotRedacted(conf.AuthHTTPAddress); err != nil {
-		return fmt.Errorf("'authHTTPAddress' %w", err)
-	}
-
-	if err := checkURLNotRedacted(conf.AuthJWTJWKS); err != nil {
-		return fmt.Errorf("'authJWTJWKS' %w", err)
-	}
-
 	if conf.HLSCDNSecret != "" {
 		if !rePlainCredential.MatchString(conf.HLSCDNSecret) {
 			return fmt.Errorf("'hlsCDNSecret' contains unsupported characters. Supported are: %s", plainCredentialSupportedChars)
 		}
 	}
 
-	// WebRTC (deprecated params)
+	// WebRTC server (deprecated params)
 
 	if conf.WebRTCDisable != nil {
 		l.Log(logger.Warn, "parameter 'webrtcDisable' is deprecated and has been replaced with 'webrtc'")
@@ -943,7 +935,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 		conf.WebRTCAllowOrigins = []string{*conf.WebRTCAllowOrigin}
 	}
 
-	// WebRTC
+	// WebRTC server
 
 	for _, server := range conf.WebRTCICEServers2Computed {
 		if err := checkNotRedacted(server.Username); err != nil {
@@ -981,6 +973,14 @@ func (conf *Conf) validate(l logger.Writer) error {
 			}
 		}
 	}
+
+	// SRT server
+
+	if conf.SRTMinLatency < 0 || conf.SRTMinLatency > Duration(65535*time.Millisecond) {
+		return fmt.Errorf("'srtMinLatency' must be between 0 and 65535ms")
+	}
+
+	// MoQ server
 
 	if conf.MoQHTTPS2Address != nil {
 		l.Log(logger.Warn, "parameter 'moqHTTPS2Address' is deprecated "+
@@ -1082,6 +1082,14 @@ func (conf *Conf) validate(l logger.Writer) error {
 		if err := checkNotRedacted(string(u.Pass)); err != nil {
 			return fmt.Errorf("'pass' %w", err)
 		}
+	}
+
+	if err := checkURLNotRedacted(conf.AuthHTTPAddress); err != nil {
+		return fmt.Errorf("'authHTTPAddress' %w", err)
+	}
+
+	if err := checkURLNotRedacted(conf.AuthJWTJWKS); err != nil {
+		return fmt.Errorf("'authJWTJWKS' %w", err)
 	}
 
 	switch conf.AuthMethod {
