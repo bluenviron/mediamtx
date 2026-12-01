@@ -37,8 +37,6 @@ github.com/bluenviron/gohlslib/v2 v2.4.8 h1:GDeS7S8f6OvO/PToi1t/IfHOztj5th6d0IuG
 github.com/bluenviron/gohlslib/v2 v2.4.8/go.mod h1:JvYIWSc8RtnqyYi5RT0Rb04eVWY7itIyRyG4rqFpqTU=
 github.com/bluenviron/gortmplib v1.0.6 h1:15DFse+JxyOTkMGE253c61AaCkmnQNvzhYair7AbF9Y=
 github.com/bluenviron/gortmplib v1.0.6/go.mod h1:NmgNpeJFPvM40Q9bG0DZRAIVd0AOouyPLZiPz2iRMGo=
-github.com/bluenviron/gortsplib/v5 v5.7.0 h1:MMKyFzGLotfdrG2Ru+JYXO8O2mr1lFxQj+okqG3uvqc=
-github.com/bluenviron/gortsplib/v5 v5.7.0/go.mod h1:AzwaZ0gzsaajVdnMleX5Xx6OTrUl8t+Zj8UiVscKlTM=
 github.com/bluenviron/mediacommon/v2 v2.10.0 h1:VPQxQQY6ih3H7RyERp5KKkkcw0hsU0+dVePugYNsgh4=
 github.com/bluenviron/mediacommon/v2 v2.10.0/go.mod h1:0fLCC4wHBUnC+Oz5EM+6edO97WAGNM18VAdpu34oltY=
 github.com/bytedance/gopkg v0.1.4 h1:oZnQwnX82KAIWb7033bEwtxvTqXcYMxDBaQxo5JJHWM=
@@ -202,6 +200,8 @@ github.com/pjbgf/sha1cd v0.7.0/go.mod h1:pKR5Li+qTCo+ebqITZfwPlJGoCFCvSO00qxjbNt
 github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
 github.com/pkg/errors v0.9.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINEl0=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
+github.com/poeggi/gortsplib/v5 v5.0.0-20261123115325-68830d32981d h1:1imS5D15+sVxKsM5u6VfIU4bbCoLgV7jotzvpF+N8Hw=
+github.com/poeggi/gortsplib/v5 v5.0.0-20261123115325-68830d32981d/go.mod h1:swGO9t8/FqdA0AgwoyQgaHLQw2ItKXTz4zOINqvlZ6I=
 github.com/quic-go/go-ossfuzz-seeds v0.1.0 h1:APacT+iIaNF6fd8AGEiN3bT/Jtkd2jz4v4TzM7MFjy0=
 github.com/quic-go/go-ossfuzz-seeds v0.1.0/go.mod h1:3IOHRbJIc+L6YKMwfDtJAM9Vj9k0YY4muhuyUYk5tbk=
 github.com/quic-go/qpack v0.6.0 h1:g7W+BMYynC1LbYLSqRt8PBg5Tgwxn214ZZR34VIOjz8=
