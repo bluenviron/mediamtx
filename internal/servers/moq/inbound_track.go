@@ -6,7 +6,7 @@ import (
 )
 
 type inboundTrack struct {
-	onSubGroup   func(sg *subgroup.SubGroup) error
+	onSubGroup   func(h subgroup.Header, objs subgroup.Objects) error
 	orchestrator *reorderer.Orchestrator
 
 	reorderer *reorderer.Reorderer
@@ -19,18 +19,6 @@ func (t *inboundTrack) initialize() {
 	t.reorderer.Initialize()
 }
 
-func (t *inboundTrack) push(sg *subgroup.SubGroup) error {
-	sgs, err := t.reorderer.Push(sg)
-	if err != nil {
-		return err
-	}
-
-	for _, s := range sgs {
-		err = t.onSubGroup(s)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
+func (t *inboundTrack) push(h subgroup.Header, objs subgroup.Objects) error {
+	return t.reorderer.Push(h, objs, t.onSubGroup)
 }

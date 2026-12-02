@@ -32,20 +32,20 @@ func findTimestamp(props []property.Property) (int64, bool) {
 // ToStream maps a Media-over-QUIC catalog and published tracks to a MediaMTX stream.
 func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
 	[]*description.Media,
-	map[uint64]func(sg *subgroup.SubGroup) error,
+	map[uint64]func(h subgroup.Header, objs subgroup.Objects) error,
 	error,
 ) {
 	var medias []*description.Media
-	writeFuncs := make(map[uint64]func(sg *subgroup.SubGroup) error)
+	writeFuncs := make(map[uint64]func(h subgroup.Header, objs subgroup.Objects) error)
 
-	wrap := func(wrapped func(payload []byte, pts int64) error) func(sg *subgroup.SubGroup) error {
-		return func(sg *subgroup.SubGroup) error {
-			ts, ok := findTimestamp(sg.Objects[0].Properties)
+	wrap := func(wrapped func(payload []byte, pts int64) error) func(h subgroup.Header, objs subgroup.Objects) error {
+		return func(_ subgroup.Header, objs subgroup.Objects) error {
+			ts, ok := findTimestamp(objs[0].Properties)
 			if !ok {
 				return fmt.Errorf("timestamp property is required")
 			}
 
-			return wrapped(sg.Objects[0].Payload, ts)
+			return wrapped(objs[0].Payload, ts)
 		}
 	}
 

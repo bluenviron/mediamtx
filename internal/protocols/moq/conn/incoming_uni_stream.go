@@ -36,13 +36,20 @@ func (s *IncomingUniStream) ReadMessage() (controlmessage.Message, error) {
 	return readControlMessage(s.reader, s.conn)
 }
 
-// ReadSubGroup reads a subgroup.
-func (s *IncomingUniStream) ReadSubGroup() (*subgroup.SubGroup, error) {
-	var sg subgroup.SubGroup
-	if err := sg.Read(s.reader); err != nil {
+// ReadSubGroupHeader reads the header of a subgroup.
+func (s *IncomingUniStream) ReadSubGroupHeader() (subgroup.Header, error) {
+	var h subgroup.Header
+	err := h.Read(s.reader)
+	return h, err
+}
+
+// ReadSubGroupObjects reads the objects of a subgroup, after its header has been read.
+func (s *IncomingUniStream) ReadSubGroupObjects(h subgroup.Header) (subgroup.Objects, error) {
+	var objs subgroup.Objects
+	if err := objs.Read(s.reader, &h); err != nil {
 		return nil, err
 	}
-	return &sg, nil
+	return objs, nil
 }
 
 // Drain discards any remaining bytes on the stream.
