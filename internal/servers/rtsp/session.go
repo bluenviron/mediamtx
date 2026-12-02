@@ -151,6 +151,13 @@ func (s *session) onClose(err error) {
 	}
 
 	switch s.rsession.State() {
+	case gortsplib.ServerSessionStateInitial:
+		// the reader was added by onSetup(), but the SETUP request
+		// was then rejected by the library, leaving the session in its initial state.
+		if s.path != nil {
+			s.path.RemoveReader(defs.PathRemoveReaderReq{Author: s})
+		}
+
 	case gortsplib.ServerSessionStatePrePlay, gortsplib.ServerSessionStatePlay:
 		s.path.RemoveReader(defs.PathRemoveReaderReq{Author: s})
 
@@ -385,7 +392,7 @@ func (s *session) onRecord(_ *gortsplib.ServerHandlerOnRecordCtx) (*base.Respons
 					Desc:          desc,
 					UseRTPPackets: false,
 					ReplaceNTP:    true,
-					ConfToCompare: s.pathConf,
+					ConfToMatch:   s.pathConf,
 					AccessRequest: defs.PathAccessRequest{
 						Name:     s.rsession.Path()[1:],
 						Query:    s.rsession.Query(),
@@ -432,7 +439,7 @@ func (s *session) onRecord(_ *gortsplib.ServerHandlerOnRecordCtx) (*base.Respons
 		Desc:          s.rsession.AnnouncedDescription(),
 		UseRTPPackets: true,
 		ReplaceNTP:    !s.pathConf.UseAbsoluteTimestamp,
-		ConfToCompare: s.pathConf,
+		ConfToMatch:   s.pathConf,
 		AccessRequest: defs.PathAccessRequest{
 			Name:      s.rsession.Path()[1:],
 			Query:     s.rsession.Query(),

@@ -117,6 +117,7 @@ func TestLoadSlice(t *testing.T) {
 		MySliceString         []string  `json:"mySliceString"`
 		MySliceStringEmpty    []string  `json:"mySliceStringEmpty"`
 		MySliceStringOpt      *[]string `json:"mySliceStringOpt"`
+		MySliceStringOptEmpty *[]string `json:"mySliceStringOptEmpty"`
 		MySliceStringOptUnset *[]string `json:"mySliceStringOptUnset"`
 	}
 
@@ -126,6 +127,7 @@ func TestLoadSlice(t *testing.T) {
 	t.Setenv("MYPREFIX_MYSLICESTRING", "val1,val2")
 	t.Setenv("MYPREFIX_MYSLICESTRINGEMPTY", "")
 	t.Setenv("MYPREFIX_MYSLICESTRINGOPT", "aa")
+	t.Setenv("MYPREFIX_MYSLICESTRINGOPTEMPTY", "")
 
 	err := env.Load("MYPREFIX", &s)
 	require.NoError(t, err)
@@ -136,9 +138,28 @@ func TestLoadSlice(t *testing.T) {
 			"val1",
 			"val2",
 		},
-		MySliceStringEmpty: []string{},
-		MySliceStringOpt:   &[]string{"aa"},
+		MySliceStringEmpty:    []string{},
+		MySliceStringOpt:      &[]string{"aa"},
+		MySliceStringOptEmpty: &[]string{},
 	}, s)
+}
+
+func TestLoadRejectsNonFiniteFloats(t *testing.T) {
+	for _, value := range []string{"NaN", "+Inf", "-Inf"} {
+		t.Run("scalar/"+value, func(t *testing.T) {
+			t.Setenv("MYPREFIX", value)
+			var v float64
+			err := env.Load("MYPREFIX", &v)
+			require.ErrorContains(t, err, "MYPREFIX: expected a finite number")
+		})
+
+		t.Run("slice/"+value, func(t *testing.T) {
+			t.Setenv("MYPREFIX", "1,"+value)
+			var v []float64
+			err := env.Load("MYPREFIX", &v)
+			require.ErrorContains(t, err, "MYPREFIX[1]: expected a finite number")
+		})
+	}
 }
 
 func TestLoadSliceStruct(t *testing.T) {

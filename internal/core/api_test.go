@@ -280,7 +280,7 @@ func TestAPIPathsList(t *testing.T) {
 		p, ok := newInstance(t, "api: yes\n"+
 			"paths:\n"+
 			"  mypath:\n"+
-			"    source: http://127.0.0.1:1234/mypath\n"+
+			"    source: hls://127.0.0.1:1234/mypath\n"+
 			"    sourceOnDemand: yes\n")
 		require.Equal(t, true, ok)
 		defer p.Close()
@@ -1603,7 +1603,7 @@ func TestAPIConfigInternalUsers(t *testing.T) {
 	internalUserRequest(t, client, http.MethodPatch, "patch/"+id.String(), map[string]any{
 		"user": "bob", "pass": "<redacted>",
 	}, http.StatusOK)
-	require.Equal(t, conf.Credential("secret"), p.conf.AuthInternalUsers[2].Pass)
+	require.Equal(t, conf.HashableCredential("secret"), p.conf.AuthInternalUsers[2].Pass)
 	_, authErr := p.authManager.Authenticate(&auth.Request{
 		Action:      conf.AuthActionAPI,
 		IP:          net.ParseIP("127.0.0.1"),
@@ -1616,7 +1616,7 @@ func TestAPIConfigInternalUsers(t *testing.T) {
 	internalUserRequest(t, client, http.MethodPost, "replace/"+id.String(), map[string]any{
 		"user": "carol", "pass": "<redacted>", "permissions": []any{map[string]any{"action": "api"}},
 	}, http.StatusOK)
-	require.Equal(t, conf.Credential("secret"), p.conf.AuthInternalUsers[2].Pass)
+	require.Equal(t, conf.HashableCredential("secret"), p.conf.AuthInternalUsers[2].Pass)
 	require.Equal(t, "carol", internalUserRequest(t, client, http.MethodGet, "get/"+id.String(), nil,
 		http.StatusOK)["user"])
 
@@ -1708,6 +1708,9 @@ func TestAPIConfigInternalUsersDeprecatedCredentials(t *testing.T) {
 	client := &http.Client{Transport: tr}
 
 	id := uuid.New().String()
+	internalUserRequest(t, client, http.MethodGet, "list", nil, http.StatusBadRequest)
+	internalUserRequest(t, client, http.MethodGet, "get/"+id, nil, http.StatusBadRequest)
+
 	user := map[string]any{"user": "new", "pass": "password"}
 	internalUserRequest(t, client, http.MethodPost, "add", user, http.StatusBadRequest)
 	internalUserRequest(t, client, http.MethodPatch, "patch/"+id, user, http.StatusNotFound)

@@ -13,7 +13,7 @@ import (
 )
 
 func (a *API) onConfigPathsList(ctx *gin.Context) {
-	c := conf.Redact(a.Parent.APIConfigSnapshot())
+	c := a.Parent.APIConfigRedactedSnapshot()
 
 	data := &defs.APIPathConfList{
 		Items: make([]conf.Path, len(c.Paths)),
@@ -43,7 +43,7 @@ func (a *API) onConfigPathsGet(ctx *gin.Context) {
 		return
 	}
 
-	c := conf.Redact(a.Parent.APIConfigSnapshot())
+	c := a.Parent.APIConfigRedactedSnapshot()
 
 	p, ok := c.Paths[confName]
 	if !ok {

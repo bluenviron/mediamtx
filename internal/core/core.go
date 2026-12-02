@@ -78,6 +78,13 @@ func formatConfPaths(paths []string) []string {
 	return list
 }
 
+func optionalAllowOrigins(origins *[]string) []string {
+	if origins == nil {
+		return nil
+	}
+	return *origins
+}
+
 func newTempLogger() (*logger.Logger, error) {
 	l := &logger.Logger{
 		Level:        logger.Warn,
@@ -139,18 +146,6 @@ func atLeastOneRecordDeleteAfter(pathConfs map[string]*conf.Path) bool {
 	return false
 }
 
-func getRTPMaxPayloadSize(udpMaxPayloadSize int, rtspEncryption conf.Encryption) int {
-	// UDP max payload size - 12 (RTP header)
-	v := udpMaxPayloadSize - 12
-
-	// 10 (SRTP HMAC SHA1 authentication tag)
-	if rtspEncryption == conf.EncryptionOptional || rtspEncryption == conf.EncryptionStrict {
-		v -= 10
-	}
-
-	return v
-}
-
 func supportsIPv6() bool {
 	ln, err := net.ListenUDP("udp6", &net.UDPAddr{IP: net.IPv6unspecified, Port: 0})
 	if err != nil {
@@ -187,6 +182,17 @@ func matchInternalUserIDs(
 	}
 
 	return ids
+}
+
+func hasLegacyAuth(c *conf.Conf) bool {
+	return c.AuthMethod == conf.AuthMethodInternal && c.HasDeprecatedCredentials
+}
+
+func legacyAuthPathConfs(hasLegacyAuth bool, paths map[string]*conf.Path) map[string]*conf.Path {
+	if hasLegacyAuth {
+		return paths
+	}
+	return nil
 }
 
 var cli struct {
@@ -621,22 +627,26 @@ func (p *Core) createResources(initial bool) error {
 	}
 
 	if p.authManager == nil {
+		hasLegacyAuth := hasLegacyAuth(p.conf)
+
 		p.authManager = &auth.Manager{
-			Method:             p.conf.AuthMethod,
-			InternalUsers:      p.conf.AuthInternalUsersComputed,
-			HTTPAddress:        p.conf.AuthHTTPAddress,
-			HTTPFingerprint:    p.conf.AuthHTTPFingerprint,
-			HTTPExclude:        p.conf.AuthHTTPExclude,
-			JWTJWKS:            p.conf.AuthJWTJWKS,
-			JWTJWKSFingerprint: p.conf.AuthJWTJWKSFingerprint,
-			JWTClaimKey:        p.conf.AuthJWTClaimKey,
-			JWTExclude:         p.conf.AuthJWTExclude,
-			JWTInHTTPQuery:     p.conf.AuthJWTInHTTPQuery,
-			JWTIssuer:          p.conf.AuthJWTIssuer,
-			JWTAudience:        p.conf.AuthJWTAudience,
-			ReadTimeout:        time.Duration(p.conf.ReadTimeout),
-			Parent:             p,
+			Method:              p.conf.AuthMethod,
+			LegacyAuthPathConfs: legacyAuthPathConfs(hasLegacyAuth, p.conf.Paths),
+			InternalUsers:       p.conf.AuthInternalUsers,
+			HTTPAddress:         p.conf.AuthHTTPAddress,
+			HTTPFingerprint:     p.conf.AuthHTTPFingerprint,
+			HTTPExclude:         p.conf.AuthHTTPExclude,
+			JWTJWKS:             p.conf.AuthJWTJWKS,
+			JWTJWKSFingerprint:  p.conf.AuthJWTJWKSFingerprint,
+			JWTClaimKey:         p.conf.AuthJWTClaimKey,
+			JWTExclude:          p.conf.AuthJWTExclude,
+			JWTInHTTPQuery:      p.conf.AuthJWTInHTTPQuery,
+			JWTIssuer:           p.conf.AuthJWTIssuer,
+			JWTAudience:         p.conf.AuthJWTAudience,
+			ReadTimeout:         time.Duration(p.conf.ReadTimeout),
+			Parent:              p,
 		}
+		p.authManager.HasLegacyAuth.Store(hasLegacyAuth)
 		p.authManager.Initialize()
 	}
 
@@ -648,7 +658,7 @@ func (p *Core) createResources(initial bool) error {
 			Encryption:     p.conf.MetricsEncryption,
 			ServerKey:      p.conf.MetricsServerKey,
 			ServerCert:     p.conf.MetricsServerCert,
-			AllowOrigins:   p.conf.MetricsAllowOrigins,
+			AllowOrigins:   optionalAllowOrigins(p.conf.MetricsAllowOrigins),
 			TrustedProxies: p.conf.MetricsTrustedProxies,
 			ReadTimeout:    p.conf.ReadTimeout,
 			WriteTimeout:   p.conf.WriteTimeout,
@@ -670,7 +680,7 @@ func (p *Core) createResources(initial bool) error {
 			Encryption:     p.conf.PPROFEncryption,
 			ServerKey:      p.conf.PPROFServerKey,
 			ServerCert:     p.conf.PPROFServerCert,
-			AllowOrigins:   p.conf.PPROFAllowOrigins,
+			AllowOrigins:   optionalAllowOrigins(p.conf.PPROFAllowOrigins),
 			TrustedProxies: p.conf.PPROFTrustedProxies,
 			ReadTimeout:    p.conf.ReadTimeout,
 			WriteTimeout:   p.conf.WriteTimeout,
@@ -717,8 +727,6 @@ func (p *Core) createResources(initial bool) error {
 	}
 
 	if p.pathManager == nil {
-		rtpMaxPayloadSize := getRTPMaxPayloadSize(p.conf.UDPMaxPayloadSize, p.conf.RTSPEncryption)
-
 		p.pathManager = &pathManager{
 			logLevel:           p.conf.LogLevel,
 			dumpPackets:        p.conf.DumpPackets,
@@ -729,7 +737,7 @@ func (p *Core) createResources(initial bool) error {
 			udpReadBufferSize:  p.conf.UDPReadBufferSize,
 			udpWriteBufferSize: p.conf.UDPWriteBufferSize,
 			udpMaxPayloadSize:  p.conf.UDPMaxPayloadSize,
-			rtpMaxPayloadSize:  rtpMaxPayloadSize,
+			rtspEncryption:     p.conf.RTSPEncryption,
 			supportsIPv6:       p.supportsIPv6,
 			pathConfs:          p.conf.Paths,
 			authManager:        p.authManager,
@@ -970,6 +978,7 @@ func (p *Core) createResources(initial bool) error {
 			ReadTimeout:         p.conf.ReadTimeout,
 			WriteTimeout:        p.conf.WriteTimeout,
 			UDPMaxPayloadSize:   p.conf.UDPMaxPayloadSize,
+			DumpPackets:         p.conf.DumpPackets,
 			UDPReadBufferSize:   p.conf.UDPReadBufferSize,
 			UDPWriteBufferSize:  p.conf.UDPWriteBufferSize,
 			RunOnConnect:        p.conf.RunOnConnect,
@@ -1040,7 +1049,7 @@ func (p *Core) createResources(initial bool) error {
 			Encryption:     p.conf.APIEncryption,
 			ServerKey:      p.conf.APIServerKey,
 			ServerCert:     p.conf.APIServerCert,
-			AllowOrigins:   p.conf.APIAllowOrigins,
+			AllowOrigins:   optionalAllowOrigins(p.conf.APIAllowOrigins),
 			TrustedProxies: p.conf.APITrustedProxies,
 			ReadTimeout:    p.conf.ReadTimeout,
 			WriteTimeout:   p.conf.WriteTimeout,
@@ -1094,6 +1103,8 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		}
 	}
 
+	pathsChanged := newConf != nil && !reflect.DeepEqual(newConf.Paths, p.conf.Paths)
+
 	closeAuthManager := newConf == nil ||
 		newConf.AuthMethod != p.conf.AuthMethod ||
 		newConf.AuthHTTPAddress != p.conf.AuthHTTPAddress ||
@@ -1107,8 +1118,24 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.AuthJWTIssuer != p.conf.AuthJWTIssuer ||
 		newConf.AuthJWTAudience != p.conf.AuthJWTAudience ||
 		newConf.ReadTimeout != p.conf.ReadTimeout
-	if !closeAuthManager && !reflect.DeepEqual(newConf.AuthInternalUsersComputed, p.conf.AuthInternalUsersComputed) {
-		p.authManager.ReloadInternalUsers(newConf.AuthInternalUsersComputed)
+	if !closeAuthManager {
+		if !reflect.DeepEqual(newConf.AuthInternalUsers, p.conf.AuthInternalUsers) {
+			p.authManager.ReloadInternalUsers(newConf.AuthInternalUsers)
+		}
+
+		curHasLegacyAuth := hasLegacyAuth(newConf)
+		prevHasLegacyAuth := hasLegacyAuth(p.conf)
+
+		curLegacyAuthPathConfs := legacyAuthPathConfs(curHasLegacyAuth, newConf.Paths)
+		prevLegacyAuthPathConfs := legacyAuthPathConfs(prevHasLegacyAuth, p.conf.Paths)
+
+		if !reflect.DeepEqual(curLegacyAuthPathConfs, prevLegacyAuthPathConfs) {
+			p.authManager.ReloadLegacyAuthPathConfs(curLegacyAuthPathConfs)
+		}
+
+		if curHasLegacyAuth != prevHasLegacyAuth {
+			p.authManager.ReloadHasLegacyAuth(curHasLegacyAuth)
+		}
 	}
 
 	closeMetrics := newConf == nil ||
@@ -1117,7 +1144,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.MetricsEncryption != p.conf.MetricsEncryption ||
 		newConf.MetricsServerKey != p.conf.MetricsServerKey ||
 		newConf.MetricsServerCert != p.conf.MetricsServerCert ||
-		!slices.Equal(newConf.MetricsAllowOrigins, p.conf.MetricsAllowOrigins) ||
+		!slices.Equal(optionalAllowOrigins(newConf.MetricsAllowOrigins), optionalAllowOrigins(p.conf.MetricsAllowOrigins)) ||
 		!reflect.DeepEqual(newConf.MetricsTrustedProxies, p.conf.MetricsTrustedProxies) ||
 		newConf.ReadTimeout != p.conf.ReadTimeout ||
 		newConf.WriteTimeout != p.conf.WriteTimeout ||
@@ -1130,7 +1157,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.PPROFEncryption != p.conf.PPROFEncryption ||
 		newConf.PPROFServerKey != p.conf.PPROFServerKey ||
 		newConf.PPROFServerCert != p.conf.PPROFServerCert ||
-		!slices.Equal(newConf.PPROFAllowOrigins, p.conf.PPROFAllowOrigins) ||
+		!slices.Equal(optionalAllowOrigins(newConf.PPROFAllowOrigins), optionalAllowOrigins(p.conf.PPROFAllowOrigins)) ||
 		!reflect.DeepEqual(newConf.PPROFTrustedProxies, p.conf.PPROFTrustedProxies) ||
 		newConf.ReadTimeout != p.conf.ReadTimeout ||
 		newConf.WriteTimeout != p.conf.WriteTimeout ||
@@ -1139,7 +1166,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 
 	closeRecorderCleaner := newConf == nil ||
 		atLeastOneRecordDeleteAfter(newConf.Paths) != atLeastOneRecordDeleteAfter(p.conf.Paths)
-	if !closeRecorderCleaner && p.recordCleaner != nil && !reflect.DeepEqual(newConf.Paths, p.conf.Paths) {
+	if !closeRecorderCleaner && p.recordCleaner != nil && pathsChanged {
 		p.recordCleaner.ReloadPathConfs(newConf.Paths)
 	}
 
@@ -1155,7 +1182,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.WriteTimeout != p.conf.WriteTimeout ||
 		newConf.DumpPackets != p.conf.DumpPackets ||
 		closeAuthManager
-	if !closePlaybackServer && p.playbackServer != nil && !reflect.DeepEqual(newConf.Paths, p.conf.Paths) {
+	if !closePlaybackServer && p.playbackServer != nil && pathsChanged {
 		p.playbackServer.ReloadPathConfs(newConf.Paths)
 	}
 
@@ -1172,7 +1199,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.RTSPEncryption != p.conf.RTSPEncryption ||
 		closeMetrics ||
 		closeAuthManager
-	if !closePathManager && !reflect.DeepEqual(newConf.Paths, p.conf.Paths) {
+	if !closePathManager && pathsChanged {
 		p.pathManager.ReloadPathConfs(newConf.Paths)
 	}
 
@@ -1307,6 +1334,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		closePathManager
 
 	closeSRTServer := newConf == nil ||
+		newConf.DumpPackets != p.conf.DumpPackets ||
 		newConf.UDPReadBufferSize != p.conf.UDPReadBufferSize ||
 		newConf.UDPWriteBufferSize != p.conf.UDPWriteBufferSize ||
 		newConf.SRT != p.conf.SRT ||
@@ -1352,7 +1380,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.APIEncryption != p.conf.APIEncryption ||
 		newConf.APIServerKey != p.conf.APIServerKey ||
 		newConf.APIServerCert != p.conf.APIServerCert ||
-		!slices.Equal(newConf.APIAllowOrigins, p.conf.APIAllowOrigins) ||
+		!slices.Equal(optionalAllowOrigins(newConf.APIAllowOrigins), optionalAllowOrigins(p.conf.APIAllowOrigins)) ||
 		!reflect.DeepEqual(newConf.APITrustedProxies, p.conf.APITrustedProxies) ||
 		newConf.ReadTimeout != p.conf.ReadTimeout ||
 		newConf.WriteTimeout != p.conf.WriteTimeout ||

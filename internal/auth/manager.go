@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/MicahParks/keyfunc/v3"
@@ -28,6 +30,22 @@ const (
 	maxInboundBodySize = 128 * 1024
 	jwksRefreshPeriod  = 60 * 60 * time.Second
 )
+
+type effectiveAuthMethod conf.AuthMethod
+
+const (
+	effAuthMethodInternal effectiveAuthMethod = effectiveAuthMethod(conf.AuthMethodInternal)
+	effAuthMethodHTTP     effectiveAuthMethod = effectiveAuthMethod(conf.AuthMethodHTTP)
+	effAuthMethodJWT      effectiveAuthMethod = effectiveAuthMethod(conf.AuthMethodJWT)
+	effAuthMethodLegacy   effectiveAuthMethod = "legacy" // only used internally
+)
+
+func getEffectiveAuthMethod(method conf.AuthMethod, hasLegacyAuth bool) effectiveAuthMethod {
+	if hasLegacyAuth {
+		return effAuthMethodLegacy
+	}
+	return effectiveAuthMethod(method)
+}
 
 func isHTTP(req *Request) bool {
 	return req.Protocol == ProtocolHLS || req.Protocol == ProtocolWebRTC ||
@@ -92,22 +110,58 @@ func getToken(tokenInHTTPQuery bool, req *Request) string {
 	return ""
 }
 
+func legacyCredentials(
+	pconf *conf.Path,
+	action conf.AuthAction,
+) (conf.HashableCredential, conf.HashableCredential, conf.IPNetworks) {
+	puser, ppass, pips := pconf.ReadUser, pconf.ReadPass, pconf.ReadIPs
+	if action == conf.AuthActionPublish {
+		puser, ppass, pips = pconf.PublishUser, pconf.PublishPass, pconf.PublishIPs
+	}
+
+	var user conf.HashableCredential = "any"
+	if puser != nil && *puser != "" {
+		user = *puser
+	}
+	var pass conf.HashableCredential
+	if ppass != nil {
+		pass = *ppass
+	}
+	var ips conf.IPNetworks
+	if pips != nil {
+		ips = *pips
+	}
+	return user, pass, ips
+}
+
+func verifyCredentials(req *Request, user conf.HashableCredential, pass conf.HashableCredential) bool {
+	if user == "any" {
+		return true
+	}
+	if req.CustomVerifyFunc != nil {
+		return req.CustomVerifyFunc(string(user), string(pass))
+	}
+	return user.Check(req.Credentials.User) && pass.Check(req.Credentials.Pass)
+}
+
 // Manager is the authentication manager.
 type Manager struct {
-	Method             conf.AuthMethod
-	InternalUsers      []conf.AuthInternalUser
-	HTTPAddress        string
-	HTTPFingerprint    string
-	HTTPExclude        []conf.AuthInternalUserPermission
-	JWTJWKS            string
-	JWTJWKSFingerprint string
-	JWTClaimKey        string
-	JWTExclude         []conf.AuthInternalUserPermission
-	JWTInHTTPQuery     *bool
-	JWTIssuer          string
-	JWTAudience        string
-	ReadTimeout        time.Duration
-	Parent             logger.Writer
+	Method              conf.AuthMethod
+	HasLegacyAuth       atomic.Bool
+	LegacyAuthPathConfs map[string]*conf.Path
+	InternalUsers       []conf.AuthInternalUser
+	HTTPAddress         string
+	HTTPFingerprint     string
+	HTTPExclude         []conf.AuthInternalUserPermission
+	JWTJWKS             string
+	JWTJWKSFingerprint  string
+	JWTClaimKey         string
+	JWTExclude          []conf.AuthInternalUserPermission
+	JWTInHTTPQuery      *bool
+	JWTIssuer           string
+	JWTAudience         string
+	ReadTimeout         time.Duration
+	Parent              logger.Writer
 
 	wrapTransport   func(http.RoundTripper) http.RoundTripper
 	mutex           sync.RWMutex
@@ -129,21 +183,38 @@ func (m *Manager) ReloadInternalUsers(u []conf.AuthInternalUser) {
 	m.InternalUsers = u
 }
 
+// ReloadLegacyAuthPathConfs replaces the path configuration used for legacy authentication.
+func (m *Manager) ReloadLegacyAuthPathConfs(pathConfs map[string]*conf.Path) {
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+	m.LegacyAuthPathConfs = pathConfs
+}
+
+// ReloadHasLegacyAuth switches legacy authentication on or off.
+func (m *Manager) ReloadHasLegacyAuth(v bool) {
+	m.HasLegacyAuth.Store(v)
+}
+
 // Authenticate authenticates a request.
 func (m *Manager) Authenticate(req *Request) (*Result, *Error) {
+	method := getEffectiveAuthMethod(m.Method, m.HasLegacyAuth.Load())
+
 	var token string
-	if m.Method == conf.AuthMethodHTTP || m.Method == conf.AuthMethodJWT {
-		token = getToken(m.Method == conf.AuthMethodJWT && m.JWTInHTTPQuery != nil && *m.JWTInHTTPQuery, req)
+	if method == effAuthMethodHTTP || method == effAuthMethodJWT {
+		token = getToken(method == effAuthMethodJWT && m.JWTInHTTPQuery != nil && *m.JWTInHTTPQuery, req)
 	}
 
 	var res *Result
 	var err error
 
-	switch m.Method {
-	case conf.AuthMethodInternal:
+	switch method {
+	case effAuthMethodLegacy:
+		res, err = m.authenticateLegacy(req)
+
+	case effAuthMethodInternal:
 		res, err = m.authenticateInternal(req)
 
-	case conf.AuthMethodHTTP:
+	case effAuthMethodHTTP:
 		res, err = m.authenticateHTTP(req, token)
 
 	default:
@@ -165,7 +236,8 @@ func (m *Manager) authenticateInternal(req *Request) (*Result, error) {
 	defer m.mutex.RUnlock()
 
 	for _, u := range m.InternalUsers {
-		if ok := m.authenticateWithUser(req, &u); ok {
+		if (len(u.IPs) == 0 || u.IPs.Contains(req.IP)) &&
+			matchesPermission(u.Permissions, req) && verifyCredentials(req, u.User, u.Pass) {
 			return &Result{User: req.Credentials.User}, nil
 		}
 	}
@@ -173,31 +245,29 @@ func (m *Manager) authenticateInternal(req *Request) (*Result, error) {
 	return nil, fmt.Errorf("authentication failed")
 }
 
-func (m *Manager) authenticateWithUser(
-	req *Request,
-	u *conf.AuthInternalUser,
-) bool {
-	if len(u.IPs) != 0 && !u.IPs.Contains(req.IP) {
-		return false
-	}
+func (m *Manager) authenticateLegacy(req *Request) (*Result, error) {
+	switch req.Action {
+	case conf.AuthActionRead, conf.AuthActionPublish, conf.AuthActionPlayback:
+		m.mutex.RLock()
+		pathConfs := m.LegacyAuthPathConfs
+		m.mutex.RUnlock()
 
-	if !matchesPermission(u.Permissions, req) {
-		return false
-	}
+		pathConf, _, err := conf.FindPathConf(pathConfs, req.Path)
+		if err == nil {
+			user, pass, ips := legacyCredentials(pathConf, req.Action)
+			allowedIP := (len(ips) == 0 && req.IP.To4() != nil) || ips.Contains(req.IP)
+			if allowedIP && verifyCredentials(req, user, pass) {
+				return &Result{User: req.Credentials.User}, nil
+			}
+		}
 
-	if u.User != "any" {
-		if req.CustomVerifyFunc != nil {
-			if ok := req.CustomVerifyFunc(string(u.User), string(u.Pass)); !ok {
-				return false
-			}
-		} else {
-			if !u.User.Check(req.Credentials.User) || !u.Pass.Check(req.Credentials.Pass) {
-				return false
-			}
+	case conf.AuthActionAPI, conf.AuthActionMetrics, conf.AuthActionPprof:
+		if req.IP.Equal(net.IPv4(127, 0, 0, 1)) || req.IP.Equal(net.IPv6loopback) {
+			return &Result{User: req.Credentials.User}, nil
 		}
 	}
 
-	return true
+	return nil, fmt.Errorf("authentication failed")
 }
 
 func (m *Manager) authenticateHTTP(req *Request, token string) (*Result, error) {

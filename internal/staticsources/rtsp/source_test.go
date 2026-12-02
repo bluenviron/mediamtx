@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
+	"io"
 	"sync"
 	"testing"
 	"time"
@@ -864,4 +866,207 @@ func TestSourceMPEGTSDemux(t *testing.T) {
 	playCancel()
 	closeParent()
 	reloadConf <- nil
+}
+
+func TestSourceMPEGTSDemuxDisconnect(t *testing.T) {
+	for _, ca := range []string{"eof", "read_timeout"} {
+		t.Run(ca, func(t *testing.T) {
+			var strm *gortsplib.ServerStream
+
+			media0 := &description.Media{
+				Type:    description.MediaTypeApplication,
+				Formats: []format.Format{&format.MPEGTS{}},
+			}
+
+			playCtx, playCancel := context.WithCancel(context.Background())
+			defer playCancel()
+
+			s := gortsplib.Server{
+				Handler: &testServer{
+					onDescribe: func(_ *gortsplib.ServerHandlerOnDescribeCtx) (*base.Response, *gortsplib.ServerStream, error) {
+						return &base.Response{
+							StatusCode: base.StatusOK,
+						}, strm, nil
+					},
+					onSetup: func(_ *gortsplib.ServerHandlerOnSetupCtx) (*base.Response, *gortsplib.ServerStream, error) {
+						return &base.Response{
+							StatusCode: base.StatusOK,
+						}, strm, nil
+					},
+					onPlay: func(_ *gortsplib.ServerHandlerOnPlayCtx) (*base.Response, error) {
+						go func() {
+							time.Sleep(100 * time.Millisecond)
+
+							track := &mpegts.Track{Codec: &tscodecs.H264{}}
+
+							var buf bytes.Buffer
+							bw := bufio.NewWriter(&buf)
+							w := &mpegts.Writer{W: bw, Tracks: []*mpegts.Track{track}}
+							err2 := w.Initialize()
+							require.NoError(t, err2)
+
+							encoder, err2 := media0.Formats[0].(*format.MPEGTS).CreateEncoder()
+							require.NoError(t, err2)
+
+							offset := 0
+							n := 0
+
+							sendNew := func() {
+								err2 = bw.Flush()
+								require.NoError(t, err2)
+
+								raw := buf.Bytes()
+								if len(raw) <= offset {
+									return
+								}
+
+								chunk := raw[offset:]
+								offset = len(raw)
+								require.Zero(t, len(chunk)%188)
+
+								tsPackets := make([][]byte, 0, len(chunk)/188)
+								for len(chunk) > 0 {
+									tsPackets = append(tsPackets, chunk[:188:188])
+									chunk = chunk[188:]
+								}
+
+								rtpPackets, err3 := encoder.Encode(tsPackets)
+								require.NoError(t, err3)
+
+								for _, pkt := range rtpPackets {
+									err3 = strm.WritePacketRTP(media0, pkt)
+									if err3 != nil {
+										return
+									}
+								}
+							}
+
+							writeAU := func(au [][]byte) {
+								pts := int64(n) * 3600
+								err2 = w.WriteH264(track, pts, pts, au)
+								require.NoError(t, err2)
+								n++
+								sendNew()
+							}
+
+							writeAU([][]byte{
+								test.FormatH264.SPS,
+								test.FormatH264.PPS,
+								{5, 1},
+							})
+							writeAU([][]byte{{5, 2}})
+
+							if ca == "read_timeout" {
+								// Keep connection open and silent so client ReadTimeout triggers.
+								<-playCtx.Done()
+								return
+							}
+
+							ticker := time.NewTicker(40 * time.Millisecond)
+							defer ticker.Stop()
+
+							for {
+								select {
+								case <-playCtx.Done():
+									return
+								case <-ticker.C:
+									writeAU([][]byte{{5, 2}})
+								}
+							}
+						}()
+
+						return &base.Response{
+							StatusCode: base.StatusOK,
+						}, nil
+					},
+				},
+				RTSPAddress: "127.0.0.1:8557",
+			}
+
+			err := s.Start()
+			require.NoError(t, err)
+			var serverClosed sync.Once
+			closeServer := func() {
+				serverClosed.Do(func() {
+					playCancel()
+					if strm != nil {
+						strm.Close()
+					}
+					s.Close()
+				})
+			}
+			defer closeServer()
+
+			strm = &gortsplib.ServerStream{
+				Server: &s,
+				Desc:   &description.Session{Medias: []*description.Media{media0}},
+			}
+			err = strm.Initialize()
+			require.NoError(t, err)
+
+			p := &test.StaticSourceParent{}
+			p.Initialize()
+			var parentClosed sync.Once
+			closeParent := func() {
+				parentClosed.Do(func() {
+					p.Close()
+				})
+			}
+			defer closeParent()
+
+			readTimeout := 10 * time.Second
+			if ca == "read_timeout" {
+				readTimeout = 300 * time.Millisecond
+			}
+
+			so := &rtsp.Source{
+				ReadTimeout:    conf.Duration(readTimeout),
+				WriteTimeout:   conf.Duration(10 * time.Second),
+				WriteQueueSize: 2048,
+				Parent:         p,
+			}
+
+			runErr := make(chan error, 1)
+			ctx, ctxCancel := context.WithCancel(context.Background())
+			defer ctxCancel()
+
+			go func() {
+				runErr <- so.Run(defs.StaticSourceRunParams{
+					Context:        ctx,
+					ResolvedSource: "rtsp://127.0.0.1:8557/teststream",
+					Conf: &conf.Path{
+						RTSPDemuxMpegts:        true,
+						RTSPTransport:          conf.RTSPTransport{Protocol: new(gortsplib.ProtocolTCP)},
+						RTSPUDPSourcePortRange: []uint{32768, 60999},
+					},
+					ReloadConf: make(chan *conf.Path),
+				})
+			}()
+
+			select {
+			case <-p.Unit:
+				closeParent()
+			case err = <-runErr:
+				t.Fatalf("source Run exited unexpectedly early: %v", err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("timeout waiting for demuxed H264 unit")
+			}
+
+			if ca == "eof" {
+				closeServer()
+			}
+
+			select {
+			case err = <-runErr:
+				require.Error(t, err)
+				if ca == "eof" {
+					require.True(t, errors.Is(err, io.EOF) || err.Error() != "", "unexpected err: %v", err)
+				}
+			case <-time.After(2 * time.Second):
+				ctxCancel()
+				<-runErr //nolint:errcheck
+				t.Fatalf("source Run did not return after %s", ca)
+			}
+		})
+	}
 }

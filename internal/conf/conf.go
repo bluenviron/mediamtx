@@ -148,17 +148,37 @@ func anyPathHasDeprecatedCredentials(pathDefaults Path, paths map[string]*Option
 	for _, pa := range paths {
 		if pa != nil {
 			rva := reflect.ValueOf(pa.Values).Elem()
-			if rva.FieldByName("PublishUser").Interface().(*Credential) != nil ||
-				rva.FieldByName("PublishPass").Interface().(*Credential) != nil ||
+			if rva.FieldByName("PublishUser").Interface().(*HashableCredential) != nil ||
+				rva.FieldByName("PublishPass").Interface().(*HashableCredential) != nil ||
 				rva.FieldByName("PublishIPs").Interface().(*IPNetworks) != nil ||
-				rva.FieldByName("ReadUser").Interface().(*Credential) != nil ||
-				rva.FieldByName("ReadPass").Interface().(*Credential) != nil ||
+				rva.FieldByName("ReadUser").Interface().(*HashableCredential) != nil ||
+				rva.FieldByName("ReadPass").Interface().(*HashableCredential) != nil ||
 				rva.FieldByName("ReadIPs").Interface().(*IPNetworks) != nil {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+func rtspDigestEnabled(conf *Conf) bool {
+	return conf.RTSP && slices.Contains(conf.RTSPAuthMethods, RTSPAuthMethod(auth.MethodDigestMD5))
+}
+
+func validateInternalAuthCredentials(user HashableCredential, pass HashableCredential, digest bool) error {
+	if user == "" {
+		return fmt.Errorf("empty usernames are not supported")
+	}
+
+	if user == "any" && pass != "" {
+		return fmt.Errorf("using a password with 'any' user is not supported")
+	}
+
+	if digest && (user.IsHashed() || pass.IsHashed()) {
+		return fmt.Errorf("when RTSP digest is enabled, hashed credentials cannot be used")
+	}
+
+	return nil
 }
 
 func deepClone(rv reflect.Value) reflect.Value {
@@ -251,6 +271,8 @@ var defaultAuthInternalUsers = []AuthInternalUser{
 
 // Conf is a configuration.
 type Conf struct {
+	// Groups are the ones of mediamtx.yml, in that order.
+
 	// General
 	LogLevel            LogLevel        `json:"logLevel"`
 	LogDestinations     LogDestinations `json:"logDestinations"`
@@ -283,7 +305,6 @@ type Conf struct {
 	AuthJWTInHTTPQuery        *bool                        `json:"authJWTInHTTPQuery,omitempty" deprecated:"true"`
 	AuthJWTIssuer             string                       `json:"authJWTIssuer"`
 	AuthJWTAudience           string                       `json:"authJWTAudience"`
-	AuthInternalUsersComputed []AuthInternalUser           `json:"-"` // filled by Validate()
 
 	// Control API
 	API               bool       `json:"api"`
@@ -292,7 +313,7 @@ type Conf struct {
 	APIServerKey      string     `json:"apiServerKey"`
 	APIServerCert     string     `json:"apiServerCert"`
 	APIAllowOrigin    *string    `json:"apiAllowOrigin,omitempty" deprecated:"true"`
-	APIAllowOrigins   []string   `json:"apiAllowOrigins"`
+	APIAllowOrigins   *[]string  `json:"apiAllowOrigins,omitempty" deprecated:"true"`
 	APITrustedProxies IPNetworks `json:"apiTrustedProxies"`
 
 	// Metrics
@@ -302,7 +323,7 @@ type Conf struct {
 	MetricsServerKey      string     `json:"metricsServerKey"`
 	MetricsServerCert     string     `json:"metricsServerCert"`
 	MetricsAllowOrigin    *string    `json:"metricsAllowOrigin,omitempty" deprecated:"true"`
-	MetricsAllowOrigins   []string   `json:"metricsAllowOrigins"`
+	MetricsAllowOrigins   *[]string  `json:"metricsAllowOrigins,omitempty" deprecated:"true"`
 	MetricsTrustedProxies IPNetworks `json:"metricsTrustedProxies"`
 
 	// PPROF
@@ -312,7 +333,7 @@ type Conf struct {
 	PPROFServerKey      string     `json:"pprofServerKey"`
 	PPROFServerCert     string     `json:"pprofServerCert"`
 	PPROFAllowOrigin    *string    `json:"pprofAllowOrigin,omitempty" deprecated:"true"`
-	PPROFAllowOrigins   []string   `json:"pprofAllowOrigins"`
+	PPROFAllowOrigins   *[]string  `json:"pprofAllowOrigins,omitempty" deprecated:"true"`
 	PPROFTrustedProxies IPNetworks `json:"pprofTrustedProxies"`
 
 	// Playback
@@ -343,8 +364,8 @@ type Conf struct {
 	SRTCPAddress          string           `json:"srtcpAddress"`
 	MulticastSRTPPort     int              `json:"multicastSRTPPort"`
 	MulticastSRTCPPort    int              `json:"multicastSRTCPPort"`
-	ServerKey             *string          `json:"serverKey,omitempty"`
-	ServerCert            *string          `json:"serverCert,omitempty"`
+	ServerKey             *string          `json:"serverKey,omitempty" deprecated:"true"`
+	ServerCert            *string          `json:"serverCert,omitempty" deprecated:"true"`
 	RTSPServerKey         string           `json:"rtspServerKey"`
 	RTSPServerCert        string           `json:"rtspServerCert"`
 	AuthMethods           *RTSPAuthMethods `json:"authMethods,omitempty" deprecated:"true"`
@@ -441,9 +462,10 @@ type Conf struct {
 	PathDefaults Path `json:"pathDefaults"`
 
 	// Paths
-	OptionalPaths            map[string]*OptionalPath `json:"paths"`
-	Paths                    map[string]*Path         `json:"-"` // filled by Validate()
-	HasDeprecatedCredentials bool                     `json:"-"` // filled by Validate()
+	OptionalPaths map[string]*OptionalPath `json:"paths"`
+	Paths         map[string]*Path         `json:"-"` // filled by Validate()
+
+	HasDeprecatedCredentials bool `json:"-"` // filled by Validate()
 }
 
 func (conf *Conf) setDefaults() {
@@ -467,19 +489,16 @@ func (conf *Conf) setDefaults() {
 	conf.APIAddress = ":9997"
 	conf.APIServerKey = "server.key"
 	conf.APIServerCert = "server.crt"
-	conf.APIAllowOrigins = []string{}
 
 	// Metrics
 	conf.MetricsAddress = ":9998"
 	conf.MetricsServerKey = "server.key"
 	conf.MetricsServerCert = "server.crt"
-	conf.MetricsAllowOrigins = []string{}
 
 	// PPROF
 	conf.PPROFAddress = ":9999"
 	conf.PPROFServerKey = "server.key"
 	conf.PPROFServerCert = "server.crt"
-	conf.PPROFAllowOrigins = []string{}
 
 	// Playback server
 	conf.PlaybackAddress = ":9996"
@@ -642,6 +661,9 @@ func (conf Conf) Clone() *Conf {
 
 // validate checks the configuration for errors, converts deprecated fields into new ones, fills computed fields.
 func (conf *Conf) validate(l logger.Writer) error {
+	// Groups are the ones of mediamtx.yml, in that order,
+	// except for groups that depend on other ones.
+
 	if l == nil {
 		l = &nilLogger{}
 	}
@@ -675,11 +697,6 @@ func (conf *Conf) validate(l logger.Writer) error {
 		return fmt.Errorf("'udpMaxPayloadSize' must be less than 1472")
 	}
 
-	// SRT carries the latency as 16-bit milliseconds.
-	if conf.SRTMinLatency < 0 || conf.SRTMinLatency > Duration(65535*time.Millisecond) {
-		return fmt.Errorf("'srtMinLatency' must be between 0 and 65535ms")
-	}
-
 	// Authentication (deprecated params)
 
 	if conf.ExternalAuthenticationURL != nil {
@@ -695,40 +712,27 @@ func (conf *Conf) validate(l logger.Writer) error {
 				"(publishUser, publishPass, publishIPs, readUser, readPass, readIPs) cannot be used together")
 		}
 
+		notice := "These have been replaced by 'authInternalUsers'"
+		if conf.AuthMethod != AuthMethodInternal {
+			notice = "These are ignored with 'authMethod: " + string(conf.AuthMethod) + "'"
+		}
 		l.Log(logger.Warn, "you are using one or more authentication-related deprecated parameters "+
-			"(publishUser, publishPass, publishIPs, readUser, readPass, readIPs). "+
-			"These have been replaced by 'authInternalUsers'")
+			"(publishUser, publishPass, publishIPs, readUser, readPass, readIPs). %s", notice)
 
 		conf.HasDeprecatedCredentials = true
-
-		conf.AuthInternalUsersComputed = []AuthInternalUser{
-			{
-				User: "any",
-				IPs:  IPNetworks{mustParseCIDR("127.0.0.1/32"), mustParseCIDR("::1/128")},
-				Permissions: []AuthInternalUserPermission{
-					{
-						Action: AuthActionAPI,
-					},
-					{
-						Action: AuthActionMetrics,
-					},
-					{
-						Action: AuthActionPprof,
-					},
-				},
-			},
-		}
 	} else {
 		conf.HasDeprecatedCredentials = false
-
-		conf.AuthInternalUsersComputed = conf.AuthInternalUsers
 	}
 
 	// Control API (deprecated params)
 
+	if conf.APIAllowOrigins != nil && len(*conf.APIAllowOrigins) != 0 {
+		l.Log(logger.Warn, "parameter 'apiAllowOrigins' is deprecated and will be removed in a future release")
+	}
+
 	if conf.APIAllowOrigin != nil {
-		l.Log(logger.Warn, "parameter 'apiAllowOrigin' is deprecated and has been replaced with 'apiAllowOrigins'")
-		conf.APIAllowOrigins = []string{*conf.APIAllowOrigin}
+		l.Log(logger.Warn, "parameter 'apiAllowOrigin' is deprecated and will be removed in a future release")
+		conf.APIAllowOrigins = &[]string{*conf.APIAllowOrigin}
 	}
 
 	// Control API
@@ -739,14 +743,18 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 	}
 
-	// Metrics (deprecated params)
+	// Metrics server (deprecated params)
 
-	if conf.MetricsAllowOrigin != nil {
-		l.Log(logger.Warn, "parameter 'metricsAllowOrigin' is deprecated and has been replaced with 'metricsAllowOrigins'")
-		conf.MetricsAllowOrigins = []string{*conf.MetricsAllowOrigin}
+	if conf.MetricsAllowOrigins != nil && len(*conf.MetricsAllowOrigins) != 0 {
+		l.Log(logger.Warn, "parameter 'metricsAllowOrigins' is deprecated and will be removed in a future release")
 	}
 
-	// Metrics
+	if conf.MetricsAllowOrigin != nil {
+		l.Log(logger.Warn, "parameter 'metricsAllowOrigin' is deprecated and will be removed in a future release")
+		conf.MetricsAllowOrigins = &[]string{*conf.MetricsAllowOrigin}
+	}
+
+	// Metrics server
 
 	if conf.Metrics {
 		if conf.MetricsAddress == "" {
@@ -754,14 +762,18 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 	}
 
-	// PPROF (deprecated params)
+	// PPROF server (deprecated params)
 
-	if conf.PPROFAllowOrigin != nil {
-		l.Log(logger.Warn, "parameter 'pprofAllowOrigin' is deprecated and has been replaced with 'pprofAllowOrigins'")
-		conf.PPROFAllowOrigins = []string{*conf.PPROFAllowOrigin}
+	if conf.PPROFAllowOrigins != nil && len(*conf.PPROFAllowOrigins) != 0 {
+		l.Log(logger.Warn, "parameter 'pprofAllowOrigins' is deprecated and will be removed in a future release")
 	}
 
-	// PPROF
+	if conf.PPROFAllowOrigin != nil {
+		l.Log(logger.Warn, "parameter 'pprofAllowOrigin' is deprecated and will be removed in a future release")
+		conf.PPROFAllowOrigins = &[]string{*conf.PPROFAllowOrigin}
+	}
+
+	// PPROF server
 
 	if conf.PPROF {
 		if conf.PPROFAddress == "" {
@@ -769,14 +781,14 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 	}
 
-	// Playback (deprecated params)
+	// Playback server (deprecated params)
 
 	if conf.PlaybackAllowOrigin != nil {
 		l.Log(logger.Warn, "parameter 'playbackAllowOrigin' is deprecated and has been replaced with 'playbackAllowOrigins'")
 		conf.PlaybackAllowOrigins = []string{*conf.PlaybackAllowOrigin}
 	}
 
-	// Playback
+	// Playback server
 
 	if conf.Playback {
 		if conf.PlaybackAddress == "" {
@@ -816,14 +828,14 @@ func (conf *Conf) validate(l logger.Writer) error {
 		conf.RTSPServerKey = *conf.ServerKey
 	}
 
-	// RTMP (deprecated params)
+	// RTMP server (deprecated params)
 
 	if conf.RTMPDisable != nil {
 		l.Log(logger.Warn, "parameter 'rtmpDisabled' is deprecated and has been replaced with 'rtmp'")
 		conf.RTMP = !*conf.RTMPDisable
 	}
 
-	// RTMP
+	// RTMP server
 
 	if conf.RTMP {
 		if conf.RTMPAddress == "" {
@@ -831,7 +843,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 	}
 
-	// HLS (deprecated params)
+	// HLS server (deprecated params)
 
 	if conf.HLSDisable != nil {
 		l.Log(logger.Warn, "parameter 'hlsDisable' is deprecated and has been replaced with 'hls'")
@@ -843,7 +855,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 		conf.HLSAllowOrigins = []string{*conf.HLSAllowOrigin}
 	}
 
-	// HLS
+	// HLS server
 
 	if conf.HLS {
 		if conf.HLSAddress == "" {
@@ -865,17 +877,8 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 	}
 
-	if err := checkNotRedacted("hlsCDNSecret", conf.HLSCDNSecret); err != nil {
-		return err
-	}
-
-	for field, value := range map[string]string{
-		"authHTTPAddress": conf.AuthHTTPAddress,
-		"authJWTJWKS":     conf.AuthJWTJWKS,
-	} {
-		if err := checkURLNotRedacted(field, value); err != nil {
-			return err
-		}
+	if err := checkNotRedacted(conf.HLSCDNSecret); err != nil {
+		return fmt.Errorf("'hlsCDNSecret' %w", err)
 	}
 
 	if conf.HLSCDNSecret != "" {
@@ -884,7 +887,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 	}
 
-	// WebRTC (deprecated params)
+	// WebRTC server (deprecated params)
 
 	if conf.WebRTCDisable != nil {
 		l.Log(logger.Warn, "parameter 'webrtcDisable' is deprecated and has been replaced with 'webrtc'")
@@ -943,17 +946,15 @@ func (conf *Conf) validate(l logger.Writer) error {
 		conf.WebRTCAllowOrigins = []string{*conf.WebRTCAllowOrigin}
 	}
 
-	// WebRTC
+	// WebRTC server
 
 	for _, server := range conf.WebRTCICEServers2Computed {
-		err := checkNotRedacted("webrtcICEServers2 username", server.Username)
-		if err != nil {
-			return err
+		if err := checkNotRedacted(server.Username); err != nil {
+			return fmt.Errorf("'webrtcICEServers2 username' %w", err)
 		}
 
-		err = checkNotRedacted("webrtcICEServers2 password", server.Password)
-		if err != nil {
-			return err
+		if err := checkNotRedacted(server.Password); err != nil {
+			return fmt.Errorf("'webrtcICEServers2 password' %w", err)
 		}
 	}
 
@@ -984,6 +985,14 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 	}
 
+	// SRT server
+
+	if conf.SRTMinLatency < 0 || conf.SRTMinLatency > Duration(65535*time.Millisecond) {
+		return fmt.Errorf("'srtMinLatency' must be between 0 and 65535ms")
+	}
+
+	// MoQ server (deprecated params)
+
 	if conf.MoQHTTPS2Address != nil {
 		l.Log(logger.Warn, "parameter 'moqHTTPS2Address' is deprecated "+
 			"and has been replaced with 'moqHTTP2Address'")
@@ -995,6 +1004,8 @@ func (conf *Conf) validate(l logger.Writer) error {
 			"and has been replaced with 'moqHTTP3Address'")
 		conf.MoQHTTP3Address = *conf.MoQHTTPS3Address
 	}
+
+	// MoQ server
 
 	if conf.MoQ && conf.MoQQUICAddress == "" {
 		return fmt.Errorf("'moqQUICAddress' must be set when MoQ is enabled")
@@ -1044,6 +1055,11 @@ func (conf *Conf) validate(l logger.Writer) error {
 
 	// paths
 
+	conf.PathDefaults.logDeprecations(l)
+	if err := conf.PathDefaults.validateDefaults(conf); err != nil {
+		return fmt.Errorf("pathDefaults: %w", err)
+	}
+
 	hasAllOthers := false
 	for name := range conf.OptionalPaths {
 		if name == "all" || name == "all_others" || name == "~^.*$" {
@@ -1055,8 +1071,9 @@ func (conf *Conf) validate(l logger.Writer) error {
 	}
 
 	conf.Paths = make(map[string]*Path)
+	pathNames := sortedKeys(conf.OptionalPaths)
 
-	for _, name := range sortedKeys(conf.OptionalPaths) {
+	for _, name := range pathNames {
 		optional := conf.OptionalPaths[name]
 		if optional == nil {
 			optional = &OptionalPath{
@@ -1065,40 +1082,44 @@ func (conf *Conf) validate(l logger.Writer) error {
 			conf.OptionalPaths[name] = optional
 		}
 
-		pconf := newPath(&conf.PathDefaults, optional)
+		pconf := newPath(&conf.PathDefaults, optional, l)
 		conf.Paths[name] = pconf
 	}
 
-	for _, name := range sortedKeys(conf.OptionalPaths) {
-		err := conf.Paths[name].validate(conf, name, l)
+	digest := rtspDigestEnabled(conf)
+
+	for _, name := range pathNames {
+		err := conf.Paths[name].validate(conf, name, digest, l)
 		if err != nil {
 			return err
 		}
 	}
 
 	// Authentication
-	// (moved after Path.validate since it can change AuthInternalUsersComputed)
 
-	for _, u := range conf.AuthInternalUsersComputed {
-		err := checkNotRedacted("pass", string(u.Pass))
-		if err != nil {
-			return err
+	for _, u := range conf.AuthInternalUsers {
+		if err := checkNotRedacted(string(u.Pass)); err != nil {
+			return fmt.Errorf("'pass' %w", err)
 		}
 	}
 
-	switch conf.AuthMethod {
-	case AuthMethodInternal:
-		for _, u := range conf.AuthInternalUsersComputed {
-			// https://github.com/bluenviron/gortsplib/blob/55556f1ecfa2bd51b29fe14eddd70512a0361cbd/server_conn.go#L155-L156
-			if u.User == "" {
-				return fmt.Errorf("empty usernames are not supported")
-			}
-
-			if u.User == "any" && u.Pass != "" {
-				return fmt.Errorf("using a password with 'any' user is not supported")
+	if conf.AuthMethod == AuthMethodInternal && !conf.HasDeprecatedCredentials {
+		for _, u := range conf.AuthInternalUsers {
+			if err := validateInternalAuthCredentials(u.User, u.Pass, digest); err != nil {
+				return err
 			}
 		}
+	}
 
+	if err := checkURLNotRedacted(conf.AuthHTTPAddress); err != nil {
+		return fmt.Errorf("'authHTTPAddress' %w", err)
+	}
+
+	if err := checkURLNotRedacted(conf.AuthJWTJWKS); err != nil {
+		return fmt.Errorf("'authJWTJWKS' %w", err)
+	}
+
+	switch conf.AuthMethod {
 	case AuthMethodHTTP:
 		if conf.AuthHTTPAddress == "" {
 			return fmt.Errorf("'authHTTPAddress' is empty")
@@ -1131,7 +1152,6 @@ func (conf *Conf) validate(l logger.Writer) error {
 	}
 
 	// RTSP server
-	// (moved after authentication validation since it depends on AuthInternalUsersComputed)
 
 	if conf.RTSP {
 		if conf.RTSPEncryption == EncryptionNo || conf.RTSPEncryption == EncryptionOptional {
@@ -1200,15 +1220,8 @@ func (conf *Conf) validate(l logger.Writer) error {
 			return fmt.Errorf("at least one 'rtspAuthMethods' must be provided")
 		}
 
-		if slices.Contains(conf.RTSPAuthMethods, RTSPAuthMethod(auth.MethodDigestMD5)) {
-			if conf.AuthMethod != AuthMethodInternal {
-				return fmt.Errorf("when RTSP digest is enabled, the only supported auth method is 'internal'")
-			}
-			for _, user := range conf.AuthInternalUsersComputed {
-				if user.User.IsHashed() || user.Pass.IsHashed() {
-					return fmt.Errorf("when RTSP digest is enabled, hashed credentials cannot be used")
-				}
-			}
+		if digest && conf.AuthMethod != AuthMethodInternal {
+			return fmt.Errorf("when RTSP digest is enabled, the only supported auth method is 'internal'")
 		}
 	}
 
@@ -1226,31 +1239,6 @@ func (conf *Conf) Global() *Global {
 
 // PatchGlobal patches the global configuration.
 func (conf *Conf) PatchGlobal(optional *OptionalGlobal) error {
-	// when the value of a password is "<redacted>", which is the output of /config/global/get, keep the old password.
-	usersField := reflect.ValueOf(optional.Values).Elem().FieldByName("AuthInternalUsers")
-	if !usersField.IsNil() {
-		users := usersField.Elem().Interface().([]AuthInternalUser)
-		passwords := make(map[Credential][]Credential)
-		for _, user := range conf.AuthInternalUsers {
-			passwords[user.User] = append(passwords[user.User], user.Pass)
-		}
-
-		for i := range users {
-			oldPasswords := passwords[users[i].User]
-			if users[i].Pass == Credential(redactedCredential) {
-				if len(oldPasswords) == 0 {
-					return fmt.Errorf("cannot keep redacted password for user %q: user not found", users[i].User)
-				}
-				users[i].Pass = oldPasswords[0]
-			}
-			if len(oldPasswords) != 0 {
-				passwords[users[i].User] = oldPasswords[1:]
-			}
-		}
-	}
-
-	restoreRedactedGlobalValues(optional.Values, conf)
-
 	copyStructFields(conf, optional.Values)
 
 	return conf.validate(nil)
@@ -1258,8 +1246,6 @@ func (conf *Conf) PatchGlobal(optional *OptionalGlobal) error {
 
 // PatchPathDefaults patches path default settings.
 func (conf *Conf) PatchPathDefaults(optional *OptionalPath) error {
-	restoreRedactedPathValues(optional.Values, &conf.PathDefaults)
-
 	copyStructFields(&conf.PathDefaults, optional.Values)
 
 	return conf.validate(nil)
@@ -1287,7 +1273,7 @@ func (conf *Conf) PatchInternalUser(index int, optUser *OptionalAuthInternalUser
 	if optUser.User != nil {
 		current.User = *optUser.User
 	}
-	if optUser.Pass != nil && *optUser.Pass != redactedCredential {
+	if optUser.Pass != nil {
 		current.Pass = *optUser.Pass
 	}
 	if optUser.IPs != nil {
@@ -1306,10 +1292,6 @@ func (conf *Conf) PatchInternalUser(index int, optUser *OptionalAuthInternalUser
 func (conf *Conf) ReplaceInternalUser(index int, user *AuthInternalUser) error {
 	if conf.HasDeprecatedCredentials {
 		return ErrAuthInternalUserDeprecatedCredentials
-	}
-
-	if user.Pass == redactedCredential {
-		user.Pass = conf.AuthInternalUsers[index].Pass
 	}
 
 	conf.AuthInternalUsers[index] = *user
@@ -1350,10 +1332,6 @@ func (conf *Conf) PatchPath(name string, optional2 *OptionalPath) error {
 		return ErrPathNotFound
 	}
 
-	if old, found := conf.Paths[name]; found {
-		restoreRedactedPathValues(optional2.Values, old)
-	}
-
 	copyStructFields(optional.Values, optional2.Values)
 
 	return conf.validate(nil)
@@ -1363,10 +1341,6 @@ func (conf *Conf) PatchPath(name string, optional2 *OptionalPath) error {
 func (conf *Conf) ReplacePath(name string, optional2 *OptionalPath) error {
 	if conf.OptionalPaths == nil {
 		conf.OptionalPaths = make(map[string]*OptionalPath)
-	}
-
-	if old, found := conf.Paths[name]; found {
-		restoreRedactedPathValues(optional2.Values, old)
 	}
 
 	conf.OptionalPaths[name] = optional2
