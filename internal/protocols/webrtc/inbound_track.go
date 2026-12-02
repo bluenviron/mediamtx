@@ -348,7 +348,7 @@ func (t *InboundTrack) start() {
 		// while reordering for NACKs is not possible since audio tracks do not have them (no RTX channel).
 		BufferSize: func() int {
 			if t.track.Kind() == webrtc.RTPCodecTypeAudio {
-				return 5
+				return 4
 			}
 			return 0
 		}(),
