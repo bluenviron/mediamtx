@@ -3195,7 +3195,7 @@ paths:
     patch:
       operationId: configInternalUsersPatch
       tags: [Configuration]
-      summary: patches an internal user without changing its runtime ID.
+      summary: patches an internal user.
       description: All fields are optional. A redacted password retains the previous password.
       parameters:
         - name: id
@@ -3234,7 +3234,7 @@ paths:
     post:
       operationId: configInternalUsersReplace
       tags: [Configuration]
-      summary: replaces an internal user without changing its runtime ID.
+      summary: replaces an internal user.
       description: Missing fields reset to their zero values. A redacted password retains the previous password.
       parameters:
         - name: id
