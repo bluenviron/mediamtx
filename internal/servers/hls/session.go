@@ -31,6 +31,8 @@ const (
 	sessionInactivityCheckPeriod = sessionCloseAfterInactivity / 3
 )
 
+var errMuxerInstanceClosed = errors.New("muxer instance closed")
+
 type sessionServer interface {
 	logger.Writer
 	getOrCreateMuxer(string, *session, bool) (*muxer, error)
@@ -132,7 +134,11 @@ func (s *session) runInner() error {
 	})
 
 	errGroup.Go(func() error {
-		return s.runInner2(errGroupCtx, errGroup)
+		err := s.runInner2(errGroupCtx, errGroup)
+		if s.isCDN || !errors.Is(err, errMuxerInstanceClosed) {
+			return err
+		}
+		return s.runAfterMuxerClose(errGroupCtx)
 	})
 
 	return errGroup.Wait()
@@ -248,27 +254,33 @@ func (s *session) runInner2(errGroupCtx context.Context, errGroup *errgroup.Grou
 			activityCheckTimer = time.NewTimer(sessionInactivityCheckPeriod)
 
 		case <-muxerInstance.ctx.Done():
-			if s.isCDN {
-				return fmt.Errorf("muxer instance closed")
+			return errMuxerInstanceClosed
+		}
+	}
+}
+
+func (s *session) runAfterMuxerClose(ctx context.Context) error {
+	activityCheckTimer := time.NewTimer(sessionInactivityCheckPeriod)
+	defer func() {
+		activityCheckTimer.Stop()
+	}()
+
+	absoluteEndTimer := time.NewTimer(sessionCloseAfterInactivity)
+	defer absoluteEndTimer.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("terminated")
+
+		case <-activityCheckTimer.C:
+			if time.Since(time.Unix(0, s.lastRequestTime.Load())) > sessionCloseAfterInactivity {
+				return fmt.Errorf("inactive")
 			}
+			activityCheckTimer = time.NewTimer(sessionInactivityCheckPeriod)
 
-			absoluteEndTimer := time.NewTimer(sessionCloseAfterInactivity)
-			defer absoluteEndTimer.Stop()
-
-			for {
-				select {
-				case <-errGroupCtx.Done():
-					return fmt.Errorf("terminated")
-
-				case <-activityCheckTimer.C:
-					if time.Since(time.Unix(0, s.lastRequestTime.Load())) > sessionCloseAfterInactivity {
-						return fmt.Errorf("inactive")
-					}
-
-				case <-absoluteEndTimer.C:
-					return fmt.Errorf("muxer instance closed")
-				}
-			}
+		case <-absoluteEndTimer.C:
+			return errMuxerInstanceClosed
 		}
 	}
 }
