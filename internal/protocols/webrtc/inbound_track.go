@@ -346,7 +346,6 @@ func (t *InboundTrack) start() {
 		// for the moment, strongly limit reordering (and buffering) of audio tracks.
 		// With audio tracks, the only thing reordering is useful for is packet inversion,
 		// while reordering for NACKs is not possible since audio tracks do not have them (no RTX channel).
-		// the size must be a power of two, since rtpreceiver computes buffer positions with a bit mask.
 		BufferSize: func() int {
 			if t.track.Kind() == webrtc.RTPCodecTypeAudio {
 				return 4

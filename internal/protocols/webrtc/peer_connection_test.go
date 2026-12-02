@@ -1271,14 +1271,12 @@ func TestPeerConnectionReadReorderedAudio(t *testing.T) {
 
 				for _, seqNum := range ca.seqNums {
 					err2 := audioTrack.WriteRTP(&rtp.Packet{
-						Header: rtp.Header{
-							Version:        2,
-							PayloadType:    111,
-							SequenceNumber: seqNum,
-							Timestamp:      uint32(seqNum) * 960,
-							SSRC:           124123,
-						},
-						Payload: []byte{5, 2},
+						Version:        2,
+						PayloadType:    111,
+						SequenceNumber: seqNum,
+						Timestamp:      uint32(seqNum) * 960,
+						SSRC:           124123,
+						Payload:        []byte{5, 2},
 					})
 					if err2 != nil {
 						return
