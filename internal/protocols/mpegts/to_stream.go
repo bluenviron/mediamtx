@@ -246,12 +246,12 @@ func ToStream(
 				}},
 			}
 
-			r.OnDataAC3(track, func(pts int64, frame []byte) error {
+			r.OnDataAC32(track, func(pts int64, frames [][]byte) error {
 				pts = td.Decode(pts)
 
 				(*subStream).WriteUnit(medi, medi.Formats[0], &unit.Unit{
 					PTS:     multiplyAndDivide(pts, int64(medi.Formats[0].ClockRate()), 90000),
-					Payload: unit.PayloadAC3{frame},
+					Payload: unit.PayloadAC3(frames),
 				})
 				return nil
 			})
