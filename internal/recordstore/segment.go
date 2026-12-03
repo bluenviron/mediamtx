@@ -149,6 +149,10 @@ func FindSegments(
 
 	err := filepath.WalkDir(commonPath, func(fpath string, info fs.DirEntry, err error) error {
 		if err != nil {
+			if fpath == commonPath && errors.Is(err, fs.ErrNotExist) {
+				return ErrNoSegmentsFound
+			}
+
 			return err
 		}
 
