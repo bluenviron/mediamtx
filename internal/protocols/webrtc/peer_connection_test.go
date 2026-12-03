@@ -1205,3 +1205,112 @@ func TestPeerConnectionRecomputeSequenceNumber(t *testing.T) {
 		})
 	}
 }
+
+func TestPeerConnectionReadReorderedAudio(t *testing.T) {
+	for _, ca := range []struct {
+		name     string
+		seqNums  []uint16
+		expected int
+	}{
+		{
+			name:     "inverted packets",
+			seqNums:  []uint16{1000, 1002, 1001, 1003, 1004, 1005, 1006, 1007},
+			expected: 8,
+		},
+		{
+			name:     "lost packet",
+			seqNums:  []uint16{1000, 1001, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010},
+			expected: 9,
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			pub, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+			require.NoError(t, err)
+			defer pub.Close() //nolint:errcheck
+
+			audioTrack, err := webrtc.NewTrackLocalStaticRTP(
+				webrtc.RTPCodecCapability{
+					MimeType:  webrtc.MimeTypeOpus,
+					ClockRate: 48000,
+					Channels:  2,
+				},
+				"audio", "publisher",
+			)
+			require.NoError(t, err)
+
+			_, err = pub.AddTrack(audioTrack)
+			require.NoError(t, err)
+
+			reader := &PeerConnection{
+				LocalRandomUDP:    true,
+				IPsFromInterfaces: true,
+				Publish:           false,
+				Log:               test.NilLogger,
+			}
+			err = reader.Start()
+			require.NoError(t, err)
+			defer reader.Close()
+
+			offer, err := pub.CreateOffer(nil)
+			require.NoError(t, err)
+
+			err = pub.SetLocalDescription(offer)
+			require.NoError(t, err)
+
+			answer, err := reader.CreateFullAnswer(&offer, false)
+			require.NoError(t, err)
+
+			err = pub.SetRemoteDescription(*answer)
+			require.NoError(t, err)
+
+			err = reader.WaitUntilConnected(10 * time.Second)
+			require.NoError(t, err)
+
+			go func() {
+				time.Sleep(200 * time.Millisecond)
+
+				for _, seqNum := range ca.seqNums {
+					err2 := audioTrack.WriteRTP(&rtp.Packet{
+						Version:        2,
+						PayloadType:    111,
+						SequenceNumber: seqNum,
+						Timestamp:      uint32(seqNum) * 960,
+						SSRC:           124123,
+						Payload:        []byte{5, 2},
+					})
+					if err2 != nil {
+						return
+					}
+				}
+			}()
+
+			err = reader.GatherInboundTracks(5 * time.Second)
+			require.NoError(t, err)
+
+			tracks := reader.InboundTracks()
+			require.Len(t, tracks, 1)
+
+			received := make(chan []uint16, 1)
+			var seqNums []uint16
+
+			tracks[0].OnPacketRTP = func(p *rtp.Packet) {
+				seqNums = append(seqNums, p.SequenceNumber)
+				if len(seqNums) == ca.expected {
+					received <- append([]uint16(nil), seqNums...)
+				}
+			}
+
+			reader.StartReading()
+
+			select {
+			case seqs := <-received:
+				for i := 1; i < len(seqs); i++ {
+					require.Greater(t, seqs[i]-seqs[0], seqs[i-1]-seqs[0])
+				}
+
+			case <-time.After(2 * time.Second):
+				require.FailNow(t, "timeout waiting for packets")
+			}
+		})
+	}
+}
