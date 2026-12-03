@@ -188,6 +188,7 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 		WriteQueueSize:     s.WriteQueueSize,
 		MaxPacketSize:      s.UDPMaxPayloadSize,
 		AnyPortEnable:      params.Conf.RTSPAnyPort,
+		HonorSDPPortChoice: params.Conf.RTSPHonorSDPPortChoice,
 		UDPSourcePortRange: [2]uint16{
 			uint16(params.Conf.RTSPUDPSourcePortRange[0]),
 			uint16(params.Conf.RTSPUDPSourcePortRange[1]),

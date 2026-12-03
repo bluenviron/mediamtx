@@ -1269,6 +1269,8 @@ components:
           type: boolean
         rtspDemuxMpegts:
           type: boolean
+        rtspHonorSDPPortChoice:
+          type: boolean
         rtspRangeStart:
           type: string
         rtspRangeType:

@@ -624,6 +624,9 @@ pathDefaults:
   # Support sources that don't provide server ports or use random server ports. This is a security issue
   # and must be used only when interacting with sources that require it.
   rtspAnyPort: false
+  # Use the RTP port in the source SDP and the following port as the client UDP ports.
+  # A zero port uses the client's determined ports.
+  rtspHonorSDPPortChoice: false
   # Range header to send to the source, in order to start streaming from the specified offset.
   # available values:
   # * clock: Absolute time
@@ -890,9 +893,10 @@ paths:
   # example:
   # my_camera:
   #   source: rtsp://my_camera
+  #frontyard:
+  #  source: rtsp://10.43.212.4/axis-media/media.amp
   ts_test:
     source: rtsp://10.43.212.130:5554/frontyard
-    rtspAnyPort: yes
 
   # Settings under path "all_others" are applied to all paths that
   # do not match another entry.

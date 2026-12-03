@@ -265,6 +265,7 @@ type Path struct {
 	// RTSP source
 	RTSPTransport          RTSPTransport  `json:"rtspTransport"`
 	RTSPAnyPort            bool           `json:"rtspAnyPort"`
+	RTSPHonorSDPPortChoice bool           `json:"rtspHonorSDPPortChoice"`
 	SourceProtocol         *RTSPTransport `json:"sourceProtocol,omitempty" deprecated:"true"`
 	SourceAnyPortEnable    *bool          `json:"sourceAnyPortEnable,omitempty" deprecated:"true"`
 	RTSPRangeType          RTSPRangeType  `json:"rtspRangeType"`
