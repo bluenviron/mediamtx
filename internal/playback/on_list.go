@@ -55,6 +55,10 @@ func parseSegments(ctx context.Context, segments []*recordstore.Segment) ([]*par
 
 				seg, err := parseSegment(workerCtx, segments[i])
 				if err != nil {
+					if errors.Is(err, recordstore.ErrNoCompleteFragments) {
+						continue
+					}
+
 					return err
 				}
 				parsed[i] = seg
@@ -94,6 +98,10 @@ func concatenateSegments(parsed []*parsedSegment) []listEntry {
 	var prevInit *fmp4.Init
 
 	for _, parsed := range parsed {
+		if parsed == nil {
+			continue
+		}
+
 		if len(out) != 0 && segmentFMP4CanBeConcatenated(
 			prevInit,
 			out[len(out)-1].Start.Add(time.Duration(out[len(out)-1].Duration)),
@@ -205,7 +213,7 @@ func (s *Server) onList(ctx *gin.Context) {
 		if errors.Is(err, recordstore.ErrNoSegmentsFound) {
 			s.writeError(ctx, http.StatusNotFound, err)
 		} else {
-			s.writeError(ctx, http.StatusBadRequest, err)
+			s.writeError(ctx, http.StatusInternalServerError, err)
 		}
 		return
 	}
@@ -218,6 +226,11 @@ func (s *Server) onList(ctx *gin.Context) {
 		}
 
 		s.writeError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+
+	if len(entries) == 0 {
+		s.writeError(ctx, http.StatusNotFound, recordstore.ErrNoSegmentsFound)
 		return
 	}
 
