@@ -591,6 +591,9 @@ pathDefaults:
   # Delete segments after this timespan.
   # Set to 0s to disable automatic deletion.
   recordDeleteAfter: 1d
+  # Types of tracks to record.
+  # Available values are "video", "audio" and "application".
+  recordTracks: [video, audio, application]
 
   ###############################################
   # Default path settings -> Publisher source (when source is "publisher")
