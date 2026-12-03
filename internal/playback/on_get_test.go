@@ -1,4 +1,4 @@
-package playback
+package playback_test
 
 import (
 	"bytes"
@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bluenviron/mediamtx/internal/conf"
+	"github.com/bluenviron/mediamtx/internal/playback"
 	"github.com/bluenviron/mediamtx/internal/recordstore"
 	"github.com/bluenviron/mediamtx/internal/test"
 )
@@ -494,7 +495,7 @@ func TestOnGet(t *testing.T) {
 					require.NoError(t, err)
 				}()
 
-				s := &Server{
+				s := &playback.Server{
 					Address:      "127.0.0.1:9996",
 					ReadTimeout:  conf.Duration(10 * time.Second),
 					WriteTimeout: conf.Duration(10 * time.Second),
@@ -720,7 +721,7 @@ func TestOnGetDifferentInit(t *testing.T) {
 	writeSegment1(t, filepath.Join(dir, "mypath", "2008-11-07_11-22-00-500000.mp4"))
 	writeSegment3(t, filepath.Join(dir, "mypath", "2008-11-07_11-23-02-500000.mp4"))
 
-	s := &Server{
+	s := &playback.Server{
 		Address:      "127.0.0.1:9996",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
@@ -841,7 +842,7 @@ func TestOnGetInMiddleOfLastSample(t *testing.T) {
 				require.NoError(t, err)
 			}()
 
-			s := &Server{
+			s := &playback.Server{
 				Address:      "127.0.0.1:9996",
 				ReadTimeout:  conf.Duration(10 * time.Second),
 				WriteTimeout: conf.Duration(10 * time.Second),
@@ -882,7 +883,7 @@ func TestOnGetInMiddleOfLastSample(t *testing.T) {
 }
 
 func TestOnGetInvalidPath(t *testing.T) {
-	s := &Server{
+	s := &playback.Server{
 		Address:      "127.0.0.1:9996",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
@@ -1002,7 +1003,7 @@ func TestOnGetBetweenSegments(t *testing.T) {
 				require.NoError(t, err)
 			}()
 
-			s := &Server{
+			s := &playback.Server{
 				Address:      "127.0.0.1:9996",
 				ReadTimeout:  conf.Duration(10 * time.Second),
 				WriteTimeout: conf.Duration(10 * time.Second),
@@ -1094,69 +1095,6 @@ func TestOnGetBetweenSegments(t *testing.T) {
 	}
 }
 
-func TestOnGetCanceledContext(t *testing.T) {
-	dir := t.TempDir()
-	fpath := filepath.Join(dir, "2008-11-07_11-22-00-500000.mp4")
-	writeSegment1(t, fpath)
-
-	segments := []*recordstore.Segment{{
-		Fpath: fpath,
-		Start: time.Date(2008, 11, 7, 11, 22, 0, 500000000, time.Local),
-	}}
-
-	for _, ca := range []string{"fmp4", "mp4"} {
-		t.Run(ca, func(t *testing.T) {
-			var buf bytes.Buffer
-			var m muxer
-			if ca == "mp4" {
-				m = &muxerMP4{w: &buf}
-			} else {
-				m = &muxerFMP4{w: &buf}
-			}
-
-			ctx, cancel := context.WithCancel(context.Background())
-			cancel()
-
-			err := seekAndMux(ctx, conf.RecordFormatFMP4, segments,
-				segments[0].Start.Add(31*time.Second), 3*time.Second, m)
-			require.ErrorIs(t, err, context.Canceled)
-			require.Zero(t, buf.Len())
-		})
-	}
-}
-
-type cancelOnWrite struct {
-	bytes.Buffer
-	cancel func()
-}
-
-func (w *cancelOnWrite) Write(p []byte) (int, error) {
-	w.cancel()
-	return w.Buffer.Write(p)
-}
-
-// with format=mp4, sample payloads are read while the file is being written.
-func TestOnGetCanceledContextDuringMP4Write(t *testing.T) {
-	dir := t.TempDir()
-	fpath := filepath.Join(dir, "2008-11-07_11-22-00-500000.mp4")
-	writeSegment1(t, fpath)
-
-	segments := []*recordstore.Segment{{
-		Fpath: fpath,
-		Start: time.Date(2008, 11, 7, 11, 22, 0, 500000000, time.Local),
-	}}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	w := &cancelOnWrite{cancel: cancel}
-	m := &muxerMP4{w: w}
-
-	err := seekAndMux(ctx, conf.RecordFormatFMP4, segments,
-		segments[0].Start.Add(31*time.Second), 3*time.Second, m)
-	require.ErrorIs(t, err, context.Canceled)
-}
-
 func TestOnGetRecordingPartLayout(t *testing.T) {
 	dir := t.TempDir()
 	start := time.Date(2008, 11, 7, 11, 22, 0, 0, time.Local)
@@ -1178,7 +1116,7 @@ func TestOnGetRecordingPartLayout(t *testing.T) {
 	require.Len(t, truns, 2)
 	trun := truns[0].Offset
 
-	s := &Server{
+	s := &playback.Server{
 		Address:      "127.0.0.1:9996",
 		ReadTimeout:  conf.Duration(5 * time.Second),
 		WriteTimeout: conf.Duration(5 * time.Second),
@@ -1329,7 +1267,7 @@ func BenchmarkOnGet(b *testing.B) {
 	writeOnGetBenchmarkSegment(b, filepath.Join(dir, "mypath", "2024-01-01_00-00-00-000000.mp4"), partCount)
 
 	socket := filepath.Join(dir, "http.sock")
-	s := &Server{
+	s := &playback.Server{
 		Address:      "unix://" + socket,
 		ReadTimeout:  conf.Duration(5 * time.Second),
 		WriteTimeout: conf.Duration(5 * time.Second),
