@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	amp4 "github.com/abema/go-mp4"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
+	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4/seekablebuffer"
 	mcodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/stretchr/testify/require"
 
@@ -427,4 +429,52 @@ func TestSegmentFMP4CanBeConcatenated(t *testing.T) {
 			require.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestSegmentFMP4MuxPartsSampleBoundsAtCutoff(t *testing.T) {
+	firstPayload := []byte{1, 2}
+	part := fmp4.Part{
+		SequenceNumber: 1,
+		Tracks: []*fmp4.PartTrack{{
+			ID: 1,
+			Samples: []*fmp4.Sample{
+				{Duration: 1000, Payload: firstPayload},
+				{Duration: 1000, Payload: []byte{3, 4}},
+			},
+		}},
+	}
+	var buf seekablebuffer.Buffer
+	require.NoError(t, part.Marshal(&buf))
+
+	boxes, setupErr := amp4.ExtractBoxWithPayload(bytes.NewReader(buf.Bytes()), nil,
+		amp4.BoxPath{amp4.BoxTypeMoof(), amp4.BoxTypeTraf(), amp4.BoxTypeTrun()})
+	require.NoError(t, setupErr)
+	require.Len(t, boxes, 1)
+	trun := boxes[0].Payload.(*amp4.Trun)
+	trun.Entries[1].SampleSize++
+	_, setupErr = boxes[0].Info.SeekToPayload(&buf)
+	require.NoError(t, setupErr)
+	_, setupErr = amp4.Marshal(&buf, trun, boxes[0].Info.Context)
+	require.NoError(t, setupErr)
+
+	init := &fmp4.Init{Tracks: []*fmp4.InitTrack{{ID: 1, TimeScale: 1000}}}
+
+	t.Run("out of range", func(t *testing.T) {
+		m := &muxerMP4{}
+		m.writeInit(init)
+		duration, err := segmentFMP4MuxParts(t.Context(), bytes.NewReader(buf.Bytes()), 0, time.Second, init.Tracks, m)
+		require.NoError(t, err)
+		require.Equal(t, time.Second, duration)
+		require.Len(t, m.tracks[0].Samples, 1)
+		payload, err := m.tracks[0].Samples[0].GetPayload()
+		require.NoError(t, err)
+		require.Equal(t, firstPayload, payload)
+	})
+
+	t.Run("in range", func(t *testing.T) {
+		m := &muxerMP4{}
+		m.writeInit(init)
+		_, err := segmentFMP4MuxParts(t.Context(), bytes.NewReader(buf.Bytes()), 0, 2*time.Second, init.Tracks, m)
+		require.EqualError(t, err, "trun samples extend past mdat")
+	})
 }
