@@ -917,6 +917,55 @@ func TestOnGetInvalidPath(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, res.StatusCode)
 }
 
+func TestOnGetSegmentLookupStatus(t *testing.T) {
+	dir := t.TempDir()
+	blocked := filepath.Join(dir, "file")
+	require.NoError(t, os.WriteFile(blocked, nil, 0o644))
+
+	s := &playback.Server{
+		Address:      "127.0.0.1:9996",
+		ReadTimeout:  conf.Duration(10 * time.Second),
+		WriteTimeout: conf.Duration(10 * time.Second),
+		PathConfs: map[string]*conf.Path{
+			"missing": {
+				Name:         "missing",
+				RecordPath:   filepath.Join(dir, "%path", "%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			},
+			"blocked": {
+				Name:         "blocked",
+				RecordPath:   filepath.Join(blocked, "%path", "%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			},
+		},
+		AuthManager: test.NilAuthManager,
+		Parent:      test.NilLogger,
+	}
+	require.NoError(t, s.Initialize())
+	defer s.Close()
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	for _, ca := range []struct {
+		path   string
+		status int
+	}{
+		{"missing", http.StatusNotFound},
+		{"blocked", http.StatusInternalServerError},
+	} {
+		t.Run(ca.path, func(t *testing.T) {
+			query := url.Values{
+				"path":     {ca.path},
+				"start":    {"2008-11-07T11:22:00Z"},
+				"duration": {"2"},
+			}
+			res, err := client.Get("http://127.0.0.1:9996/get?" + query.Encode())
+			require.NoError(t, err)
+			defer res.Body.Close()
+			require.Equal(t, ca.status, res.StatusCode)
+		})
+	}
+}
+
 func TestOnGetBetweenSegments(t *testing.T) {
 	for _, ca := range []string{
 		"idr before",
@@ -1175,19 +1224,20 @@ func TestOnGetRecordingPartLayout(t *testing.T) {
 			t.Run("trun exceeds traf", func(t *testing.T) {
 				data := bytes.Clone(segment)
 				binary.BigEndian.PutUint32(data[trun:], uint32(truns[0].Size)+1)
-				require.Contains(t, string(get(t, format, data, http.StatusBadRequest)), "invalid trun box size")
+				require.Contains(t, string(get(t, format, data, http.StatusInternalServerError)), "invalid trun box size")
 			})
 
 			t.Run("trun starts outside mdat", func(t *testing.T) {
 				data := bytes.Clone(segment)
 				binary.BigEndian.PutUint32(data[trun+16:], 0)
-				require.Contains(t, string(get(t, format, data, http.StatusBadRequest)), "trun data offset is outside mdat")
+				require.Contains(t, string(get(t, format, data, http.StatusInternalServerError)),
+					"trun data offset is outside mdat")
 			})
 
 			t.Run("sample extends past mdat", func(t *testing.T) {
 				data := bytes.Clone(segment)
 				binary.BigEndian.PutUint32(data[trun+24:], 3)
-				require.Contains(t, string(get(t, format, data, http.StatusBadRequest)), "trun samples extend past mdat")
+				require.Contains(t, string(get(t, format, data, http.StatusInternalServerError)), "trun samples extend past mdat")
 			})
 		})
 	}

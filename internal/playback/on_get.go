@@ -181,7 +181,7 @@ func (s *Server) onGet(ctx *gin.Context) {
 		if errors.Is(err, recordstore.ErrNoSegmentsFound) {
 			s.writeError(ctx, http.StatusNotFound, err)
 		} else {
-			s.writeError(ctx, http.StatusBadRequest, err)
+			s.writeError(ctx, http.StatusInternalServerError, err)
 		}
 		return
 	}
@@ -201,7 +201,7 @@ func (s *Server) onGet(ctx *gin.Context) {
 			if errors.Is(err, recordstore.ErrNoSegmentsFound) {
 				s.writeError(ctx, http.StatusNotFound, err)
 			} else {
-				s.writeError(ctx, http.StatusBadRequest, err)
+				s.writeError(ctx, http.StatusInternalServerError, err)
 			}
 			return
 		}
