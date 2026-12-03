@@ -110,10 +110,12 @@ func TestAPIConfigGlobalPatchRedactedPasswords(t *testing.T) {
 	p, hc := newConfigAPI(t, "authInternalUsers:\n"+
 		"  - user: alice\n"+
 		"    pass: alicepass\n"+
+		"    srtPassphrase: alicepassphrase\n"+
 		"    permissions:\n"+
 		"      - action: api\n"+
 		"  - user: bob\n"+
 		"    pass: bobpass\n"+
+		"    srtPassphrase: bobpassphrase\n"+
 		"    permissions:\n"+
 		"      - action: api\n"+
 		"  - user: any\n"+
@@ -124,6 +126,8 @@ func TestAPIConfigGlobalPatchRedactedPasswords(t *testing.T) {
 	users := out["authInternalUsers"].([]any)
 	require.Equal(t, "<redacted>", users[0].(map[string]any)["pass"])
 	require.Equal(t, "<redacted>", users[1].(map[string]any)["pass"])
+	require.Equal(t, "<redacted>", users[0].(map[string]any)["srtPassphrase"])
+	require.Equal(t, "<redacted>", users[1].(map[string]any)["srtPassphrase"])
 
 	users[0], users[1] = users[1], users[0]
 	users[0].(map[string]any)["pass"] = "newbobpass"
@@ -133,6 +137,8 @@ func TestAPIConfigGlobalPatchRedactedPasswords(t *testing.T) {
 
 	require.Equal(t, conf.HashableCredential("newbobpass"), p.APIConfigUnredactedSnapshot().AuthInternalUsers[0].Pass)
 	require.Equal(t, conf.HashableCredential("alicepass"), p.APIConfigUnredactedSnapshot().AuthInternalUsers[1].Pass)
+	require.Equal(t, "bobpassphrase", p.APIConfigUnredactedSnapshot().AuthInternalUsers[0].SRTPassphrase)
+	require.Equal(t, "alicepassphrase", p.APIConfigUnredactedSnapshot().AuthInternalUsers[1].SRTPassphrase)
 	require.Equal(t, conf.Duration(7*time.Second), p.APIConfigUnredactedSnapshot().ReadTimeout)
 
 	users[1].(map[string]any)["user"] = "charlie"
@@ -146,6 +152,7 @@ func TestAPIConfigGlobalPatchRedactedPasswords(t *testing.T) {
 
 	users[1].(map[string]any)["user"] = "charlie"
 	users[1].(map[string]any)["pass"] = "charliepass"
+	users[1].(map[string]any)["srtPassphrase"] = "charliepassphrase"
 	configAPIRequest(t, hc, http.MethodPatch, "global/patch", out, http.StatusOK)
 	waitConfigAPIReload(t, p, hc, func(c *conf.Conf) bool { return c.AuthInternalUsers[1].User == "charlie" })
 	require.Equal(t, conf.HashableCredential("charliepass"), p.APIConfigUnredactedSnapshot().AuthInternalUsers[1].Pass)

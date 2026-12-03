@@ -84,6 +84,19 @@ func TestRedactedWordIsReserved(t *testing.T) {
 				"this word is reserved to avoid confusion with redacted values returned by the API",
 		},
 		{
+			"srtPassphrase",
+			"authInternalUsers:\n  - user: test\n    srtPassphrase: <redacted>\n",
+			"'srtPassphrase' cannot be \"<redacted>\", " +
+				"this word is reserved to avoid confusion with redacted values returned by the API",
+		},
+		{
+			"srtPassphrase with external auth",
+			"authMethod: http\nauthHTTPAddress: http://localhost:9000\n" +
+				"authInternalUsers:\n  - user: test\n    srtPassphrase: <redacted>\n",
+			"'srtPassphrase' cannot be \"<redacted>\", " +
+				"this word is reserved to avoid confusion with redacted values returned by the API",
+		},
+		{
 			"whepBearerToken",
 			"paths:\n  test:\n    whepBearerToken: <redacted>\n",
 			"'whepBearerToken' cannot be \"<redacted>\", " +

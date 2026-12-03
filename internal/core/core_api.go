@@ -277,12 +277,13 @@ func (p *Core) APIConfigInternalUsersSnapshot() ([]defs.APIInternalUser, error) 
 	items := make([]defs.APIInternalUser, len(c.AuthInternalUsers))
 	for i, user := range c.AuthInternalUsers {
 		items[i] = defs.APIInternalUser{
-			ID:          ids[i],
-			Pos:         i + 1,
-			User:        user.User,
-			Pass:        redactSecretCredential(user.Pass),
-			IPs:         cloneIPNetworks(user.IPs),
-			Permissions: slices.Clone(user.Permissions),
+			ID:            ids[i],
+			Pos:           i + 1,
+			User:          user.User,
+			Pass:          redactSecretCredential(user.Pass),
+			IPs:           cloneIPNetworks(user.IPs),
+			SRTPassphrase: redactSecretString(user.SRTPassphrase),
+			Permissions:   slices.Clone(user.Permissions),
 		}
 	}
 	return items, nil
@@ -316,6 +317,10 @@ func (p *Core) doAPIConfigInternalUserPatch(req configInternalUserReq) (*conf.Co
 		pass := restoreSecret(*req.optional.Pass, p.conf.AuthInternalUsers[index].Pass)
 		req.optional.Pass = &pass
 	}
+	if req.optional.SRTPassphrase != nil {
+		passphrase := restoreSecret(*req.optional.SRTPassphrase, p.conf.AuthInternalUsers[index].SRTPassphrase)
+		req.optional.SRTPassphrase = &passphrase
+	}
 
 	err := newConf.PatchInternalUser(index, &req.optional)
 	if err != nil {
@@ -335,6 +340,7 @@ func (p *Core) doAPIConfigInternalUserReplace(req configInternalUserReq) (*conf.
 	}
 
 	req.user.Pass = restoreSecret(req.user.Pass, p.conf.AuthInternalUsers[index].Pass)
+	req.user.SRTPassphrase = restoreSecret(req.user.SRTPassphrase, p.conf.AuthInternalUsers[index].SRTPassphrase)
 
 	err := newConf.ReplaceInternalUser(index, &req.user)
 	if err != nil {
