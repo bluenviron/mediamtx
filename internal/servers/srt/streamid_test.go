@@ -59,6 +59,46 @@ func TestStreamIDUnmarshal(t *testing.T) {
 			},
 		},
 		{
+			"blackmagic uuid defaults to publish and uses the stream key as path",
+			"#!::bmd_uuid=abc,u=test",
+			streamID{
+				mode: streamIDModePublish,
+				path: "test",
+			},
+		},
+		{
+			"blackmagic explicit request wins",
+			"#!::m=request,bmd_uuid=abc,u=test",
+			streamID{
+				mode: streamIDModeRead,
+				path: "test",
+			},
+		},
+		{
+			"blackmagic explicit path preserves the username",
+			"#!::bmd_uuid=abc,m=publish,r=stream,u=test",
+			streamID{
+				mode: streamIDModePublish,
+				path: "stream",
+				user: "test",
+			},
+		},
+		{
+			"blackmagic uuid is not a fallback path",
+			"#!::bmd_uuid=abc,bmd_name=live",
+			streamID{
+				mode: streamIDModePublish,
+			},
+		},
+		{
+			"blackmagic name without uuid leaves mode and username unchanged",
+			"#!::bmd_name=live,u=test",
+			streamID{
+				mode: streamIDModeRead,
+				user: "test",
+			},
+		},
+		{
 			"issue 5414",
 			"publish:my_path:myuser:mypass#feedbackplay",
 			streamID{
