@@ -181,7 +181,7 @@ type Client struct {
 	acceptorStarted bool
 
 	tracksMutex  sync.RWMutex
-	tracks       map[uint64]func(sg *subgroup.SubGroup) error
+	tracks       map[uint64]func(h subgroup.Header, objs subgroup.Objects) error
 	err          chan error
 	acceptorDone chan struct{}
 }
@@ -306,7 +306,7 @@ func (c *Client) Initialize(ctx context.Context) error {
 	}
 
 	c.nextRequestID = 1
-	c.tracks = make(map[uint64]func(sg *subgroup.SubGroup) error)
+	c.tracks = make(map[uint64]func(h subgroup.Header, objs subgroup.Objects) error)
 	c.err = make(chan error, 1)
 	c.acceptorDone = make(chan struct{})
 
@@ -354,22 +354,28 @@ func (c *Client) runUniStreamAcceptor() {
 
 func (c *Client) handleUniStream(uni *conn.IncomingUniStream) {
 	uni.SetReadDeadline(time.Now().Add(c.ReadTimeout)) //nolint:errcheck
-	sg, err := uni.ReadSubGroup()
+	h, err := uni.ReadSubGroupHeader()
 	if err != nil {
 		c.sendError(err)
 		return
 	}
 
 	c.tracksMutex.RLock()
-	onSubGroup := c.tracks[sg.Header.TrackAlias]
+	onSubGroup := c.tracks[h.TrackAlias]
 	c.tracksMutex.RUnlock()
 
 	if onSubGroup == nil {
-		c.sendError(fmt.Errorf("received subgroup with unknown track alias: %d", sg.Header.TrackAlias))
+		c.sendError(fmt.Errorf("received subgroup with unknown track alias: %d", h.TrackAlias))
 		return
 	}
 
-	err = onSubGroup(sg)
+	objs, err := uni.ReadSubGroupObjects(h)
+	if err != nil {
+		c.sendError(err)
+		return
+	}
+
+	err = onSubGroup(h, objs)
 	if err != nil {
 		c.sendError(err)
 	}
@@ -396,7 +402,7 @@ func (c *Client) Errors() <-chan error {
 func (c *Client) Subscribe(
 	ctx context.Context,
 	trackName string,
-	onSubGroup func(sg *subgroup.SubGroup) error,
+	onSubGroup func(h subgroup.Header, objs subgroup.Objects) error,
 ) error {
 	requestID := c.nextRequestID
 	c.nextRequestID++
@@ -528,19 +534,18 @@ func (c *Client) WriteSubGroup(
 	}
 	defer uni.Close() //nolint:errcheck
 
-	sg := &subgroup.SubGroup{
-		Header: subgroup.Header{
-			HasProperties: len(props) != 0,
-			IsFirstObject: true,
-			TrackAlias:    trackAlias,
-			GroupID:       groupID,
-		},
-		Objects: []subgroup.Object{{
-			Properties: props,
-			Payload:    payload,
-		}},
+	h := subgroup.Header{
+		HasProperties: len(props) != 0,
+		IsFirstObject: true,
+		TrackAlias:    trackAlias,
+		GroupID:       groupID,
 	}
 
+	objs := subgroup.Objects{{
+		Properties: props,
+		Payload:    payload,
+	}}
+
 	uni.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
-	return uni.WriteSubGroup(sg)
+	return uni.WriteSubGroup(h, objs)
 }

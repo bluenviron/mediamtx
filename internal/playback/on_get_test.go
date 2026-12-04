@@ -1,13 +1,16 @@
-package playback
+package playback_test
 
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -21,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bluenviron/mediamtx/internal/conf"
+	"github.com/bluenviron/mediamtx/internal/playback"
 	"github.com/bluenviron/mediamtx/internal/recordstore"
 	"github.com/bluenviron/mediamtx/internal/test"
 )
@@ -491,7 +495,7 @@ func TestOnGet(t *testing.T) {
 					require.NoError(t, err)
 				}()
 
-				s := &Server{
+				s := &playback.Server{
 					Address:      "127.0.0.1:9996",
 					ReadTimeout:  conf.Duration(10 * time.Second),
 					WriteTimeout: conf.Duration(10 * time.Second),
@@ -717,7 +721,7 @@ func TestOnGetDifferentInit(t *testing.T) {
 	writeSegment1(t, filepath.Join(dir, "mypath", "2008-11-07_11-22-00-500000.mp4"))
 	writeSegment3(t, filepath.Join(dir, "mypath", "2008-11-07_11-23-02-500000.mp4"))
 
-	s := &Server{
+	s := &playback.Server{
 		Address:      "127.0.0.1:9996",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
@@ -838,7 +842,7 @@ func TestOnGetInMiddleOfLastSample(t *testing.T) {
 				require.NoError(t, err)
 			}()
 
-			s := &Server{
+			s := &playback.Server{
 				Address:      "127.0.0.1:9996",
 				ReadTimeout:  conf.Duration(10 * time.Second),
 				WriteTimeout: conf.Duration(10 * time.Second),
@@ -879,7 +883,7 @@ func TestOnGetInMiddleOfLastSample(t *testing.T) {
 }
 
 func TestOnGetInvalidPath(t *testing.T) {
-	s := &Server{
+	s := &playback.Server{
 		Address:      "127.0.0.1:9996",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
@@ -911,6 +915,55 @@ func TestOnGetInvalidPath(t *testing.T) {
 	defer res.Body.Close()
 
 	require.Equal(t, http.StatusBadRequest, res.StatusCode)
+}
+
+func TestOnGetSegmentLookupStatus(t *testing.T) {
+	dir := t.TempDir()
+	blocked := filepath.Join(dir, "file")
+	require.NoError(t, os.WriteFile(blocked, nil, 0o644))
+
+	s := &playback.Server{
+		Address:      "127.0.0.1:9996",
+		ReadTimeout:  conf.Duration(10 * time.Second),
+		WriteTimeout: conf.Duration(10 * time.Second),
+		PathConfs: map[string]*conf.Path{
+			"missing": {
+				Name:         "missing",
+				RecordPath:   filepath.Join(dir, "%path", "%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			},
+			"blocked": {
+				Name:         "blocked",
+				RecordPath:   filepath.Join(blocked, "%path", "%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			},
+		},
+		AuthManager: test.NilAuthManager,
+		Parent:      test.NilLogger,
+	}
+	require.NoError(t, s.Initialize())
+	defer s.Close()
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	for _, ca := range []struct {
+		path   string
+		status int
+	}{
+		{"missing", http.StatusNotFound},
+		{"blocked", http.StatusInternalServerError},
+	} {
+		t.Run(ca.path, func(t *testing.T) {
+			query := url.Values{
+				"path":     {ca.path},
+				"start":    {"2008-11-07T11:22:00Z"},
+				"duration": {"2"},
+			}
+			res, err := client.Get("http://127.0.0.1:9996/get?" + query.Encode())
+			require.NoError(t, err)
+			defer res.Body.Close()
+			require.Equal(t, ca.status, res.StatusCode)
+		})
+	}
 }
 
 func TestOnGetBetweenSegments(t *testing.T) {
@@ -999,7 +1052,7 @@ func TestOnGetBetweenSegments(t *testing.T) {
 				require.NoError(t, err)
 			}()
 
-			s := &Server{
+			s := &playback.Server{
 				Address:      "127.0.0.1:9996",
 				ReadTimeout:  conf.Duration(10 * time.Second),
 				WriteTimeout: conf.Duration(10 * time.Second),
@@ -1091,65 +1144,238 @@ func TestOnGetBetweenSegments(t *testing.T) {
 	}
 }
 
-func TestOnGetCanceledContext(t *testing.T) {
+func TestOnGetRecordingPartLayout(t *testing.T) {
 	dir := t.TempDir()
-	fpath := filepath.Join(dir, "2008-11-07_11-22-00-500000.mp4")
-	writeSegment1(t, fpath)
+	start := time.Date(2008, 11, 7, 11, 22, 0, 0, time.Local)
+	fpath := filepath.Join(dir, "mypath", "2008-11-07_11-22-00-000000.mp4")
+	require.NoError(t, os.Mkdir(filepath.Dir(fpath), 0o755))
+	test.WriteRecordingSegment(t, fpath, 2*time.Second, false)
+	segment, err := os.ReadFile(fpath)
+	require.NoError(t, err)
 
-	segments := []*recordstore.Segment{{
-		Fpath: fpath,
-		Start: time.Date(2008, 11, 7, 11, 22, 0, 500000000, time.Local),
-	}}
+	moofs, err := amp4.ExtractBox(bytes.NewReader(segment), nil, amp4.BoxPath{amp4.BoxTypeMoof()})
+	require.NoError(t, err)
+	require.Len(t, moofs, 2)
+	secondMoof := moofs[1].Offset
+	secondMdat := secondMoof + moofs[1].Size
 
-	for _, ca := range []string{"fmp4", "mp4"} {
-		t.Run(ca, func(t *testing.T) {
-			var buf bytes.Buffer
-			var m muxer
-			if ca == "mp4" {
-				m = &muxerMP4{w: &buf}
-			} else {
-				m = &muxerFMP4{w: &buf}
+	truns, err := amp4.ExtractBox(bytes.NewReader(segment), nil,
+		amp4.BoxPath{amp4.BoxTypeMoof(), amp4.BoxTypeTraf(), amp4.BoxTypeTrun()})
+	require.NoError(t, err)
+	require.Len(t, truns, 2)
+	trun := truns[0].Offset
+
+	s := &playback.Server{
+		Address:      "127.0.0.1:9996",
+		ReadTimeout:  conf.Duration(5 * time.Second),
+		WriteTimeout: conf.Duration(5 * time.Second),
+		PathConfs: map[string]*conf.Path{
+			"mypath": {
+				Name:         "mypath",
+				RecordPath:   filepath.Join(dir, "%path/%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			},
+		},
+		AuthManager: test.NilAuthManager,
+		Parent:      test.NilLogger,
+	}
+	require.NoError(t, s.Initialize())
+	t.Cleanup(s.Close)
+
+	get := func(t *testing.T, format string, data []byte, status int) []byte {
+		t.Helper()
+		require.NoError(t, os.WriteFile(fpath, data, 0o644))
+		query := url.Values{
+			"path":     {"mypath"},
+			"start":    {start.Format(time.RFC3339)},
+			"duration": {"2"},
+			"format":   {format},
+		}
+		client := &http.Client{Timeout: 5 * time.Second}
+		res, getErr := client.Get("http://127.0.0.1:9996/get?" + query.Encode())
+		require.NoError(t, getErr)
+		defer res.Body.Close()
+		body, readErr := io.ReadAll(res.Body)
+		require.NoError(t, readErr)
+		require.Equal(t, status, res.StatusCode, "%s", body)
+		return body
+	}
+
+	for _, format := range []string{"fmp4", "mp4"} {
+		t.Run(format, func(t *testing.T) {
+			firstPart := get(t, format, segment[:secondMoof], http.StatusOK)
+			require.NotEmpty(t, firstPart)
+			require.NotEqual(t, firstPart, get(t, format, segment, http.StatusOK))
+
+			for _, ca := range []struct {
+				name string
+				end  uint64
+			}{
+				{"partial moof header", secondMoof + 4},
+				{"partial moof payload", secondMdat - 1},
+				{"partial mdat header", secondMdat + 4},
+				{"partial mdat payload", uint64(len(segment) - 1)},
+			} {
+				t.Run(ca.name, func(t *testing.T) {
+					require.Equal(t, firstPart, get(t, format, segment[:ca.end], http.StatusOK))
+				})
 			}
 
-			ctx, cancel := context.WithCancel(context.Background())
-			cancel()
+			t.Run("trun exceeds traf", func(t *testing.T) {
+				data := bytes.Clone(segment)
+				binary.BigEndian.PutUint32(data[trun:], uint32(truns[0].Size)+1)
+				require.Contains(t, string(get(t, format, data, http.StatusInternalServerError)), "invalid trun box size")
+			})
 
-			err := seekAndMux(ctx, conf.RecordFormatFMP4, segments,
-				segments[0].Start.Add(31*time.Second), 3*time.Second, m)
-			require.ErrorIs(t, err, context.Canceled)
-			require.Zero(t, buf.Len())
+			t.Run("trun starts outside mdat", func(t *testing.T) {
+				data := bytes.Clone(segment)
+				binary.BigEndian.PutUint32(data[trun+16:], 0)
+				require.Contains(t, string(get(t, format, data, http.StatusInternalServerError)),
+					"trun data offset is outside mdat")
+			})
+
+			t.Run("sample extends past mdat", func(t *testing.T) {
+				data := bytes.Clone(segment)
+				binary.BigEndian.PutUint32(data[trun+24:], 3)
+				require.Contains(t, string(get(t, format, data, http.StatusInternalServerError)), "trun samples extend past mdat")
+			})
 		})
 	}
 }
 
-type cancelOnWrite struct {
-	bytes.Buffer
-	cancel func()
-}
+func writeOnGetBenchmarkSegment(b *testing.B, fpath string, partCount int) {
+	b.Helper()
 
-func (w *cancelOnWrite) Write(p []byte) (int, error) {
-	w.cancel()
-	return w.Buffer.Write(p)
-}
+	require.NoError(b, os.MkdirAll(filepath.Dir(fpath), 0o755))
+	f, err := os.Create(fpath)
+	require.NoError(b, err)
+	defer f.Close()
 
-// with format=mp4, sample payloads are read while the file is being written.
-func TestOnGetCanceledContextDuringMP4Write(t *testing.T) {
-	dir := t.TempDir()
-	fpath := filepath.Join(dir, "2008-11-07_11-22-00-500000.mp4")
-	writeSegment1(t, fpath)
-
-	segments := []*recordstore.Segment{{
-		Fpath: fpath,
-		Start: time.Date(2008, 11, 7, 11, 22, 0, 500000000, time.Local),
+	const videoTimeScale = 90000
+	const audioTimeScale = 48000
+	init := fmp4.Init{Tracks: []*fmp4.InitTrack{
+		{
+			ID:        1,
+			TimeScale: videoTimeScale,
+			Codec: &mcodecs.H264{
+				SPS: test.FormatH264.SPS,
+				PPS: test.FormatH264.PPS,
+			},
+		},
+		{
+			ID:        2,
+			TimeScale: audioTimeScale,
+			Codec: &mcodecs.MPEG4Audio{
+				Config: mpeg4audio.AudioSpecificConfig{
+					Type:          mpeg4audio.ObjectTypeAACLC,
+					SampleRate:    audioTimeScale,
+					ChannelConfig: 2,
+				},
+			},
+		},
 	}}
+	require.NoError(b, init.Marshal(f))
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	videoPayload := make([]byte, 2048)
+	video := make([]*fmp4.Sample, 30)
+	for i := range video {
+		video[i] = &fmp4.Sample{
+			Duration:        videoTimeScale / 30,
+			IsNonSyncSample: i != 0,
+			Payload:         videoPayload,
+		}
+	}
+	const aacFrameDuration = 1024
+	audioSample := &fmp4.Sample{Duration: aacFrameDuration, Payload: make([]byte, 256)}
+	audio := make([]*fmp4.Sample, (audioTimeScale+aacFrameDuration-1)/aacFrameDuration)
+	for i := range audio {
+		audio[i] = audioSample
+	}
 
-	w := &cancelOnWrite{cancel: cancel}
-	m := &muxerMP4{w: w}
+	var buf seekablebuffer.Buffer
+	for i := range partCount {
+		audioStart := (i*audioTimeScale + aacFrameDuration - 1) / aacFrameDuration
+		audioEnd := ((i+1)*audioTimeScale + aacFrameDuration - 1) / aacFrameDuration
+		part := fmp4.Part{
+			SequenceNumber: uint32(i + 1),
+			Tracks: []*fmp4.PartTrack{
+				{ID: 1, BaseTime: uint64(i * videoTimeScale), Samples: video},
+				{ID: 2, BaseTime: uint64(audioStart * aacFrameDuration), Samples: audio[:audioEnd-audioStart]},
+			},
+		}
+		require.NoError(b, part.Marshal(&buf))
+		_, err = f.Write(buf.Bytes())
+		require.NoError(b, err)
+		buf.Reset()
+	}
+}
 
-	err := seekAndMux(ctx, conf.RecordFormatFMP4, segments,
-		segments[0].Start.Add(31*time.Second), 3*time.Second, m)
-	require.ErrorIs(t, err, context.Canceled)
+func BenchmarkOnGet(b *testing.B) {
+	const partCount = 120
+	dir := b.TempDir()
+	start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.Local)
+	writeOnGetBenchmarkSegment(b, filepath.Join(dir, "mypath", "2024-01-01_00-00-00-000000.mp4"), partCount)
+
+	socket := filepath.Join(dir, "http.sock")
+	s := &playback.Server{
+		Address:      "unix://" + socket,
+		ReadTimeout:  conf.Duration(5 * time.Second),
+		WriteTimeout: conf.Duration(5 * time.Second),
+		PathConfs: map[string]*conf.Path{
+			"mypath": {
+				Name:         "mypath",
+				RecordPath:   filepath.Join(dir, "%path/%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			},
+		},
+		AuthManager: test.NilAuthManager,
+		Parent:      test.NilLogger,
+	}
+	require.NoError(b, s.Initialize())
+	b.Cleanup(s.Close)
+
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var dialer net.Dialer
+			return dialer.DialContext(ctx, "unix", socket)
+		},
+	}
+	b.Cleanup(transport.CloseIdleConnections)
+	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
+
+	for _, format := range []string{"fmp4", "mp4"} {
+		for _, ca := range []struct {
+			name     string
+			offset   int
+			duration int
+		}{
+			{"full", 0, partCount},
+			{"seek", partCount - 3, 3},
+		} {
+			b.Run(format+"/"+ca.name, func(b *testing.B) {
+				query := url.Values{
+					"path":     {"mypath"},
+					"start":    {start.Add(time.Duration(ca.offset) * time.Second).Format(time.RFC3339)},
+					"duration": {strconv.Itoa(ca.duration)},
+					"format":   {format},
+				}
+				uri := "http://localhost/get?" + query.Encode()
+
+				var size int64
+				b.ReportAllocs()
+				for b.Loop() {
+					res, err := client.Get(uri)
+					if err != nil {
+						b.Fatal(err)
+					}
+					size, err = io.Copy(io.Discard, res.Body)
+					res.Body.Close()
+					if err != nil || res.StatusCode != http.StatusOK || size == 0 {
+						b.Fatalf("GET: status %d, received %d bytes: %v", res.StatusCode, size, err)
+					}
+				}
+				b.SetBytes(size)
+			})
+		}
+	}
 }

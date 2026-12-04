@@ -39,8 +39,23 @@ import (
 )
 
 const (
-	maxCatalogTracks = 50
+	maxCatalogTracks                = 50
+	maxDriftBetweenTracksAndCatalog = 5 * time.Second
 )
+
+func parseCatalog(payload []byte) (*catalog.Catalog, error) {
+	var cat catalog.Catalog
+	err := json.Unmarshal(payload, &cat)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse catalog JSON: %w", err)
+	}
+
+	if len(cat.Tracks) > maxCatalogTracks {
+		return nil, fmt.Errorf("too many catalog tracks: %d", len(cat.Tracks))
+	}
+
+	return &cat, nil
+}
 
 func findAuthorizationToken(parameters []parameter.Parameter) *parameter.AuthorizationToken {
 	for _, pa := range parameters {
@@ -113,7 +128,7 @@ type session struct {
 	expiresAt       *time.Time
 	stream          *stream.Stream           // read only
 	setupTracks     []moq.SetupTrackFunc     // read only
-	catalogReceived chan *catalog.Catalog    // publish only
+	catalogReceived chan []byte              // publish only
 	publishReady    chan struct{}            // publish only
 	inboundTracks   map[uint64]*inboundTrack // publish only
 
@@ -136,7 +151,7 @@ func (s *session) initialize() {
 	s.uuid = uuid.New()
 	s.state = defs.APIMoQSessionStateIdle
 
-	s.catalogReceived = make(chan *catalog.Catalog, 1)
+	s.catalogReceived = make(chan []byte, 1)
 	s.publishReady = make(chan struct{})
 
 	s.setupReceived = make(chan struct{})
@@ -530,17 +545,17 @@ func (s *session) onSubscribeCatalog(
 	defer dataWStream.Close() //nolint:errcheck
 
 	dataWStream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-	err = dataWStream.WriteSubGroup(&subgroup.SubGroup{
-		Header: subgroup.Header{
+	err = dataWStream.WriteSubGroup(
+		subgroup.Header{
 			HasProperties: false,
 			IsFirstObject: true,
 			TrackAlias:    m.RequestID,
 			GroupID:       0,
 		},
-		Objects: []subgroup.Object{{
+		subgroup.Objects{{
 			Payload: enc,
 		}},
-	})
+	)
 	if err != nil {
 		return err
 	}
@@ -594,24 +609,23 @@ func (s *session) onSubscribeTrack(
 		}
 		defer wstream.Close() //nolint:errcheck
 
-		sg := &subgroup.SubGroup{
-			Header: subgroup.Header{
-				HasProperties: true,
-				IsFirstObject: true,
-				TrackAlias:    m.RequestID,
-				GroupID:       groupID,
-			},
-			Objects: []subgroup.Object{{
-				Properties: property.Properties{
-					new(property.Timestamp(pts)),
-				},
-				Payload: payload,
-			}},
+		h := subgroup.Header{
+			HasProperties: true,
+			IsFirstObject: true,
+			TrackAlias:    m.RequestID,
+			GroupID:       groupID,
 		}
+
+		objs := subgroup.Objects{{
+			Properties: property.Properties{
+				new(property.Timestamp(pts)),
+			},
+			Payload: payload,
+		}}
 		groupID++
 
 		wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-		err2 = wstream.WriteSubGroup(sg)
+		err2 = wstream.WriteSubGroup(h, objs)
 		if err2 == nil {
 			s.outboundBytes.Add(uint64(len(payload)))
 		}
@@ -666,7 +680,12 @@ func (s *session) onPublishCatalog(
 	pathName, query := s.getPathNameAndQuery()
 
 	select {
-	case cat := <-s.catalogReceived:
+	case payload := <-s.catalogReceived:
+		cat, err := parseCatalog(payload)
+		if err != nil {
+			return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+		}
+
 		var subStream *stream.SubStream
 
 		medias, writeFuncs, err := moq.ToStream(cat, &subStream)
@@ -793,31 +812,27 @@ func (s *session) onPublishTrack(wstream *conn.ControlStream) error {
 }
 
 func (s *session) onUniSubGroup(errGroupCtx context.Context, r *conn.IncomingUniStream) error {
-	sg, err := r.ReadSubGroup()
+	h, err := r.ReadSubGroupHeader()
 	if err != nil {
 		return err
 	}
 
-	if sg.Header.TrackAlias == 0 {
-		return s.onDataCatalog(r, sg)
+	if h.TrackAlias == 0 {
+		var objs subgroup.Objects
+		objs, err = r.ReadSubGroupObjects(h)
+		if err != nil {
+			return err
+		}
+
+		return s.onDataCatalog(r, objs)
 	}
 
-	return s.onDataTrack(errGroupCtx, r, sg)
+	return s.onDataTrack(errGroupCtx, r, h)
 }
 
-func (s *session) onDataCatalog(r *conn.IncomingUniStream, sg *subgroup.SubGroup) error {
-	var cat catalog.Catalog
-	err := json.Unmarshal(sg.Objects[0].Payload, &cat)
-	if err != nil {
-		return fmt.Errorf("failed to parse catalog JSON: %w", err)
-	}
-
-	if len(cat.Tracks) > maxCatalogTracks {
-		return fmt.Errorf("too many catalog tracks: %d", len(cat.Tracks))
-	}
-
+func (s *session) onDataCatalog(r *conn.IncomingUniStream, objs subgroup.Objects) error {
 	select {
-	case s.catalogReceived <- &cat:
+	case s.catalogReceived <- objs[0].Payload:
 	default:
 		return fmt.Errorf("catalog already received")
 	}
@@ -827,23 +842,31 @@ func (s *session) onDataCatalog(r *conn.IncomingUniStream, sg *subgroup.SubGroup
 	return nil
 }
 
-func (s *session) onDataTrack(errGroupCtx context.Context, r *conn.IncomingUniStream, sg *subgroup.SubGroup) error {
+func (s *session) onDataTrack(errGroupCtx context.Context, r *conn.IncomingUniStream, h subgroup.Header) error {
 	select {
 	case <-s.publishReady:
+	case <-time.After(maxDriftBetweenTracksAndCatalog):
+		return fmt.Errorf("timed out waiting for catalog")
 	case <-errGroupCtx.Done():
 		return fmt.Errorf("terminated")
 	}
 
-	track, ok := s.inboundTracks[sg.Header.TrackAlias]
+	track, ok := s.inboundTracks[h.TrackAlias]
 	if !ok {
-		return fmt.Errorf("track %d not found", sg.Header.TrackAlias)
+		return fmt.Errorf("track %d not found", h.TrackAlias)
 	}
 
-	for _, obj := range sg.Objects {
+	r.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
+	objs, err := r.ReadSubGroupObjects(h)
+	if err != nil {
+		return err
+	}
+
+	for _, obj := range objs {
 		s.inboundBytes.Add(uint64(len(obj.Payload)))
 	}
 
-	err := track.push(sg)
+	err = track.push(h, objs)
 	if err != nil {
 		return err
 	}
