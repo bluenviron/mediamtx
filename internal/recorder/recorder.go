@@ -26,6 +26,7 @@ type Recorder struct {
 	PartDuration      time.Duration
 	MaxPartSize       conf.StringSize
 	SegmentDuration   time.Duration
+	Tracks            []string
 	PathName          string
 	Stream            *stream.Stream
 	OnSegmentCreate   OnSegmentCreateFunc
@@ -51,6 +52,9 @@ func (r *Recorder) Initialize() {
 		r.OnSegmentComplete = func(string, time.Duration) {
 		}
 	}
+	if r.Tracks == nil {
+		r.Tracks = []string{"video", "audio", "application"}
+	}
 	if r.restartPause == 0 {
 		r.restartPause = 2 * time.Second
 	}
@@ -67,6 +71,7 @@ func (r *Recorder) Initialize() {
 		partDuration:      r.PartDuration,
 		maxPartSize:       r.MaxPartSize,
 		segmentDuration:   r.SegmentDuration,
+		tracks:            r.Tracks,
 		pathName:          r.PathName,
 		stream:            r.Stream,
 		onSegmentCreate:   r.OnSegmentCreate,
@@ -115,6 +120,7 @@ func (r *Recorder) run() {
 			partDuration:      r.PartDuration,
 			maxPartSize:       r.MaxPartSize,
 			segmentDuration:   r.SegmentDuration,
+			tracks:            r.Tracks,
 			pathName:          r.PathName,
 			stream:            r.Stream,
 			onSegmentCreate:   r.OnSegmentCreate,

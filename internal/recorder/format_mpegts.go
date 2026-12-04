@@ -80,6 +80,10 @@ func (f *formatMPEGTS) initialize() bool {
 	}
 
 	for _, media := range f.ri.stream.OrigDesc.Medias {
+		if !slices.Contains(f.ri.tracks, string(media.Type)) {
+			continue
+		}
+
 		for _, forma := range media.Formats {
 			clockRate := forma.ClockRate()
 
