@@ -91,7 +91,8 @@ func (o *Object) read(r io.Reader, header *Header) error {
 	return nil
 }
 
-func (o Object) marshalSize(header *Header) int {
+// MarshalSize returns the encoded size of the object.
+func (o Object) MarshalSize(header *Header) int {
 	propsFieldSize := 0
 	if header.HasProperties {
 		propsLen := o.Properties.MarshalSize()
@@ -108,7 +109,8 @@ func (o Object) marshalSize(header *Header) int {
 		len(o.Payload)
 }
 
-func (o Object) marshalTo(buf []byte, header *Header) int {
+// MarshalTo encodes the object into buf and returns the number of bytes written.
+func (o Object) MarshalTo(buf []byte, header *Header) int {
 	n := varint.Varint(o.IDDelta).MarshalTo(buf)
 
 	if header.HasProperties {

@@ -313,24 +313,23 @@ func (s *testMoqServer) writeSubGroup(c *conn.Conn, trackName string, trackAlias
 	}
 	defer uni.Close() //nolint:errcheck
 
-	sg := &subgroup.SubGroup{
-		Header: subgroup.Header{
-			IsFirstObject: true,
-			TrackAlias:    trackAlias,
-			GroupID:       0,
-		},
-		Objects: []subgroup.Object{{
-			Payload: payload,
-		}},
+	h := subgroup.Header{
+		IsFirstObject: true,
+		TrackAlias:    trackAlias,
+		GroupID:       0,
 	}
+
+	objs := subgroup.Objects{{
+		Payload: payload,
+	}}
 
 	if trackName != "catalog" {
 		ts := property.Timestamp(0)
-		sg.Header.HasProperties = true
-		sg.Objects[0].Properties = property.Properties{&ts}
+		h.HasProperties = true
+		objs[0].Properties = property.Properties{&ts}
 	}
 
-	return uni.WriteSubGroup(sg)
+	return uni.WriteSubGroup(h, objs)
 }
 
 func (s *testMoqServer) Close() {

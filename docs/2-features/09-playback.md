@@ -60,7 +60,7 @@ The resulting stream uses the fMP4 format, that is natively compatible with any 
 ```html
 <video controls>
   <source
-    src="http://localhost:9996/get?path=[mypath]&start=[start_date]&duration=[duration]"
+    src="http://localhost:9996/get?path=[mypath]&start=[start]&duration=[duration]"
     type="video/mp4"
   />
 </video>
@@ -69,5 +69,5 @@ The resulting stream uses the fMP4 format, that is natively compatible with any 
 The fMP4 format may offer limited compatibility with some players. To fix the issue, it's possible to use the standard MP4 format, by adding `format=mp4` to a `/get` request:
 
 ```
-http://localhost:9996/get?path=[mypath]&start=[start_date]&duration=[duration]&format=mp4
+http://localhost:9996/get?path=[mypath]&start=[start]&duration=[duration]&format=mp4
 ```

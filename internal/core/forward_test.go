@@ -175,18 +175,23 @@ func (s *testMoqServer) handleUniStream(uni *conn.IncomingUniStream) error {
 	}
 
 	if isSubGroup {
-		sg, readErr := uni.ReadSubGroup()
+		h, readErr := uni.ReadSubGroupHeader()
 		if readErr != nil {
 			return readErr
 		}
 
-		if len(sg.Objects) == 0 {
+		objs, readErr := uni.ReadSubGroupObjects(h)
+		if readErr != nil {
+			return readErr
+		}
+
+		if len(objs) == 0 {
 			return fmt.Errorf("subgroup has no objects")
 		}
 
 		hasTS := false
 		var ptsValue int64
-		for _, pr := range sg.Objects[0].Properties {
+		for _, pr := range objs[0].Properties {
 			if ts, ok := pr.(*property.Timestamp); ok {
 				hasTS = true
 				ptsValue = int64(*ts)
@@ -195,8 +200,8 @@ func (s *testMoqServer) handleUniStream(uni *conn.IncomingUniStream) error {
 
 		select {
 		case s.received <- receivedTrack{
-			alias:    sg.Header.TrackAlias,
-			payload:  sg.Objects[0].Payload,
+			alias:    h.TrackAlias,
+			payload:  objs[0].Payload,
 			hasTS:    hasTS,
 			ptsValue: ptsValue,
 		}:

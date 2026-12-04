@@ -13,9 +13,14 @@ const (
 	maxPendingSubGroups = 50
 )
 
-func subGroupPayloadSize(sg *subgroup.SubGroup) int {
+type pendingSubGroup struct {
+	header  subgroup.Header
+	objects subgroup.Objects
+}
+
+func (p pendingSubGroup) payloadSize() int {
 	n := 0
-	for _, obj := range sg.Objects {
+	for _, obj := range p.objects {
 		n += len(obj.Payload)
 	}
 	return n
@@ -30,7 +35,7 @@ type Reorderer struct {
 	initialized bool
 	mu          sync.Mutex
 	curGroupID  uint64
-	pending     map[uint64]*subgroup.SubGroup
+	pending     map[uint64]pendingSubGroup
 }
 
 // Initialize initializes the reorderer.
@@ -39,62 +44,80 @@ func (r *Reorderer) Initialize() {
 		r.maxPendingSubGroups = maxPendingSubGroups
 	}
 
-	r.pending = make(map[uint64]*subgroup.SubGroup)
+	r.pending = make(map[uint64]pendingSubGroup)
 }
 
-// Push pushes a subgroup and returns a list of subgroups that are now in order.
-func (r *Reorderer) Push(sg *subgroup.SubGroup) ([]*subgroup.SubGroup, error) {
+// Push pushes a subgroup and calls onReady, in order, for each subgroup that is now in order.
+func (r *Reorderer) Push(
+	h subgroup.Header,
+	objs subgroup.Objects,
+	onReady func(subgroup.Header, subgroup.Objects) error,
+) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	ready := r.push(pendingSubGroup{header: h, objects: objs})
+	r.mu.Unlock()
+
+	for _, sg := range ready {
+		err := onReady(sg.header, sg.objects)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (r *Reorderer) push(sg pendingSubGroup) []pendingSubGroup {
+	groupID := sg.header.GroupID
 
 	if !r.initialized {
 		r.initialized = true
-		r.curGroupID = sg.Header.GroupID
-		return []*subgroup.SubGroup{sg}, nil
+		r.curGroupID = groupID
+		return []pendingSubGroup{sg}
 	}
 
 	switch {
-	case sg.Header.GroupID <= r.curGroupID:
+	case groupID <= r.curGroupID:
 		r.Parent.Parent.Log(logger.Warn, "skipping out-of-order subgroup")
 
-	case sg.Header.GroupID == r.curGroupID+1 && len(r.pending) == 0:
-		r.curGroupID = sg.Header.GroupID
-		return []*subgroup.SubGroup{sg}, nil
+	case groupID == r.curGroupID+1 && len(r.pending) == 0:
+		r.curGroupID = groupID
+		return []pendingSubGroup{sg}
 
 	default:
-		if prev, ok := r.pending[sg.Header.GroupID]; ok {
-			r.Parent.removePendingBytes(subGroupPayloadSize(prev))
+		if prev, ok := r.pending[groupID]; ok {
+			r.Parent.removePendingBytes(prev.payloadSize())
 		}
-		r.pending[sg.Header.GroupID] = sg
-		withinLimit := r.Parent.addPendingBytes(subGroupPayloadSize(sg))
+		r.pending[groupID] = sg
+		withinLimit := r.Parent.addPendingBytes(sg.payloadSize())
 
-		diff := sg.Header.GroupID - r.curGroupID
+		diff := groupID - r.curGroupID
 
 		var countInRange uint64
 		for id := range r.pending {
-			if id <= sg.Header.GroupID {
+			if id <= groupID {
 				countInRange++
 			}
 		}
 
 		switch {
 		case countInRange == diff:
-			return r.flushUpTo(sg.Header.GroupID), nil
+			return r.flushUpTo(groupID)
 
 		case len(r.pending) > r.maxPendingSubGroups:
 			r.Parent.Parent.Log(logger.Warn, "too many reordered subgroups, flushing")
-			return r.flushUpTo(sg.Header.GroupID), nil
+			return r.flushUpTo(groupID)
 
 		case !withinLimit:
 			r.Parent.Parent.Log(logger.Warn, "too many reordered bytes, flushing")
-			return r.flushUpTo(sg.Header.GroupID), nil
+			return r.flushUpTo(groupID)
 		}
 	}
 
-	return nil, nil
+	return nil
 }
 
-func (r *Reorderer) flushUpTo(maxGroupID uint64) []*subgroup.SubGroup {
+func (r *Reorderer) flushUpTo(maxGroupID uint64) []pendingSubGroup {
 	ids := make([]uint64, 0, len(r.pending))
 	for id := range r.pending {
 		if id > r.curGroupID && id <= maxGroupID {
@@ -103,10 +126,10 @@ func (r *Reorderer) flushUpTo(maxGroupID uint64) []*subgroup.SubGroup {
 	}
 	slices.Sort(ids)
 
-	out := make([]*subgroup.SubGroup, 0, len(ids))
+	out := make([]pendingSubGroup, 0, len(ids))
 	for _, id := range ids {
 		out = append(out, r.pending[id])
-		r.Parent.removePendingBytes(subGroupPayloadSize(r.pending[id]))
+		r.Parent.removePendingBytes(r.pending[id].payloadSize())
 		delete(r.pending, id)
 	}
 
@@ -118,7 +141,7 @@ func (r *Reorderer) flushUpTo(maxGroupID uint64) []*subgroup.SubGroup {
 			break
 		}
 		out = append(out, next)
-		r.Parent.removePendingBytes(subGroupPayloadSize(next))
+		r.Parent.removePendingBytes(next.payloadSize())
 		delete(r.pending, r.curGroupID+1)
 		r.curGroupID++
 	}

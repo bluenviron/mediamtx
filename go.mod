@@ -21,7 +21,7 @@ require (
 	github.com/go-git/go-billy/v5 v5.9.2
 	github.com/go-git/go-git/v5 v5.19.3
 	github.com/goccy/go-yaml v1.19.2
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/gopacket v1.1.19
 	github.com/google/uuid v1.6.0
 	github.com/gookit/color v1.6.3
@@ -30,7 +30,7 @@ require (
 	github.com/matthewhartstonge/argon2 v1.6.5
 	github.com/minio/selfupdate v0.6.0
 	github.com/pion/ice/v4 v4.4.9
-	github.com/pion/interceptor v0.1.51
+	github.com/pion/interceptor v0.1.52
 	github.com/pion/logging v0.2.4
 	github.com/pion/rtcp v1.2.20
 	github.com/pion/rtp v1.10.6
@@ -39,7 +39,7 @@ require (
 	github.com/pion/webrtc/v4 v4.2.29
 	github.com/pires/go-proxyproto v0.16.0
 	github.com/quic-go/quic-go v0.66.0
-	github.com/quic-go/webtransport-go v0.13.0
+	github.com/quic-go/webtransport-go v0.14.0
 	github.com/stretchr/testify v1.12.1
 	github.com/wlynxg/anet v0.0.5
 	golang.org/x/crypto v0.59.0

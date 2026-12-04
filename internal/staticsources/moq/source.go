@@ -45,7 +45,7 @@ func (s *Source) Log(level logger.Level, format string, args ...any) {
 	s.Parent.Log(level, "[MoQ source] "+format, args...)
 }
 
-func (s *Source) addInboundBytes(objects []subgroup.Object) {
+func (s *Source) addInboundBytes(objects subgroup.Objects) {
 	n := 0
 	for _, obj := range objects {
 		n += len(obj.Payload)
@@ -114,12 +114,12 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 		s.mutex.Unlock()
 	}()
 
-	catalogSg := make(chan *subgroup.SubGroup, 1)
-	err = client.Subscribe(params.Context, "catalog", func(sg *subgroup.SubGroup) error {
-		s.addInboundBytes(sg.Objects)
+	catalogObjs := make(chan subgroup.Objects, 1)
+	err = client.Subscribe(params.Context, "catalog", func(_ subgroup.Header, objs subgroup.Objects) error {
+		s.addInboundBytes(objs)
 
 		select {
-		case catalogSg <- sg:
+		case catalogObjs <- objs:
 			return nil
 		case <-params.Context.Done():
 			return params.Context.Err()
@@ -129,21 +129,21 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 		return err
 	}
 
-	var sg *subgroup.SubGroup
+	var objs subgroup.Objects
 	select {
-	case sg = <-catalogSg:
+	case objs = <-catalogObjs:
 	case err = <-client.Errors():
 		return err
 	case <-params.Context.Done():
 		return nil
 	}
 
-	if len(sg.Objects) == 0 {
+	if len(objs) == 0 {
 		return fmt.Errorf("received empty catalog")
 	}
 
 	var cat catalog.Catalog
-	err = json.Unmarshal(sg.Objects[0].Payload, &cat)
+	err = json.Unmarshal(objs[0].Payload, &cat)
 	if err != nil {
 		return fmt.Errorf("failed to parse catalog JSON: %w", err)
 	}
