@@ -145,11 +145,11 @@ outer:
 		// moof
 
 		_, err = io.ReadFull(r, header[:])
-		switch {
-		case err == nil:
-		case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-			break outer
-		default:
+		if err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				break outer
+			}
+
 			return 0, err
 		}
 
@@ -167,11 +167,11 @@ outer:
 		// mdat (checked immediately to skip incomplete ones)
 
 		_, err = r.ReadAt(header[:], moofEnd)
-		switch {
-		case err == nil:
-		case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-			break outer
-		default:
+		if err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				break outer
+			}
+
 			return 0, err
 		}
 

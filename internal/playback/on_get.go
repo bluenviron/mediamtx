@@ -37,23 +37,41 @@ func seekAndMux(
 	m muxer,
 ) error {
 	if recordFormat == conf.RecordFormatFMP4 {
-		f, err := os.Open(segments[0].Fpath)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
+		var f *os.File
+		var firstInit *fmp4.Init
 
-		firstInit, _, err := recordstore.SegmentFMP4ReadHeader(f)
-		if err != nil {
-			return err
+		for len(segments) != 0 {
+			var err error
+			f, err = os.Open(segments[0].Fpath)
+			if err != nil {
+				return err
+			}
+
+			firstInit, _, err = recordstore.SegmentFMP4ReadHeader(f)
+			if err == nil {
+				break
+			}
+			f.Close()
+
+			if !errors.Is(err, recordstore.ErrNoCompleteFragments) {
+				return err
+			}
+
+			segments = segments[1:]
 		}
+
+		if len(segments) == 0 {
+			return recordstore.ErrNoSegmentsFound
+		}
+
+		defer f.Close()
 
 		m.writeInit(&fmp4.Init{
 			Tracks: firstInit.Tracks,
 		})
 
 		firstMtxi := findMtxi(firstInit.UserData)
-		startOffset := segments[0].Start.Sub(start) // this is negative
+		startOffset := segments[0].Start.Sub(start)
 		dts := startOffset
 		prevInit := firstInit
 
@@ -69,13 +87,17 @@ func seekAndMux(
 			if err != nil {
 				return err
 			}
-			defer f.Close()
 
 			var init *fmp4.Init
 			init, _, err = recordstore.SegmentFMP4ReadHeader(f)
 			if err != nil {
+				f.Close()
+				if errors.Is(err, recordstore.ErrNoCompleteFragments) {
+					break
+				}
 				return err
 			}
+			defer f.Close()
 
 			if !segmentFMP4CanBeConcatenated(prevInit, segmentEnd, init, seg.Start) {
 				break
