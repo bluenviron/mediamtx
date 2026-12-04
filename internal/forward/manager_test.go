@@ -60,7 +60,7 @@ func TestManager(t *testing.T) {
 	strm := &stream.Stream{
 		OrigDesc:          desc,
 		WriteQueueSize:    512,
-		RTPMaxPayloadSize: 1450,
+		UDPMaxPayloadSize: 1462,
 		Parent:            test.NilLogger,
 	}
 	require.NoError(t, strm.Initialize())
@@ -99,7 +99,7 @@ func TestManagerReloadConf(t *testing.T) {
 				strm := &stream.Stream{
 					OrigDesc:          desc,
 					WriteQueueSize:    512,
-					RTPMaxPayloadSize: 1450,
+					UDPMaxPayloadSize: 1462,
 					Parent:            test.NilLogger,
 				}
 				require.NoError(t, strm.Initialize())
@@ -113,22 +113,24 @@ func TestManagerReloadConf(t *testing.T) {
 			require.Equal(t, &defs.APIForwardDestList{
 				Items: []defs.APIForwardDest{
 					{
-						ID:       list1.Items[0].ID,
-						Pos:      1,
-						Created:  list1.Items[0].Created,
-						Conf:     conf.ForwardDest{Dest: "rtmp://localhost:5788/app/stream"},
-						Type:     defs.APIForwardDestTypeRTMP,
-						Protocol: "rtmp",
-						State:    list1.Items[0].State,
+						ID:        list1.Items[0].ID,
+						Pos:       1,
+						Created:   list1.Items[0].Created,
+						Conf:      conf.ForwardDest{Dest: "rtmp://localhost:5788/app/stream"},
+						Type:      defs.APIForwardDestTypeRTMP,
+						Protocol:  "rtmp",
+						State:     list1.Items[0].State,
+						LastError: list1.Items[0].LastError,
 					},
 					{
-						ID:       list1.Items[1].ID,
-						Pos:      2,
-						Created:  list1.Items[1].Created,
-						Conf:     conf.ForwardDest{Dest: "rtsp://localhost:5789/stream"},
-						Type:     defs.APIForwardDestTypeRTSP,
-						Protocol: "rtsp",
-						State:    list1.Items[1].State,
+						ID:        list1.Items[1].ID,
+						Pos:       2,
+						Created:   list1.Items[1].Created,
+						Conf:      conf.ForwardDest{Dest: "rtsp://localhost:5789/stream"},
+						Type:      defs.APIForwardDestTypeRTSP,
+						Protocol:  "rtsp",
+						State:     list1.Items[1].State,
+						LastError: list1.Items[1].LastError,
 					},
 					{
 						ID:      list1.Items[2].ID,
@@ -255,7 +257,7 @@ func TestManagerReloadConfDoesNotRestartOtherDestinations(t *testing.T) {
 				strm := &stream.Stream{
 					OrigDesc:          desc,
 					WriteQueueSize:    512,
-					RTPMaxPayloadSize: 1450,
+					UDPMaxPayloadSize: 1462,
 					Parent:            test.NilLogger,
 				}
 				require.NoError(t, strm.Initialize())

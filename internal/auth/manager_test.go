@@ -121,17 +121,17 @@ func TestAuthInternal(t *testing.T) {
 
 				switch encryption {
 				case "plain":
-					m.InternalUsers[0].User = conf.Credential("testuser")
-					m.InternalUsers[0].Pass = conf.Credential("testpass")
+					m.InternalUsers[0].User = conf.HashableCredential("testuser")
+					m.InternalUsers[0].Pass = conf.HashableCredential("testpass")
 
 				case "sha256":
-					m.InternalUsers[0].User = conf.Credential("sha256:rl3rgi4NcZkpAEcacZnQ2VuOfJ0FxAqCRaKB/SwdZoQ=")
-					m.InternalUsers[0].Pass = conf.Credential("sha256:E9JJ8stBJ7QM+nV4ZoUCeHk/gU3tPFh/5YieiJp6n2w=")
+					m.InternalUsers[0].User = conf.HashableCredential("sha256:rl3rgi4NcZkpAEcacZnQ2VuOfJ0FxAqCRaKB/SwdZoQ=")
+					m.InternalUsers[0].Pass = conf.HashableCredential("sha256:E9JJ8stBJ7QM+nV4ZoUCeHk/gU3tPFh/5YieiJp6n2w=")
 
 				case "argon2":
-					m.InternalUsers[0].User = conf.Credential(
+					m.InternalUsers[0].User = conf.HashableCredential(
 						"argon2:$argon2id$v=19$m=4096,t=3,p=1$MTIzNDU2Nzg$Ux/LWeTgJQPyfMMJo1myR64+o8rALHoPmlE1i/TR+58")
-					m.InternalUsers[0].Pass = conf.Credential(
+					m.InternalUsers[0].Pass = conf.HashableCredential(
 						"argon2:$argon2i$v=19$m=4096,t=3,p=1$MTIzNDU2Nzg$/mrZ42TiTv1mcPnpMUera5oi0SFYbbyueAbdx5sUvWo")
 				}
 

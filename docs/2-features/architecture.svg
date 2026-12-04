@@ -94,12 +94,12 @@
     </g>
   </g>
   <g id="Layer_1" data-name="Layer 1">
-    <rect class="cls-1" x="208.11" y="572.09" width="315.24" height="62.32" rx="8.58" ry="8.58"/>
-    <rect class="cls-1" x="208.11" y="641.49" width="315.24" height="62.32" rx="8.58" ry="8.58"/>
-    <rect class="cls-1" x="208.11" y="710.39" width="315.24" height="62.32" rx="8.58" ry="8.58"/>
-    <rect class="cls-16" x="438.67" y="363.77" width="93.51" height="130.38" rx="9.73" ry="9.73"/>
-    <rect class="cls-16" x="438.67" y="78.45" width="93.51" height="130.38" rx="9.73" ry="9.73"/>
-    <rect class="cls-16" x="438.67" y="221.11" width="93.51" height="130.38" rx="9.73" ry="9.73"/>
+    <rect class="cls-1" x="208.11" y="572.09" width="324.06" height="62.32" rx="8.58" ry="8.58"/>
+    <rect class="cls-1" x="208.11" y="641.49" width="324.06" height="62.32" rx="8.58" ry="8.58"/>
+    <rect class="cls-1" x="208.11" y="710.39" width="324.06" height="62.32" rx="8.58" ry="8.58"/>
+    <rect class="cls-16" x="436.67" y="363.77" width="93.51" height="130.38" rx="9.73" ry="9.73"/>
+    <rect class="cls-16" x="436.67" y="78.45" width="93.51" height="130.38" rx="9.73" ry="9.73"/>
+    <rect class="cls-16" x="436.67" y="221.11" width="93.51" height="130.38" rx="9.73" ry="9.73"/>
     <path class="cls-16" d="M214.64,219.85h86.57c3.47,0,6.41,2.7,6.41,6.1v52.2c0,3.3-2.84,6.1-6.41,6.1h-86.57c-3.47,0-6.41-2.7-6.41-6.1v-52.2c0-3.4,2.84-6.1,6.41-6.1Z"/>
     <path class="cls-16" d="M214.64,359.85h86.57c3.47,0,6.41,2.7,6.41,6.1v52.2c0,3.3-2.84,6.1-6.41,6.1h-86.57c-3.47,0-6.41-2.7-6.41-6.1v-52.2c0-3.4,2.84-6.1,6.41-6.1Z"/>
     <path class="cls-16" d="M214.64,289.85h86.57c3.47,0,6.41,2.7,6.41,6.1v52.2c0,3.3-2.84,6.1-6.41,6.1h-86.57c-3.47,0-6.41-2.7-6.41-6.1v-52.2c0-3.4,2.84-6.1,6.41-6.1Z"/>
@@ -129,7 +129,7 @@
     <ellipse class="cls-13" cx="100.4" cy="201.95" rx="10.3" ry="9.9"/>
     <ellipse class="cls-13" cx="131.6" cy="166.15" rx="10.3" ry="9.9"/>
     <ellipse class="cls-13" cx="603.46" cy="150.5" rx="10.3" ry="9.9"/>
-    <text class="cls-2" transform="translate(464.23 435.65) scale(1.04 1)"><tspan x="0" y="0">recorder</tspan></text>
+    <text class="cls-2" transform="translate(462.23 435.65) scale(1.04 1)"><tspan x="0" y="0">recorder</tspan></text>
     <text class="cls-2" transform="translate(235.62 522.03) scale(1.04 1)"><tspan x="0" y="0">playback</tspan><tspan x="6.47" y="13.3">server</tspan></text>
     <g>
       <text class="cls-2" transform="translate(346.06 591.65) scale(1.04 1)"><tspan x="0" y="0">control</tspan></text>
@@ -171,7 +171,7 @@
     <text class="cls-5" transform="translate(38.22 211.93) scale(1.04 1)"><tspan x="0" y="0">publishers</tspan></text>
     <text class="cls-5" transform="translate(80.03 165.22) scale(1.04 1)"><tspan class="cls-12" x="0" y="0">R</tspan><tspan class="cls-11" x="7.04" y="0">TS</tspan><tspan class="cls-12" x="19.82" y="0">P</tspan></text>
     <text class="cls-5" transform="translate(76.29 177.22) scale(1.04 1)"><tspan x="0" y="0">readers</tspan></text>
-    <line class="cls-7" x1="532.17" y1="149.95" x2="591.96" y2="149.95"/>
+    <line class="cls-7" x1="530.17" y1="149.95" x2="591.96" y2="149.95"/>
     <ellipse class="cls-13" cx="131.01" cy="537.25" rx="10.3" ry="9.9"/>
     <line class="cls-7" x1="145.71" y1="536.85" x2="207.61" y2="536.85"/>
     <text class="cls-5" transform="translate(72.62 531.86) scale(1.04 1)"><tspan x="0" y="0">playback</tspan></text>
@@ -183,13 +183,13 @@
     <polyline class="cls-7" points="208.61 744.85 99.81 744.85 99.81 616.65"/>
     <ellipse class="cls-13" cx="602.26" cy="431.85" rx="10.3" ry="9.9"/>
     <text class="cls-5" transform="translate(593.98 413.47) scale(1.04 1)"><tspan x="0" y="0">disk</tspan></text>
-    <line class="cls-7" x1="587.56" y1="431.85" x2="532.17" y2="431.85"/>
+    <line class="cls-7" x1="587.56" y1="431.85" x2="530.17" y2="431.85"/>
     <line class="cls-7" x1="308.61" y1="252.25" x2="336" y2="252.25"/>
     <line class="cls-7" x1="309.2" y1="183.85" x2="336.9" y2="183.85"/>
     <line class="cls-7" x1="308.61" y1="324.65" x2="336.9" y2="324.65"/>
     <line class="cls-7" x1="308.61" y1="392.95" x2="336" y2="392.95"/>
     <line class="cls-7" x1="310" y1="464.55" x2="336.9" y2="464.55"/>
-    <polyline class="cls-7" points="307.61 535.96 542.97 535.96 542.97 431.85"/>
+    <polyline class="cls-7" points="307.61 535.96 540.97 535.96 540.97 431.85"/>
     <ellipse class="cls-13" cx="456.8" cy="846.25" rx="10.3" ry="9.9"/>
     <text class="cls-5" transform="translate(424.48 870.19) scale(1.04 1)"><tspan x="0" y="0">identity server</tspan><tspan x=".39" y="12">(HTT</tspan><tspan class="cls-10" x="23.16" y="12">P</tspan><tspan x="29.65" y="12" xml:space="preserve"> / JWT)</tspan></text>
     <line class="cls-7" x1="456.8" y1="808.85" x2="456.8" y2="835.75"/>
@@ -225,16 +225,16 @@
     <polygon class="cls-14" points="200.09 88.51 200.09 97.01 207.89 92.81 200.09 88.51"/>
     <ellipse class="cls-13" cx="603.46" cy="285.03" rx="10.3" ry="9.9"/>
     <text class="cls-5" transform="translate(562.55 265.07) scale(1.04 1)"><tspan x="0" y="0">External destinations</tspan></text>
-    <line class="cls-7" x1="588.76" y1="285.03" x2="532.17" y2="285.03"/>
+    <line class="cls-7" x1="588.76" y1="285.03" x2="530.17" y2="285.03"/>
     <polygon class="cls-14" points="581.96 280.23 581.96 288.83 589.76 284.53 581.96 280.23"/>
-    <text class="cls-2" transform="translate(469.82 277.79) scale(.93 1)"><tspan x="0" y="0">forward</tspan><tspan x="-11.1" y="13.3">destinations</tspan></text>
+    <text class="cls-2" transform="translate(467.82 277.79) scale(.93 1)"><tspan x="0" y="0">forward</tspan><tspan x="-11.1" y="13.3">destinations</tspan></text>
     <rect class="cls-1" x="332" y="78.45" width="86.32" height="415.7" rx="9.73" ry="9.73"/>
     <text class="cls-2" transform="translate(368.72 280.99) scale(1.04 1)"><tspan x="0" y="0">live</tspan><tspan x="-11.39" y="13.3">streams</tspan></text>
     <line class="cls-7" x1="308.61" y1="114.45" x2="336.9" y2="114.45"/>
-    <line class="cls-7" x1="419.38" y1="285.22" x2="438.67" y2="285.22"/>
-    <line class="cls-7" x1="419.38" y1="432.73" x2="438.67" y2="432.73"/>
-    <text class="cls-2" transform="translate(470.36 142.95) scale(1.04 1)"><tspan x="0" y="0">static</tspan><tspan x="-6.47" y="13.3">sources</tspan></text>
-    <line class="cls-7" x1="419.38" y1="149.95" x2="438.67" y2="149.95"/>
+    <line class="cls-7" x1="419.38" y1="285.22" x2="436.67" y2="285.22"/>
+    <line class="cls-7" x1="419.38" y1="432.73" x2="436.67" y2="432.73"/>
+    <text class="cls-2" transform="translate(468.36 142.95) scale(1.04 1)"><tspan x="0" y="0">static</tspan><tspan x="-6.47" y="13.3">sources</tspan></text>
+    <line class="cls-7" x1="419.38" y1="149.95" x2="436.67" y2="149.95"/>
     <polygon class="cls-14" points="315.41 118.63 315.41 110.03 307.61 114.33 315.41 118.63"/>
     <polygon class="cls-14" points="315.41 188.15 315.41 179.55 307.61 183.85 315.41 188.15"/>
     <polygon class="cls-14" points="315.41 256.95 315.41 248.35 307.61 252.65 315.41 256.95"/>
@@ -257,7 +257,7 @@
     <text class="cls-6" transform="translate(345.89 759.43) scale(.97 1)"><tspan x="0" y="0">9999/tcp</tspan></text>
     <text class="cls-6" transform="translate(345.37 622.77) scale(.97 1)"><tspan x="0" y="0">9997/tcp</tspan></text>
     <polygon class="cls-14" points="425.12 154.25 425.12 145.65 417.32 149.95 425.12 154.25"/>
-    <polygon class="cls-14" points="432.05 280.73 432.05 289.33 439.85 285.03 432.05 280.73"/>
-    <polygon class="cls-14" points="432.05 427.55 432.05 436.15 439.85 431.85 432.05 427.55"/>
+    <polygon class="cls-14" points="430.05 280.73 430.05 289.33 437.85 285.03 430.05 280.73"/>
+    <polygon class="cls-14" points="430.05 427.55 430.05 436.15 437.85 431.85 430.05 427.55"/>
   </g>
 </svg>

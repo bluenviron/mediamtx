@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -41,8 +42,9 @@ func (r *controlLogRecorder) Log(_ logger.Level, format string, args ...any) {
 }
 
 type publishRequest struct {
-	message  controlmessage.Publish
-	subGroup subgroup.SubGroup
+	message controlmessage.Publish
+	header  subgroup.Header
+	objects subgroup.Objects
 }
 
 type testMoqServer struct {
@@ -163,14 +165,12 @@ func (s *testMoqServer) handleSubscribe(conn *quic.Conn, bidi *quic.Stream, sub 
 	}
 	defer uni.Close() //nolint:errcheck
 
-	sg := subgroup.SubGroup{
-		Header: subgroup.Header{
-			IsFirstObject: true,
-			TrackAlias:    s.subgroupAlias,
-		},
-		Objects: []subgroup.Object{{Payload: []byte("payload")}},
+	h := subgroup.Header{
+		IsFirstObject: true,
+		TrackAlias:    s.subgroupAlias,
 	}
-	_, err = uni.Write(sg.Marshal())
+	objs := subgroup.Objects{{Payload: []byte("payload")}}
+	_, err = uni.Write(append(h.Marshal(), objs.Marshal(&h)...))
 	if err != nil {
 		s.fail(err)
 		return
@@ -193,15 +193,22 @@ func (s *testMoqServer) handlePublish(conn *quic.Conn, bidi *quic.Stream, pub *c
 		return
 	}
 
-	var sg subgroup.SubGroup
-	err = sg.Read(uni)
+	var h subgroup.Header
+	err = h.Read(uni)
+	if err != nil {
+		s.fail(err)
+		return
+	}
+
+	var objs subgroup.Objects
+	err = objs.Read(uni, &h)
 	if err != nil {
 		s.fail(err)
 		return
 	}
 
 	select {
-	case s.publish <- publishRequest{message: *pub, subGroup: sg}:
+	case s.publish <- publishRequest{message: *pub, header: h, objects: objs}:
 	case <-s.ctx.Done():
 	}
 
@@ -315,6 +322,52 @@ func TestClientSetupFirst(t *testing.T) {
 	defer client.Close() //nolint:errcheck
 }
 
+func TestClientSetupReadTimeout(t *testing.T) {
+	cert, err := tls.X509KeyPair(test.TLSCertPub, test.TLSCertKey)
+	require.NoError(t, err)
+	listener, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		NextProtos:   []string{testVersion.String()},
+	}, nil)
+	require.NoError(t, err)
+	defer listener.Close() //nolint:errcheck
+
+	u, err := url.Parse("moqt://" + listener.Addr().String() + "/test")
+	require.NoError(t, err)
+	client := &moq.Client{
+		URL:         u,
+		TLSConfig:   &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+		ReadTimeout: 500 * time.Millisecond,
+		Log:         test.NilLogger,
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		result <- client.Initialize(ctx)
+	}()
+
+	peer, err := listener.Accept(ctx)
+	require.NoError(t, err)
+	defer peer.CloseWithError(0, "") //nolint:errcheck
+
+	setup, err2 := peer.OpenUniStreamSync(ctx)
+	require.NoError(t, err2)
+	encoded := controlmessage.Setup{}.Marshal(testVersion)
+	_, err2 = setup.Write(encoded[:len(encoded)-1])
+	require.NoError(t, err2)
+
+	select {
+	case err = <-result:
+		defer client.Close() //nolint:errcheck
+		require.NoError(t, ctx.Err())
+		require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+	case <-ctx.Done():
+		t.Fatal("client did not time out waiting for setup")
+	}
+}
+
 func TestClientProtocols(t *testing.T) {
 	server := newTestMoqServerWithProtocols(t, 7, 7, []version.Version{version.Draft18}, false)
 	defer func() {
@@ -337,9 +390,9 @@ func TestClientProtocols(t *testing.T) {
 
 	require.Equal(t, version.Draft18, client.Version())
 
-	received := make(chan *subgroup.SubGroup, 1)
-	err = client.Subscribe(context.Background(), "test", func(sg *subgroup.SubGroup) error {
-		received <- sg
+	received := make(chan struct{}, 1)
+	err = client.Subscribe(context.Background(), "test", func(_ subgroup.Header, _ subgroup.Objects) error {
+		received <- struct{}{}
 		return nil
 	})
 	require.NoError(t, err)
@@ -361,17 +414,22 @@ func TestClientSubscribe(t *testing.T) {
 	client := newClient(t, server)
 	defer client.Close() //nolint:errcheck
 
-	received := make(chan *subgroup.SubGroup, 1)
-	err := client.Subscribe(context.Background(), "test", func(sg *subgroup.SubGroup) error {
-		received <- sg
+	type receivedSubGroup struct {
+		header  subgroup.Header
+		objects subgroup.Objects
+	}
+
+	received := make(chan receivedSubGroup, 1)
+	err := client.Subscribe(context.Background(), "test", func(h subgroup.Header, objs subgroup.Objects) error {
+		received <- receivedSubGroup{header: h, objects: objs}
 		return nil
 	})
 	require.NoError(t, err)
 
 	select {
 	case sg := <-received:
-		require.Equal(t, uint64(7), sg.Header.TrackAlias)
-		require.Equal(t, []byte("payload"), sg.Objects[0].Payload)
+		require.Equal(t, uint64(7), sg.header.TrackAlias)
+		require.Equal(t, []byte("payload"), sg.objects[0].Payload)
 
 	case <-time.After(5 * time.Second):
 		t.Fatal("timeout waiting for subgroup")
@@ -431,7 +489,7 @@ func TestClientControlMessageLogs(t *testing.T) {
 					t.Fatal("timeout waiting for published subgroup")
 				}
 			} else {
-				require.NoError(t, client.Subscribe(context.Background(), "test", func(*subgroup.SubGroup) error {
+				require.NoError(t, client.Subscribe(context.Background(), "test", func(subgroup.Header, subgroup.Objects) error {
 					return nil
 				}))
 			}
@@ -451,7 +509,7 @@ func TestClientSubscribeUnknownTrackAlias(t *testing.T) {
 	client := newClient(t, server)
 	defer client.Close() //nolint:errcheck
 
-	err := client.Subscribe(context.Background(), "test", func(*subgroup.SubGroup) error {
+	err := client.Subscribe(context.Background(), "test", func(subgroup.Header, subgroup.Objects) error {
 		return nil
 	})
 	require.NoError(t, err)
@@ -463,6 +521,30 @@ func TestClientSubscribeUnknownTrackAlias(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("timeout waiting for client error")
 	}
+}
+
+func TestClientWriteSubGroupTimeout(t *testing.T) {
+	server := newTestMoqServer(t, 0, 0)
+	defer server.Close()
+
+	u, err := url.Parse("moqt://" + server.address + "/test")
+	require.NoError(t, err)
+
+	client := &moq.Client{
+		URL:          u,
+		TLSConfig:    &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+		WriteTimeout: 500 * time.Millisecond,
+		Log:          test.NilLogger,
+	}
+	require.NoError(t, client.Initialize(t.Context()))
+	defer client.Close() //nolint:errcheck
+
+	stopServer := time.AfterFunc(5*time.Second, server.Close)
+	defer stopServer.Stop()
+
+	// Without a PUBLISH request, the server never reads the subgroup to free up receive window space.
+	err = client.WriteSubGroup(t.Context(), 7, 8, nil, make([]byte, 1024*1024))
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 }
 
 func TestClientPublish(t *testing.T) {
@@ -494,12 +576,12 @@ func TestClientPublish(t *testing.T) {
 		require.Equal(t, "test", req.message.TrackName)
 		require.Equal(t, uint64(7), req.message.TrackAlias)
 		require.Equal(t, property.Properties{&ts}, req.message.TrackProperties)
-		require.True(t, req.subGroup.Header.HasProperties)
-		require.True(t, req.subGroup.Header.IsFirstObject)
-		require.Equal(t, uint64(7), req.subGroup.Header.TrackAlias)
-		require.Equal(t, uint64(8), req.subGroup.Header.GroupID)
-		require.Equal(t, property.Properties{&ts}, req.subGroup.Objects[0].Properties)
-		require.Equal(t, []byte("payload"), req.subGroup.Objects[0].Payload)
+		require.True(t, req.header.HasProperties)
+		require.True(t, req.header.IsFirstObject)
+		require.Equal(t, uint64(7), req.header.TrackAlias)
+		require.Equal(t, uint64(8), req.header.GroupID)
+		require.Equal(t, property.Properties{&ts}, req.objects[0].Properties)
+		require.Equal(t, []byte("payload"), req.objects[0].Payload)
 
 	case <-time.After(5 * time.Second):
 		t.Fatal("timeout waiting for published subgroup")

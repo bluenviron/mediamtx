@@ -9,7 +9,6 @@ import (
 	"time"
 
 	rtspformat "github.com/bluenviron/gortsplib/v5/pkg/format"
-	"github.com/bluenviron/mediacommon/v2/pkg/codecs/ac3"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h265"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
@@ -398,19 +397,10 @@ func (f *formatMPEGTS) initialize() bool {
 							u.NTP,
 							true,
 							func(mtrack *mpegts.Track) error {
-								for i, frame := range u.Payload.(unit.PayloadAC3) {
-									framePTS := u.PTS + int64(i)*ac3.SamplesPerFrame
-
-									err := f.mw.WriteAC3(
-										mtrack,
-										multiplyAndDivide(framePTS, 90000, int64(clockRate)),
-										frame)
-									if err != nil {
-										return err
-									}
-								}
-
-								return nil
+								return f.mw.WriteAC32(
+									mtrack,
+									multiplyAndDivide(u.PTS, 90000, int64(clockRate)),
+									u.Payload.(unit.PayloadAC3))
 							},
 						)
 					})

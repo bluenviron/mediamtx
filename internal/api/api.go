@@ -58,7 +58,8 @@ type apiAuthManager interface {
 type apiParent interface {
 	logger.Writer
 	OnFatalError(context.Context, error)
-	APIConfigSnapshot() *conf.Conf
+	APIConfigUnredactedSnapshot() *conf.Conf
+	APIConfigRedactedSnapshot() *conf.Conf
 	APIConfigGlobalPatch(context.Context, conf.OptionalGlobal) error
 	APIConfigPathDefaultsPatch(context.Context, conf.OptionalPath) error
 	APIConfigPathsAdd(context.Context, string, conf.OptionalPath) error
@@ -143,6 +144,8 @@ func (a *API) Initialize() error {
 
 	group.GET("/paths/list", a.onPathsList)
 	group.GET("/paths/get/*name", a.onPathsGet)
+	group.GET("/paths/readers/list", a.onPathReadersList)
+	group.GET("/paths/readers/get", a.onPathReadersGet)
 	group.GET("/paths/forward-dests/list", a.onForwardDestsList)
 	group.GET("/paths/forward-dests/get", a.onForwardDestsGet)
 	group.GET("/paths/static-sources/get/*name", a.onStaticSourcesGet)
@@ -169,6 +172,7 @@ func (a *API) Initialize() error {
 	if !interfaceIsEmpty(a.RTSPServer) {
 		group.GET("/rtsp/conns/list", a.onRTSPConnsList)
 		group.GET("/rtsp/conns/get/:id", a.onRTSPConnsGet)
+		group.POST("/rtsp/conns/kick/:id", a.onRTSPConnsKick)
 		group.GET("/rtsp/sessions/list", a.onRTSPSessionsList)
 		group.GET("/rtsp/sessions/get/:id", a.onRTSPSessionsGet)
 		group.POST("/rtsp/sessions/kick/:id", a.onRTSPSessionsKick)
@@ -184,6 +188,7 @@ func (a *API) Initialize() error {
 	if !interfaceIsEmpty(a.RTSPSServer) {
 		group.GET("/rtsps/conns/list", a.onRTSPSConnsList)
 		group.GET("/rtsps/conns/get/:id", a.onRTSPSConnsGet)
+		group.POST("/rtsps/conns/kick/:id", a.onRTSPSConnsKick)
 		group.GET("/rtsps/sessions/list", a.onRTSPSSessionsList)
 		group.GET("/rtsps/sessions/get/:id", a.onRTSPSSessionsGet)
 		group.POST("/rtsps/sessions/kick/:id", a.onRTSPSSessionsKick)

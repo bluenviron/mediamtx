@@ -13,7 +13,7 @@ import (
 )
 
 func (a *API) onConfigPathsList(ctx *gin.Context) {
-	c := conf.Redact(a.Parent.APIConfigSnapshot())
+	c := a.Parent.APIConfigRedactedSnapshot()
 
 	data := &defs.APIPathConfList{
 		Items: make([]conf.Path, len(c.Paths)),
@@ -22,6 +22,8 @@ func (a *API) onConfigPathsList(ctx *gin.Context) {
 	for i, key := range sortedKeys(c.Paths) {
 		data.Items[i] = *c.Paths[key]
 	}
+
+	data.Items = search(data.Items, ctx.Query("search"), func(p conf.Path) string { return p.Name })
 
 	data.ItemCount = len(data.Items)
 	pageCount, err := paginate(&data.Items, ctx.Query("itemsPerPage"), ctx.Query("page"))
@@ -41,7 +43,7 @@ func (a *API) onConfigPathsGet(ctx *gin.Context) {
 		return
 	}
 
-	c := conf.Redact(a.Parent.APIConfigSnapshot())
+	c := a.Parent.APIConfigRedactedSnapshot()
 
 	p, ok := c.Paths[confName]
 	if !ok {

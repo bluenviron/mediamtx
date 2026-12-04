@@ -26,8 +26,10 @@ import (
 	"github.com/bluenviron/mediamtx/internal/logger"
 	protomoq "github.com/bluenviron/mediamtx/internal/protocols/moq"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/catalog"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/conn"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/controlmessage"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/parameter"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/rawconn"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/subgroup"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 	"github.com/bluenviron/mediamtx/internal/servers/moq"
@@ -102,12 +104,17 @@ func performWTSetup(ctx context.Context, t *testing.T, sx *webtransport.Session,
 	require.NoError(t, err)
 }
 
+type receivedSubGroup struct {
+	header  subgroup.Header
+	objects subgroup.Objects
+}
+
 func TestServerReadExpiration(t *testing.T) {
 	desc := &description.Session{Medias: []*description.Media{test.UniqueMediaH264()}}
 	strm := &stream.Stream{
 		OrigDesc:          desc,
 		WriteQueueSize:    512,
-		RTPMaxPayloadSize: 1450,
+		UDPMaxPayloadSize: 1462,
 		Parent:            test.NilLogger,
 	}
 	require.NoError(t, strm.Initialize())
@@ -150,7 +157,7 @@ func TestServerReadExpiration(t *testing.T) {
 	}
 	require.NoError(t, client.Initialize(ctx))
 	defer client.Close() //nolint:errcheck
-	require.NoError(t, client.Subscribe(ctx, "catalog", func(_ *subgroup.SubGroup) error { return nil }))
+	require.NoError(t, client.Subscribe(ctx, "catalog", func(_ subgroup.Header, _ subgroup.Objects) error { return nil }))
 
 	require.Eventually(t, func() bool {
 		list, listErr := s.APISessionsList()
@@ -170,7 +177,7 @@ func TestServerPublishExpiration(t *testing.T) {
 	strm := &stream.Stream{
 		OrigDesc:          &description.Session{Medias: []*description.Media{test.UniqueMediaH264()}},
 		WriteQueueSize:    512,
-		RTPMaxPayloadSize: 1450,
+		UDPMaxPayloadSize: 1462,
 		Parent:            test.NilLogger,
 	}
 	require.NoError(t, strm.Initialize())
@@ -303,7 +310,7 @@ func TestServer(t *testing.T) {
 			strm := &stream.Stream{
 				OrigDesc:          desc,
 				WriteQueueSize:    512,
-				RTPMaxPayloadSize: 1450,
+				UDPMaxPayloadSize: 1462,
 				Parent:            test.NilLogger,
 			}
 			err := strm.Initialize()
@@ -368,21 +375,21 @@ func TestServer(t *testing.T) {
 			require.Equal(t, defs.APIMoQVersion(ca.expectedVersion.String()), sessions.Items[0].Version)
 			require.Equal(t, defs.APIMoQSessionTransportWebTransport, sessions.Items[0].Transport)
 
-			received := make(chan *subgroup.SubGroup, 1)
+			received := make(chan subgroup.Objects, 1)
 			catalogName := ca.catalogName
 			if catalogName == "" {
 				catalogName = "catalog"
 			}
-			err = client.Subscribe(ctx, catalogName, func(sg *subgroup.SubGroup) error {
-				received <- sg
+			err = client.Subscribe(ctx, catalogName, func(_ subgroup.Header, objs subgroup.Objects) error {
+				received <- objs
 				return nil
 			})
 			require.NoError(t, err)
 
 			select {
-			case catalogSG := <-received:
+			case catalogObjs := <-received:
 				var cat catalog.Catalog
-				err = json.Unmarshal(catalogSG.Objects[0].Payload, &cat)
+				err = json.Unmarshal(catalogObjs[0].Payload, &cat)
 				require.NoError(t, err)
 
 				require.Equal(t, catalog.Catalog{
@@ -408,11 +415,13 @@ func TestServer(t *testing.T) {
 }
 
 func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
+	const readTimeout = 500 * time.Millisecond
+
 	desc := &description.Session{Medias: []*description.Media{test.UniqueMediaH264()}}
 	strm := &stream.Stream{
 		OrigDesc:          desc,
 		WriteQueueSize:    512,
-		RTPMaxPayloadSize: 1450,
+		UDPMaxPayloadSize: 1462,
 		Parent:            test.NilLogger,
 	}
 	err := strm.Initialize()
@@ -446,7 +455,7 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 		ServerKey:      serverKeyFile,
 		AllowOrigins:   []string{"*"},
 		TrustedProxies: conf.IPNetworks{},
-		ReadTimeout:    conf.Duration(10 * time.Second),
+		ReadTimeout:    conf.Duration(readTimeout),
 		WriteTimeout:   conf.Duration(10 * time.Second),
 		PathManager:    pm,
 		Parent:         test.NilLogger,
@@ -498,12 +507,15 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 	catalogDataStream, err := sx.AcceptUniStream(ctx)
 	require.NoError(t, err)
 
-	var catalogSG subgroup.SubGroup
-	err = catalogSG.Read(catalogDataStream)
+	var catalogHeader subgroup.Header
+	err = catalogHeader.Read(catalogDataStream)
+	require.NoError(t, err)
+	var catalogObjs subgroup.Objects
+	err = catalogObjs.Read(catalogDataStream, &catalogHeader)
 	require.NoError(t, err)
 
 	var cat catalog.Catalog
-	err = json.Unmarshal(catalogSG.Objects[0].Payload, &cat)
+	err = json.Unmarshal(catalogObjs[0].Payload, &cat)
 	require.NoError(t, err)
 	require.Len(t, cat.Tracks, 1)
 
@@ -511,19 +523,21 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 	trackBidi2 := subscribe(3, "0")
 
 	go func() {
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(2 * readTimeout)
 		subStream.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0], &unit.Unit{
 			PTS:     0,
 			Payload: unit.PayloadH264{{5, 1}},
 		})
 	}()
 
-	readSubGroup := func() subgroup.SubGroup {
+	readSubGroup := func() receivedSubGroup {
 		frameStream, acceptErr := sx.AcceptUniStream(ctx)
 		require.NoError(t, acceptErr)
 
-		var frameSG subgroup.SubGroup
-		readErr := frameSG.Read(frameStream)
+		var frameSG receivedSubGroup
+		readErr := frameSG.header.Read(frameStream)
+		require.NoError(t, readErr)
+		readErr = frameSG.objects.Read(frameStream, &frameSG.header)
 		require.NoError(t, readErr)
 		return frameSG
 	}
@@ -533,9 +547,9 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 
 	expectedPayload, err := h264.AVCC([][]byte{test.FormatH264.SPS, test.FormatH264.PPS, {5, 1}}).Marshal()
 	require.NoError(t, err)
-	require.Equal(t, expectedPayload, frameSG.Objects[0].Payload)
-	require.Equal(t, expectedPayload, frameSG2.Objects[0].Payload)
-	require.ElementsMatch(t, []uint64{2, 3}, []uint64{frameSG.Header.TrackAlias, frameSG2.Header.TrackAlias})
+	require.Equal(t, expectedPayload, frameSG.objects[0].Payload)
+	require.Equal(t, expectedPayload, frameSG2.objects[0].Payload)
+	require.ElementsMatch(t, []uint64{2, 3}, []uint64{frameSG.header.TrackAlias, frameSG2.header.TrackAlias})
 
 	trackBidi.Close() //nolint:errcheck
 	time.Sleep(100 * time.Millisecond)
@@ -552,8 +566,8 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 
 	expectedPayload2, err := h264.AVCC([][]byte{test.FormatH264.SPS, test.FormatH264.PPS, {5, 2}}).Marshal()
 	require.NoError(t, err)
-	require.Equal(t, expectedPayload2, frameSG3.Objects[0].Payload)
-	require.Equal(t, uint64(3), frameSG3.Header.TrackAlias)
+	require.Equal(t, expectedPayload2, frameSG3.objects[0].Payload)
+	require.Equal(t, uint64(3), frameSG3.header.TrackAlias)
 	trackBidi2.Close() //nolint:errcheck
 }
 
@@ -600,7 +614,7 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 			strm := &stream.Stream{
 				OrigDesc:          desc,
 				WriteQueueSize:    512,
-				RTPMaxPayloadSize: 1450,
+				UDPMaxPayloadSize: 1462,
 				Parent:            test.NilLogger,
 			}
 			err := strm.Initialize()
@@ -655,13 +669,13 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 
 			require.Equal(t, ca.expectedVersion, client.Version())
 
-			received := make(chan *subgroup.SubGroup, 1)
+			received := make(chan subgroup.Objects, 1)
 			catalogName := ca.catalogName
 			if catalogName == "" {
 				catalogName = "catalog"
 			}
-			err = client.Subscribe(ctx, catalogName, func(sg *subgroup.SubGroup) error {
-				received <- sg
+			err = client.Subscribe(ctx, catalogName, func(_ subgroup.Header, objs subgroup.Objects) error {
+				received <- objs
 				return nil
 			})
 			require.NoError(t, err)
@@ -673,9 +687,9 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 			require.Equal(t, defs.APIMoQSessionTransportQUIC, sessions.Items[0].Transport)
 
 			select {
-			case catalogSG := <-received:
+			case catalogObjs := <-received:
 				var cat catalog.Catalog
-				err = json.Unmarshal(catalogSG.Objects[0].Payload, &cat)
+				err = json.Unmarshal(catalogObjs[0].Payload, &cat)
 				require.NoError(t, err)
 				require.Equal(t, catalog.Catalog{
 					Version: 1,
@@ -703,7 +717,7 @@ func TestServerPublishCatalogNames(t *testing.T) {
 			strm := &stream.Stream{
 				OrigDesc:          &description.Session{Medias: []*description.Media{test.UniqueMediaH264()}},
 				WriteQueueSize:    512,
-				RTPMaxPayloadSize: 1450,
+				UDPMaxPayloadSize: 1462,
 				Parent:            test.NilLogger,
 			}
 			err := strm.Initialize()
@@ -785,6 +799,73 @@ func TestServerPublishCatalogNames(t *testing.T) {
 			}, time.Second, 10*time.Millisecond)
 		})
 	}
+}
+
+func TestServerPublishInvalidCatalog(t *testing.T) {
+	s := &moq.Server{
+		HTTP2Address: "127.0.0.1:19895",
+		HTTP3Address: "127.0.0.1:19896",
+		QUICAddress:  "127.0.0.1:19897",
+		ServerCert:   test.CreateTempFile(t, test.TLSCertPub),
+		ServerKey:    test.CreateTempFile(t, test.TLSCertKey),
+		ReadTimeout:  conf.Duration(500 * time.Millisecond),
+		WriteTimeout: conf.Duration(10 * time.Second),
+		PathManager:  &test.PathManager{},
+		Parent:       test.NilLogger,
+	}
+	require.NoError(t, s.Initialize())
+	defer s.Close()
+
+	deadline := time.Now().Add(5 * time.Second)
+	ctx, cancel := context.WithDeadline(t.Context(), deadline)
+	defer cancel()
+
+	vers := version.Draft19
+	quicConn, err := quic.DialAddr(ctx, s.QUICAddress, &tls.Config{
+		InsecureSkipVerify: true, //nolint:gosec
+		NextProtos:         []string{vers.String()},
+	}, nil)
+	require.NoError(t, err)
+	client := &conn.Conn{Raw: &rawconn.QUIC{Conn: quicConn}, Version: vers, Log: test.NilLogger}
+	defer client.CloseWithError(0, "")
+
+	setup, err := client.OpenUniStreamSync(ctx)
+	require.NoError(t, err)
+	require.NoError(t, setup.WriteMessage(&controlmessage.Setup{Path: "/teststream"}))
+	require.NoError(t, setup.Close())
+
+	cat, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
+		Name:      "0",
+		Packaging: "loc",
+		IsLive:    true,
+		Codec:     "mp4a.40.2",
+		Channels:  2,
+	}}})
+	require.NoError(t, err)
+	data, err := client.OpenUniStreamSync(ctx)
+	require.NoError(t, err)
+	require.NoError(t, data.WriteSubGroup(
+		subgroup.Header{IsFirstObject: true, TrackAlias: 0, GroupID: 0},
+		subgroup.Objects{{Payload: cat}},
+	))
+	require.NoError(t, data.Close())
+
+	bidi, err := client.OpenStreamSync(ctx)
+	require.NoError(t, err)
+	require.NoError(t, bidi.SetReadDeadline(deadline))
+	require.NoError(t, bidi.WriteMessage(&controlmessage.Publish{RequestID: 1, TrackName: "catalog"}))
+	msg, err := bidi.ReadMessage()
+	require.NoError(t, err)
+	require.Equal(t, &controlmessage.RequestError{
+		Code:   controlmessage.RequestErrorCodeUninterested,
+		Reason: "invalid AAC sample rate: 0",
+	}, msg)
+
+	// The server must clean up even if the client does not close its side of the request stream.
+	require.Eventually(t, func() bool {
+		sessions, listErr := s.APISessionsList()
+		return listErr == nil && len(sessions.Items) == 0
+	}, 3*time.Second, 10*time.Millisecond)
 }
 
 func TestServerAuthError(t *testing.T) {
@@ -962,10 +1043,9 @@ func TestServerAuthError(t *testing.T) {
 					}}})
 					require.NoError(t, err)
 
-					_, err = catalogData.Write((&subgroup.SubGroup{
-						Header:  subgroup.Header{IsFirstObject: true, TrackAlias: 0, GroupID: 0},
-						Objects: []subgroup.Object{{Payload: cat}},
-					}).Marshal())
+					catalogHeader := subgroup.Header{IsFirstObject: true, TrackAlias: 0, GroupID: 0}
+					catalogObjs := subgroup.Objects{{Payload: cat}}
+					_, err = catalogData.Write(append(catalogHeader.Marshal(), catalogObjs.Marshal(&catalogHeader)...))
 					require.NoError(t, err)
 					catalogData.Close() //nolint:errcheck
 
@@ -1176,4 +1256,54 @@ func TestServerErrorTooManyTracks(t *testing.T) {
 		return parent.contains("too many catalog tracks: 51")
 	}, time.Second, 50*time.Millisecond)
 	require.False(t, addPublisherCalled.Load())
+}
+
+func TestServerPreAuthTrackDataNotRead(t *testing.T) {
+	serverCertFile := test.CreateTempFile(t, test.TLSCertPub)
+	serverKeyFile := test.CreateTempFile(t, test.TLSCertKey)
+
+	s := &moq.Server{
+		HTTP2Address:   "127.0.0.1:19901",
+		HTTP3Address:   "127.0.0.1:19902",
+		QUICAddress:    "127.0.0.1:19903",
+		ServerCert:     serverCertFile,
+		ServerKey:      serverKeyFile,
+		AllowOrigins:   []string{"*"},
+		TrustedProxies: conf.IPNetworks{},
+		ReadTimeout:    conf.Duration(10 * time.Second),
+		WriteTimeout:   conf.Duration(10 * time.Second),
+		PathManager:    &test.PathManager{},
+		Parent:         test.NilLogger,
+	}
+	err := s.Initialize()
+	require.NoError(t, err)
+	defer s.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	u, err := url.Parse("moqt://127.0.0.1:19902/teststream")
+	require.NoError(t, err)
+
+	client := &protomoq.Client{
+		URL:       u,
+		Transport: conf.MoQTransportWebTransport,
+		TLSConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+		Log:       test.NilLogger,
+	}
+	err = client.Initialize(ctx)
+	require.NoError(t, err)
+	defer client.Close() //nolint:errcheck
+
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		client.WriteSubGroup(ctx, 1, 0, nil, make([]byte, 10*1024*1024)) //nolint:errcheck
+	}()
+
+	select {
+	case <-written:
+		t.Fatal("server consumed track data before the publisher was authorized")
+	case <-time.After(time.Second):
+	}
 }

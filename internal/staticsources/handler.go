@@ -74,8 +74,8 @@ type Handler struct {
 	WriteQueueSize     int
 	UDPReadBufferSize  uint
 	UDPWriteBufferSize uint
-	RTPMaxPayloadSize  int
 	UDPMaxPayloadSize  int
+	RTSPEncryption     conf.Encryption
 	SupportsIPv6       bool
 	Matches            []string
 	PathManager        handlerPathManager
@@ -135,7 +135,9 @@ func (s *Handler) Initialize() {
 			Parent:       s,
 		}
 
-	case strings.HasPrefix(s.Conf.Source, "http://") ||
+	case strings.HasPrefix(s.Conf.Source, "hls://") ||
+		strings.HasPrefix(s.Conf.Source, "hlss://") ||
+		strings.HasPrefix(s.Conf.Source, "http://") ||
 		strings.HasPrefix(s.Conf.Source, "https://"):
 		s.instance = &sshls.Source{
 			DumpPackets: s.DumpPackets,
@@ -162,6 +164,7 @@ func (s *Handler) Initialize() {
 	case strings.HasPrefix(s.Conf.Source, "moqt://"):
 		s.instance = &ssmoq.Source{
 			ReadTimeout:       s.ReadTimeout,
+			WriteTimeout:      s.WriteTimeout,
 			UDPMaxPayloadSize: s.UDPMaxPayloadSize,
 			Parent:            s,
 		}
@@ -188,7 +191,8 @@ func (s *Handler) Initialize() {
 
 	case s.Conf.Source == "rpiCamera":
 		s.instance = &ssrpicamera.Source{
-			RTPMaxPayloadSize: s.RTPMaxPayloadSize,
+			UDPMaxPayloadSize: s.UDPMaxPayloadSize,
+			RTSPEncryption:    s.RTSPEncryption,
 			LogLevel:          s.LogLevel,
 			Parent:            s,
 		}

@@ -2,6 +2,7 @@ package moq
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
@@ -17,6 +18,8 @@ import (
 	"github.com/bluenviron/mediamtx/internal/unit"
 )
 
+const maxAACSampleRate = 1<<24 - 1
+
 func findTimestamp(props []property.Property) (int64, bool) {
 	for _, pr := range props {
 		if ts, ok := pr.(*property.Timestamp); ok {
@@ -29,20 +32,20 @@ func findTimestamp(props []property.Property) (int64, bool) {
 // ToStream maps a Media-over-QUIC catalog and published tracks to a MediaMTX stream.
 func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
 	[]*description.Media,
-	map[uint64]func(sg *subgroup.SubGroup) error,
+	map[uint64]func(h subgroup.Header, objs subgroup.Objects) error,
 	error,
 ) {
 	var medias []*description.Media
-	writeFuncs := make(map[uint64]func(sg *subgroup.SubGroup) error)
+	writeFuncs := make(map[uint64]func(h subgroup.Header, objs subgroup.Objects) error)
 
-	wrap := func(wrapped func(payload []byte, pts int64) error) func(sg *subgroup.SubGroup) error {
-		return func(sg *subgroup.SubGroup) error {
-			ts, ok := findTimestamp(sg.Objects[0].Properties)
+	wrap := func(wrapped func(payload []byte, pts int64) error) func(h subgroup.Header, objs subgroup.Objects) error {
+		return func(_ subgroup.Header, objs subgroup.Objects) error {
+			ts, ok := findTimestamp(objs[0].Properties)
 			if !ok {
 				return fmt.Errorf("timestamp property is required")
 			}
 
-			return wrapped(sg.Objects[0].Payload, ts)
+			return wrapped(objs[0].Payload, ts)
 		}
 	}
 
@@ -144,6 +147,10 @@ func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
 			})
 
 		case track.Codec == "opus":
+			if track.Channels < 0 {
+				return nil, nil, fmt.Errorf("invalid Opus channel count: %d", track.Channels)
+			}
+
 			channels := track.Channels
 			if channels == 0 {
 				channels = 2
@@ -164,6 +171,13 @@ func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
 			})
 
 		case strings.HasPrefix(track.Codec, "mp4a"):
+			if track.Samplerate <= 0 || track.Samplerate > maxAACSampleRate {
+				return nil, nil, fmt.Errorf("invalid AAC sample rate: %d", track.Samplerate)
+			}
+			if track.Channels < 0 || track.Channels > math.MaxUint8 {
+				return nil, nil, fmt.Errorf("invalid AAC channel count: %d", track.Channels)
+			}
+
 			channelConfig := uint8(track.Channels)
 
 			// channel configuration 7 stands for 8 channels

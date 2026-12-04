@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,13 +13,19 @@ import (
 
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 	"github.com/gin-gonic/gin"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/recordstore"
 )
 
-func parseSegment(seg *recordstore.Segment) (*parsedSegment, error) {
-	init, duration, err := recordstore.SegmentFMP4ReadHeaderAndDuration(seg.Fpath)
+// maxParallelSegmentReads is the maximum number of segments read at once.
+// Each read blocks an OS thread while the file is opened, therefore an
+// unbounded number of reads can exhaust OS threads when storage is slow.
+const maxParallelSegmentReads = 16
+
+func parseSegment(ctx context.Context, seg *recordstore.Segment) (*parsedSegment, error) {
+	init, duration, err := recordstore.SegmentFMP4ReadHeaderAndDuration(ctx, seg.Fpath)
 	if err != nil {
 		return nil, err
 	}
@@ -30,31 +37,45 @@ func parseSegment(seg *recordstore.Segment) (*parsedSegment, error) {
 	}, nil
 }
 
-func parseSegments(segments []*recordstore.Segment) ([]*parsedSegment, error) {
-	parsed := make([]*parsedSegment, len(segments))
-	ch := make(chan error)
-
+func parseSegments(ctx context.Context, segments []*recordstore.Segment) ([]*parsedSegment, error) {
 	// process segments in parallel.
 	// parallel random access should improve performance in most cases.
 	// ref: https://pkolaczk.github.io/disk-parallelism/
-	for i, seg := range segments {
-		go func(i int, seg *recordstore.Segment) {
-			var err error
-			parsed[i], err = parseSegment(seg)
-			ch <- err
-		}(i, seg)
+
+	workerCount := min(maxParallelSegmentReads, len(segments))
+	parsed := make([]*parsedSegment, len(segments))
+	group, workerCtx := errgroup.WithContext(ctx)
+
+	for worker := range workerCount {
+		group.Go(func() error {
+			for i := worker; i < len(segments); i += workerCount {
+				if err := workerCtx.Err(); err != nil {
+					return err
+				}
+
+				seg, err := parseSegment(workerCtx, segments[i])
+				if err != nil {
+					if errors.Is(err, recordstore.ErrNoCompleteFragments) {
+						continue
+					}
+
+					return err
+				}
+				parsed[i] = seg
+			}
+			return nil
+		})
 	}
 
-	var err error
-
-	for range segments {
-		err2 := <-ch
-		if err2 != nil {
-			err = err2
-		}
+	if err := group.Wait(); err != nil {
+		return nil, err
 	}
 
-	return parsed, err
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	return parsed, nil
 }
 
 func urlScheme(ctx *gin.Context, trustedProxies conf.IPNetworks, encryption bool) string {
@@ -77,6 +98,10 @@ func concatenateSegments(parsed []*parsedSegment) []listEntry {
 	var prevInit *fmp4.Init
 
 	for _, parsed := range parsed {
+		if parsed == nil {
+			continue
+		}
+
 		if len(out) != 0 && segmentFMP4CanBeConcatenated(
 			prevInit,
 			out[len(out)-1].Start.Add(time.Duration(out[len(out)-1].Duration)),
@@ -99,11 +124,12 @@ func concatenateSegments(parsed []*parsedSegment) []listEntry {
 }
 
 func parseAndConcatenate(
+	ctx context.Context,
 	recordFormat conf.RecordFormat,
 	segments []*recordstore.Segment,
 ) ([]listEntry, error) {
 	if recordFormat == conf.RecordFormatFMP4 {
-		parsed, err := parseSegments(segments)
+		parsed, err := parseSegments(ctx, segments)
 		if err != nil {
 			return nil, err
 		}
@@ -177,19 +203,34 @@ func (s *Server) onList(ctx *gin.Context) {
 		end = &tmp
 	}
 
-	segments, err := recordstore.FindSegments(pathConf, pathName, start, end)
+	segments, err := recordstore.FindSegments(ctx.Request.Context(), pathConf, pathName, start, end)
 	if err != nil {
+		// user aborted the request
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+
 		if errors.Is(err, recordstore.ErrNoSegmentsFound) {
 			s.writeError(ctx, http.StatusNotFound, err)
 		} else {
-			s.writeError(ctx, http.StatusBadRequest, err)
+			s.writeError(ctx, http.StatusInternalServerError, err)
 		}
 		return
 	}
 
-	entries, err := parseAndConcatenate(pathConf.RecordFormat, segments)
+	entries, err := parseAndConcatenate(ctx.Request.Context(), pathConf.RecordFormat, segments)
 	if err != nil {
+		// user aborted the request
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+
 		s.writeError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+
+	if len(entries) == 0 {
+		s.writeError(ctx, http.StatusNotFound, recordstore.ErrNoSegmentsFound)
 		return
 	}
 

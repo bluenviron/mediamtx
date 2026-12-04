@@ -427,9 +427,27 @@ func (s *Source) runInner(
 	}
 
 	if demuxer != nil {
-		demuxerErr := demuxer.Wait(ctx)
-		c.Close()
-		return demuxerErr
+		clientErr := make(chan error, 1)
+		go func() {
+			clientErr <- c.Wait()
+		}()
+
+		demuxerErr := make(chan error, 1)
+		go func() {
+			demuxerErr <- demuxer.Wait(ctx)
+		}()
+
+		select {
+		case err = <-clientErr:
+			demuxer.Close()
+			<-demuxerErr //nolint:errcheck
+			return err
+
+		case err = <-demuxerErr:
+			c.Close()
+			<-clientErr //nolint:errcheck
+			return err
+		}
 	}
 
 	return c.Wait()

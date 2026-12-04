@@ -1,4 +1,4 @@
-package api //nolint:revive
+package api_test
 
 import (
 	"net/http"
@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bluenviron/mediamtx/internal/api"
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/defs"
 	"github.com/bluenviron/mediamtx/internal/forward"
@@ -37,6 +38,14 @@ func (m *testForwardDestsPathManager) APIForwardDestsList(path string) (*defs.AP
 	}
 
 	return &defs.APIForwardDestList{Items: items}, nil
+}
+
+func (*testForwardDestsPathManager) APIReadersList(string) (*defs.APIPathReaderList, error) {
+	return &defs.APIPathReaderList{}, nil
+}
+
+func (*testForwardDestsPathManager) APIReadersGet(string, string) (*defs.APIPathReader, error) {
+	return nil, defs.ErrPathReaderNotFound
 }
 
 func (m *testForwardDestsPathManager) APIForwardDestsGet(path string, id uuid.UUID) (*defs.APIForwardDest, error) {
@@ -99,7 +108,7 @@ func TestForwardDests(t *testing.T) {
 		},
 	}
 
-	api := API{
+	a := api.API{
 		Address:      "localhost:9997",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
@@ -107,9 +116,9 @@ func TestForwardDests(t *testing.T) {
 		PathManager:  pathManager,
 		Parent:       &testParent{},
 	}
-	err := api.Initialize()
+	err := a.Initialize()
 	require.NoError(t, err)
-	defer api.Close()
+	defer a.Close()
 
 	tr := &http.Transport{}
 	defer tr.CloseIdleConnections()
