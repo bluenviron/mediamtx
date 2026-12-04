@@ -98,6 +98,20 @@ func isCatalogTrack(name string) bool {
 	return name == "catalog" || name == ".catalog"
 }
 
+func readRequestCompletion(wstream *conn.ControlStream, fromPublisher bool) error {
+	msg, err := wstream.ReadMessage()
+	if conn.IsPeerStreamClosed(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, ok := msg.(*controlmessage.PublishDone); ok && fromPublisher {
+		return wstream.Close()
+	}
+	return fmt.Errorf("unsupported follow-up on request stream: %T", msg)
+}
+
 type sessionParent interface {
 	closeSession(sx *session)
 	logger.Writer
@@ -136,6 +150,7 @@ type session struct {
 	outboundBytes atomic.Uint64
 
 	setupReceived chan struct{}
+	setupSent     chan struct{}
 	done          chan struct{}
 }
 
@@ -155,6 +170,9 @@ func (s *session) initialize() {
 	s.publishReady = make(chan struct{})
 
 	s.setupReceived = make(chan struct{})
+	if s.version >= version.Draft23 {
+		s.setupSent = make(chan struct{})
+	}
 	s.done = make(chan struct{})
 
 	s.Log(logger.Info, "created by %s", s.conn.RemoteAddr())
@@ -227,22 +245,58 @@ func (s *session) runInner() error {
 
 	if s.conn.Version != version.Draft16 {
 		errGroup.Go(func() error {
-			return s.runSetupWriter()
+			return s.runSetupWriter(errGroupCtx)
+		})
+	}
+	if s.setupSent != nil {
+		errGroup.Go(func() error {
+			ctx, cancel := context.WithTimeout(errGroupCtx, time.Duration(s.readTimeout))
+			defer cancel()
+			return s.waitForSetup(ctx)
 		})
 	}
 
 	return errGroup.Wait()
 }
 
-func (s *session) runSetupWriter() error {
-	wstream, err := s.conn.OpenUniStreamSync(context.Background())
+func (s *session) waitForSetup(ctx context.Context) error {
+	select {
+	case <-s.setupReceived:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if s.setupSent != nil {
+		select {
+		case <-s.setupSent:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+func (s *session) runSetupWriter(ctx context.Context) error {
+	if s.setupSent != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(s.writeTimeout))
+		defer cancel()
+	}
+
+	wstream, err := s.conn.OpenUniStreamSync(ctx)
 	if err != nil {
 		return err
 	}
-	defer wstream.Close() //nolint:errcheck
+	if s.setupSent == nil {
+		defer wstream.Close() //nolint:errcheck
+	}
 
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-	return wstream.WriteMessage(&controlmessage.Setup{})
+	err = wstream.WriteMessage(&controlmessage.Setup{})
+	if err == nil && s.setupSent != nil {
+		wstream.SetWriteDeadline(time.Time{}) //nolint:errcheck
+		close(s.setupSent)
+	}
+	return err
 }
 
 func (s *session) runUniStreamAcceptor(errGroupCtx context.Context, errGroup *errgroup.Group) error {
@@ -279,6 +333,12 @@ func (s *session) runUniStream(errGroupCtx context.Context, stream *conn.Incomin
 	}
 
 	if isSubGroup {
+		if s.setupSent != nil {
+			if err = s.waitForSetup(errGroupCtx); err != nil {
+				return err
+			}
+			stream.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
+		}
 		return s.onUniSubGroup(errGroupCtx, stream)
 	}
 
@@ -301,6 +361,9 @@ func (s *session) onUniMessage(stream *conn.IncomingUniStream) error {
 		err = s.processSetupMessage(m)
 		if err != nil {
 			return err
+		}
+		if s.setupSent != nil {
+			return stream.MonitorControlStream()
 		}
 
 		return stream.Drain()
@@ -399,28 +462,38 @@ func (s *session) runBidiStream(
 		}
 	}
 
-	select {
-	case <-s.setupReceived:
-	case <-errGroupCtx.Done():
-		return fmt.Errorf("terminated")
+	if err := s.waitForSetup(errGroupCtx); err != nil {
+		return err
 	}
 
 	wstream.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
 	msg, err := wstream.ReadMessage()
-	if err != nil {
+	if err != nil && !errors.Is(err, controlmessage.ErrUnsupportedRequest) {
 		return err
 	}
 	wstream.SetReadDeadline(time.Time{}) //nolint:errcheck
 
 	switch m := msg.(type) {
 	case *controlmessage.Subscribe:
+		if idErr := s.validateRequestID(m.RequestID); idErr != nil {
+			return idErr
+		}
+		if err != nil {
+			return s.rejectUnsupportedRequest(wstream, err)
+		}
 		if isCatalogTrack(m.TrackName) {
 			return s.onSubscribeCatalog(errGroupCtx, errGroup, wstream, m)
 		}
 
-		return s.onSubscribeTrack(errGroupCtx, wstream, m)
+		return s.onSubscribeTrack(errGroupCtx, errGroup, wstream, m)
 
 	case *controlmessage.Publish:
+		if idErr := s.validateRequestID(m.RequestID); idErr != nil {
+			return idErr
+		}
+		if err != nil {
+			return s.rejectUnsupportedRequest(wstream, err)
+		}
 		if isCatalogTrack(m.TrackName) {
 			return s.onPublishCatalog(errGroupCtx, errGroup, wstream, m)
 		}
@@ -432,6 +505,25 @@ func (s *session) runBidiStream(
 	}
 }
 
+func (s *session) validateRequestID(id uint64) error {
+	if s.setupSent != nil && id%2 != 0 {
+		s.conn.CloseWithError(0x04, "client request ID must be even")
+		return fmt.Errorf("invalid client request ID: %d", id)
+	}
+	return nil
+}
+
+func (s *session) rejectUnsupportedRequest(wstream *conn.ControlStream, err error) error {
+	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
+	if writeErr := wstream.WriteMessage(&controlmessage.RequestError{
+		Code:   controlmessage.RequestErrorCodeNotSupported,
+		Reason: err.Error(),
+	}); writeErr != nil {
+		return writeErr
+	}
+	return wstream.Close()
+}
+
 func (s *session) getPathNameAndQuery() (string, string) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -440,10 +532,15 @@ func (s *session) getPathNameAndQuery() (string, string) {
 }
 
 func (s *session) rejectRequest(wstream *conn.ControlStream, code controlmessage.RequestErrorCode, err error) error {
+	reason := err.Error()
+	if s.setupSent != nil {
+		reason = strings.ToValidUTF8(reason[:min(len(reason), controlmessage.MaxReasonSize)], "")
+	}
+
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
 	if writeErr := wstream.WriteMessage(&controlmessage.RequestError{
 		Code:   code,
-		Reason: err.Error(),
+		Reason: reason,
 	}); writeErr != nil {
 		return err
 	}
@@ -542,7 +639,9 @@ func (s *session) onSubscribeCatalog(
 	if err != nil {
 		return err
 	}
-	defer dataWStream.Close() //nolint:errcheck
+	if s.setupSent == nil {
+		defer dataWStream.Close() //nolint:errcheck
+	}
 
 	dataWStream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
 	err = dataWStream.WriteSubGroup(
@@ -560,6 +659,20 @@ func (s *session) onSubscribeCatalog(
 		return err
 	}
 
+	if s.setupSent != nil {
+		if err = dataWStream.Close(); err != nil {
+			return err
+		}
+		wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
+		if err = wstream.WriteMessage(&controlmessage.PublishDone{
+			StatusCode:  controlmessage.PublishDoneStatusTrackEnded,
+			StreamCount: 1,
+		}); err != nil {
+			return err
+		}
+		return wstream.Close()
+	}
+
 	wstream.Close() //nolint:errcheck
 	wstream.Drain() //nolint:errcheck
 
@@ -568,6 +681,7 @@ func (s *session) onSubscribeCatalog(
 
 func (s *session) onSubscribeTrack(
 	errGroupCtx context.Context,
+	errGroup *errgroup.Group,
 	wstream *conn.ControlStream,
 	m *controlmessage.Subscribe,
 ) error {
@@ -601,9 +715,13 @@ func (s *session) onSubscribeTrack(
 	r := &stream.Reader{Parent: s}
 
 	groupID := uint64(0)
+	writeContext := context.Background()
+	if s.setupSent != nil {
+		writeContext = wstream.SendContext()
+	}
 
 	writeData := func(payload []byte, pts int64) error {
-		wstream, err2 := s.conn.OpenUniStreamSync(context.Background())
+		wstream, err2 := s.conn.OpenUniStreamSync(writeContext)
 		if err2 != nil {
 			return err2
 		}
@@ -641,6 +759,24 @@ func (s *session) onSubscribeTrack(
 	err = wstream.WriteMessage(&controlmessage.SubscribeOk{TrackAlias: m.RequestID})
 	if err != nil {
 		return err
+	}
+
+	if s.setupSent != nil {
+		errGroup.Go(func() error {
+			return readRequestCompletion(wstream, false)
+		})
+
+		select {
+		case err = <-r.Error():
+			if writeContext.Err() != nil {
+				return nil
+			}
+			return err
+		case <-writeContext.Done():
+			return nil
+		case <-errGroupCtx.Done():
+			return errGroupCtx.Err()
+		}
 	}
 
 	wstream.Close() //nolint:errcheck
@@ -777,6 +913,9 @@ func (s *session) onPublishCatalog(
 	if err != nil {
 		return err
 	}
+	if s.setupSent != nil {
+		return readRequestCompletion(wstream, true)
+	}
 
 	wstream.Close() //nolint:errcheck
 	wstream.Drain() //nolint:errcheck
@@ -803,6 +942,9 @@ func (s *session) onPublishTrack(wstream *conn.ControlStream) error {
 	err := wstream.WriteMessage(ack)
 	if err != nil {
 		return err
+	}
+	if s.setupSent != nil {
+		return readRequestCompletion(wstream, true)
 	}
 
 	wstream.Close() //nolint:errcheck

@@ -184,6 +184,8 @@ type Client struct {
 	tracks       map[uint64]func(h subgroup.Header, objs subgroup.Objects) error
 	err          chan error
 	acceptorDone chan struct{}
+	setupReader  *conn.IncomingUniStream
+	controlDone  chan struct{}
 }
 
 func (c *Client) performSetup(ctx context.Context, path string) error {
@@ -213,15 +215,23 @@ func (c *Client) performSetup(ctx context.Context, path string) error {
 		return nil
 	}
 
+	if c.conn.Version >= version.Draft23 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.ReadTimeout)
+		defer cancel()
+	}
+
 	clientStream, err := c.conn.OpenUniStreamSync(ctx)
 	if err != nil {
 		return err
 	}
-	defer clientStream.Close() //nolint:errcheck
+	if c.conn.Version < version.Draft23 {
+		defer clientStream.Close() //nolint:errcheck
+	}
 
-	payload := controlmessage.Setup{}
-	if path != "" {
-		payload.Path = path
+	payload := controlmessage.Setup{Path: path}
+	if c.conn.Version >= version.Draft23 && c.conn.IsQUIC() {
+		payload.Authority = c.URL.Host
 	}
 
 	clientStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
@@ -230,18 +240,33 @@ func (c *Client) performSetup(ctx context.Context, path string) error {
 		return err
 	}
 
+	if c.conn.Version >= version.Draft23 {
+		clientStream.SetWriteDeadline(time.Time{}) //nolint:errcheck
+	}
+
 	serverStream, err := c.conn.AcceptUniStream(ctx)
 	if err != nil {
 		return err
 	}
 
-	serverStream.SetReadDeadline(time.Now().Add(c.ReadTimeout)) //nolint:errcheck
+	readDeadline := time.Now().Add(c.ReadTimeout)
+	if c.conn.Version >= version.Draft23 {
+		readDeadline, _ = ctx.Deadline()
+	}
+	serverStream.SetReadDeadline(readDeadline) //nolint:errcheck
 	msg, err := serverStream.ReadMessage()
 	if err != nil {
 		return err
 	}
-	if _, ok := msg.(*controlmessage.Setup); !ok {
+	setup, ok := msg.(*controlmessage.Setup)
+	if !ok {
 		return fmt.Errorf("unexpected setup response: %T", msg)
+	}
+	if c.conn.Version >= version.Draft23 {
+		if setup.Path != "" || setup.Authority != "" {
+			return fmt.Errorf("server sent PATH or AUTHORITY in SETUP")
+		}
+		c.setupReader = serverStream
 	}
 
 	return nil
@@ -309,6 +334,12 @@ func (c *Client) Initialize(ctx context.Context) error {
 	c.tracks = make(map[uint64]func(h subgroup.Header, objs subgroup.Objects) error)
 	c.err = make(chan error, 1)
 	c.acceptorDone = make(chan struct{})
+	c.acceptorStarted = false
+	if c.conn.Version >= version.Draft23 {
+		c.nextRequestID = 0
+		c.controlDone = make(chan struct{})
+		go c.monitorControl()
+	}
 
 	return nil
 }
@@ -322,10 +353,31 @@ func (c *Client) Close() error {
 	if c.acceptorStarted {
 		<-c.acceptorDone
 	}
+	if c.controlDone != nil {
+		<-c.controlDone
+		c.controlDone = nil
+		c.setupReader = nil
+	}
 
 	c.conn = nil
 
 	return nil
+}
+
+func (c *Client) monitorControl() {
+	defer close(c.controlDone)
+	err := c.setupReader.MonitorControlStream()
+	c.sendError(err)
+	c.conn.CloseWithError(0, "")
+}
+
+func (c *Client) takeRequestID() uint64 {
+	id := c.nextRequestID
+	c.nextRequestID++
+	if c.conn.Version >= version.Draft23 {
+		c.nextRequestID++
+	}
+	return id
 }
 
 // Version returns the negotiated MoQ version.
@@ -404,8 +456,7 @@ func (c *Client) Subscribe(
 	trackName string,
 	onSubGroup func(h subgroup.Header, objs subgroup.Objects) error,
 ) error {
-	requestID := c.nextRequestID
-	c.nextRequestID++
+	requestID := c.takeRequestID()
 
 	c.tracksMutex.Lock()
 	defer c.tracksMutex.Unlock()
@@ -480,8 +531,7 @@ func (c *Client) Publish(
 		params = []parameter.Parameter{auth}
 	}
 
-	requestID := c.nextRequestID
-	c.nextRequestID++
+	requestID := c.takeRequestID()
 
 	bidi.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
 	err = bidi.WriteMessage(&controlmessage.Publish{

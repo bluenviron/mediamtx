@@ -4,8 +4,10 @@ package conn
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"net"
+	"sync"
 
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/controlmessage"
@@ -15,6 +17,9 @@ import (
 
 func readControlMessage(r io.Reader, conn *Conn) (controlmessage.Message, error) {
 	msg, err := controlmessage.Read(r, conn.Version)
+	if conn.Version >= version.Draft23 && errors.Is(err, controlmessage.ErrFieldLengthExceeded) {
+		conn.CloseWithError(0x401, "control message field length exceeded")
+	}
 	if err == nil {
 		if conn.Server {
 			conn.Log.Log(logger.Debug, "[c->s] %s", msg)
@@ -31,7 +36,11 @@ func writeControlMessage(w io.Writer, conn *Conn, msg controlmessage.Message) er
 	} else {
 		conn.Log.Log(logger.Debug, "[c->s] %s", msg)
 	}
-	_, err := w.Write(msg.Marshal(conn.Version))
+	buf, err := controlmessage.Marshal(msg, conn.Version)
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(buf)
 	return err
 }
 
@@ -41,11 +50,15 @@ type Conn struct {
 	Server  bool
 	Log     logger.Writer
 	Version version.Version
+
+	closeOnce sync.Once
 }
 
 // CloseWithError closes the underlying connection.
 func (c *Conn) CloseWithError(code uint64, msg string) {
-	c.Raw.CloseWithError(code, msg)
+	c.closeOnce.Do(func() {
+		c.Raw.CloseWithError(code, msg)
+	})
 }
 
 // RemoteAddr returns the underlying connection address.

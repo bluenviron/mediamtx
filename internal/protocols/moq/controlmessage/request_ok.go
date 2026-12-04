@@ -11,28 +11,23 @@ const typeRequestOk varint.Varint = 0x07
 
 // RequestOk is the REQUEST_OK control message.
 // spec:
-// * draft-17, section 9.6
-// * draft-18/19, section 10.5
+// - draft-16, section 9.7
+// - draft-17, section 9.6
+// - draft-18/19/20, section 10.5
+// - draft-21/22/23, section 9.3
 type RequestOk struct {
 	Parameters      parameter.Parameters
 	TrackProperties property.Properties
 }
 
-func (*RequestOk) isMessage() {}
+func (RequestOk) messageType() varint.Varint { return typeRequestOk }
 
 func (RequestOk) String() string {
 	return "REQUEST_OK"
 }
 
-func (m *RequestOk) unmarshal(buf []byte, version version.Version) error {
-	var numParams varint.Varint
-	n, err := numParams.Unmarshal(buf)
-	if err != nil {
-		return err
-	}
-	buf = buf[n:]
-
-	consumed, err := m.Parameters.Unmarshal(int(numParams), buf, version)
+func (m *RequestOk) unmarshal(buf []byte, versio version.Version) error {
+	consumed, err := unmarshalParameters(&m.Parameters, buf, versio)
 	if err != nil {
 		return err
 	}
@@ -41,30 +36,19 @@ func (m *RequestOk) unmarshal(buf []byte, version version.Version) error {
 	return m.TrackProperties.Unmarshal(buf)
 }
 
-func (m RequestOk) marshalSize() int {
-	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize() +
-		m.Parameters.MarshalSize() +
+func (m RequestOk) marshalBodySize(versio version.Version) int {
+	return varint.Varint(len(m.Parameters)).MarshalSize() +
+		m.Parameters.MarshalSize(versio) +
 		m.TrackProperties.MarshalSize()
-
-	return marshalTypeAndPayloadSizeSize(typeRequestOk) + payloadSize
 }
 
-func (m RequestOk) marshalTo(buf []byte, versio version.Version) int {
-	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize() +
-		m.Parameters.MarshalSize() +
-		m.TrackProperties.MarshalSize()
-
-	n := marshalTypeAndPayloadSize(typeRequestOk, payloadSize, buf)
-
-	n += varint.Varint(len(m.Parameters)).MarshalTo(buf[n:])
+func (m RequestOk) marshalBodyTo(buf []byte, versio version.Version) {
+	n := varint.Varint(len(m.Parameters)).MarshalTo(buf)
 	n += m.Parameters.MarshalTo(buf[n:], versio)
-	n += m.TrackProperties.MarshalTo(buf[n:])
-	return n
+	m.TrackProperties.MarshalTo(buf[n:])
 }
 
 // Marshal implements Message.
 func (m RequestOk) Marshal(versio version.Version) []byte {
-	buf := make([]byte, m.marshalSize())
-	m.marshalTo(buf, versio)
-	return buf
+	return marshalMessage(&m, versio, m.marshalBodySize(versio))
 }
