@@ -1692,6 +1692,104 @@ func TestAlwaysAvailableFileErrorMagicBytes(t *testing.T) {
 	require.EqualError(t, err, "invalid 'alwaysAvailableFile': file is not MP4, magic bytes are [69 70 71 72]")
 }
 
+func TestUIDependencies(t *testing.T) {
+	for _, ca := range []struct {
+		name   string
+		config string
+		valid  bool
+	}{
+		{"UI disabled", "ui: false\n", true},
+		{"all missing", "ui: true\n", false},
+		{"API missing", "ui: true\npprof: true\nplayback: true\n", false},
+		{"PPROF missing", "ui: true\napi: true\nplayback: true\n", false},
+		{"playback missing", "ui: true\napi: true\npprof: true\n", false},
+		{"all enabled", "ui: true\napi: true\npprof: true\nplayback: true\n", true},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			_, _, err := conf.Load(createTempFile(t, []byte(ca.config)), nil, nil)
+			if ca.valid {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, "'ui' requires 'api', 'pprof' and 'playback' to be enabled")
+			}
+		})
+	}
+}
+
+func TestUILiveProtocol(t *testing.T) {
+	const uiEnabled = "ui: true\napi: true\npprof: true\nplayback: true\n"
+
+	for _, ca := range []struct {
+		name             string
+		config           string
+		disabledProtocol string
+	}{
+		{"default WebRTC disabled", uiEnabled + "webrtc: false\n", "webrtc"},
+		{"HLS disabled", uiEnabled + "uiLiveProtocol: hls\nhls: false\n", "hls"},
+		{"MoQ disabled", uiEnabled + "uiLiveProtocol: moq\nmoq: false\n", "moq"},
+		{"WebRTC enabled", uiEnabled + "hls: false\nmoq: false\n", ""},
+		{"HLS enabled", uiEnabled + "uiLiveProtocol: hls\nwebrtc: false\nmoq: false\n", ""},
+		{"MoQ enabled", uiEnabled + "uiLiveProtocol: moq\nhls: false\nwebrtc: false\n", ""},
+		{"HLS disabled by alias", uiEnabled + "uiLiveProtocol: hls\nhlsDisable: true\n", "hls"},
+		{"WebRTC disabled by alias", uiEnabled + "webrtcDisable: true\n", "webrtc"},
+		{"WebRTC enabled by alias", uiEnabled + "webrtc: false\nwebrtcDisable: false\n", ""},
+		{"UI disabled", "ui: false\nwebrtc: false\n", ""},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			_, _, err := conf.Load(createTempFile(t, []byte(ca.config)), nil, nil)
+			if ca.disabledProtocol != "" {
+				require.EqualError(t, err, "'uiLiveProtocol' requires '"+ca.disabledProtocol+"' to be enabled")
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestUIViewNames(t *testing.T) {
+	const invalidName = "uiViews: invalid view name"
+
+	for _, ca := range []struct {
+		name     string
+		viewName string
+		wantErr  string
+	}{
+		{"valid", "North Lobby_2-West", ""},
+		{"unicode", "Cafe\u0301 東京", ""},
+		{"empty", "", "uiViews: view name is empty"},
+		{"blank", "  ", "uiViews: view name is empty"},
+		{"reserved", "all", "uiViews: view name 'all' is reserved"},
+		{"dot", ".", invalidName},
+		{"double dot", "..", invalidName},
+		{"embedded dot", "Lobby.2", invalidName},
+		{"fullwidth dot", "Lobby\uFF0E2", invalidName},
+		{"slash", "North/Lobby", invalidName},
+		{"backslash", `North\Lobby`, invalidName},
+		{"percent", "North%20Lobby", invalidName},
+		{"query", "Lobby?view", invalidName},
+		{"fragment", "Lobby#2", invalidName},
+		{"markup", "<Lobby>", invalidName},
+		{"control", "North\nLobby", invalidName},
+		{"bidi control", "North\u202eLobby", invalidName},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			data, err := json.Marshal(map[string][]conf.UIView{
+				"uiViews": {{Name: ca.viewName, Paths: []conf.UIViewPath{}}},
+			})
+			require.NoError(t, err)
+
+			cfg, _, err := conf.Load(createTempFile(t, data), nil, nil)
+			if ca.wantErr != "" {
+				require.ErrorContains(t, err, ca.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, cfg.UIViews, 1)
+			require.Equal(t, ca.viewName, cfg.UIViews[0].Name)
+		})
+	}
+}
+
 func TestDefaultConfFile(t *testing.T) {
 	func() {
 		conf1, confPath1, err := conf.Load("../../mediamtx.yml", nil, nil)

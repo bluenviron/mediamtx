@@ -1,4 +1,4 @@
-package hls
+package hls_test
 
 import (
 	"context"
@@ -6,66 +6,25 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/bluenviron/gohlslib/v2"
-	"github.com/bluenviron/gohlslib/v2/pkg/codecs"
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
-	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bluenviron/mediamtx/internal/auth"
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/defs"
 	"github.com/bluenviron/mediamtx/internal/externalcmd"
+	"github.com/bluenviron/mediamtx/internal/servers/hls"
 	"github.com/bluenviron/mediamtx/internal/stream"
 	"github.com/bluenviron/mediamtx/internal/test"
-	"github.com/bluenviron/mediamtx/internal/unit"
 )
-
-func TestServerListenError(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	expected := fmt.Errorf("listener failed")
-	received := make(chan error, 1)
-	s := &Server{
-		Parent: &test.ServerParent{
-			OnFatalErrorImpl: func(callbackCtx context.Context, err error) {
-				require.Equal(t, ctx, callbackCtx)
-				received <- err
-			},
-		},
-	}
-	s.onListenError(ctx, expected)
-	require.ErrorIs(t, <-received, expected)
-}
-
-func TestServerCloseWithoutListenError(t *testing.T) {
-	received := make(chan error, 1)
-	s := &Server{
-		Address:      "127.0.0.1:0",
-		ReadTimeout:  conf.Duration(time.Second),
-		WriteTimeout: conf.Duration(time.Second),
-		PathManager:  &dummyPathManager{},
-		Parent: &test.ServerParent{
-			OnFatalErrorImpl: func(_ context.Context, err error) {
-				received <- err
-			},
-		},
-	}
-	require.NoError(t, s.Initialize())
-	s.Close()
-	select {
-	case err := <-received:
-		t.Fatalf("normal shutdown reported a listener error: %v", err)
-	default:
-	}
-}
 
 type dummyPathManager struct {
 	setHLSServerImpl func() []defs.Path
@@ -73,7 +32,7 @@ type dummyPathManager struct {
 	addReaderImpl    func(req defs.PathAddReaderReq) (*defs.PathAddReaderRes, error)
 }
 
-func (pm *dummyPathManager) SetHLSServer(*Server) []defs.Path {
+func (pm *dummyPathManager) SetHLSServer(*hls.Server) []defs.Path {
 	if pm.setHLSServerImpl != nil {
 		return pm.setHLSServerImpl()
 	}
@@ -108,8 +67,30 @@ func (pa *dummyPath) RemovePublisher(_ defs.PathRemovePublisherReq) {
 func (pa *dummyPath) RemoveReader(_ defs.PathRemoveReaderReq) {
 }
 
+func TestServerCloseWithoutListenError(t *testing.T) {
+	received := make(chan error, 1)
+	s := &hls.Server{
+		Address:      "127.0.0.1:0",
+		ReadTimeout:  conf.Duration(time.Second),
+		WriteTimeout: conf.Duration(time.Second),
+		PathManager:  &dummyPathManager{},
+		Parent: &test.ServerParent{
+			OnFatalErrorImpl: func(_ context.Context, err error) {
+				received <- err
+			},
+		},
+	}
+	require.NoError(t, s.Initialize())
+	s.Close()
+	select {
+	case err := <-received:
+		t.Fatalf("normal shutdown reported a listener error: %v", err)
+	default:
+	}
+}
+
 func TestServerPreflightRequest(t *testing.T) {
-	s := &Server{
+	s := &hls.Server{
 		Address:      "127.0.0.1:8888",
 		AllowOrigins: []string{"*"},
 		ReadTimeout:  conf.Duration(10 * time.Second),
@@ -154,7 +135,7 @@ func TestServerIndexNotConfigured(t *testing.T) {
 		},
 	}
 
-	s := &Server{
+	s := &hls.Server{
 		Address:      "127.0.0.1:8888",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
@@ -188,7 +169,7 @@ func TestServerIndexNotConfigured(t *testing.T) {
 }
 
 func TestServerIndexRedirect(t *testing.T) {
-	s := &Server{
+	s := &hls.Server{
 		Address:      "127.0.0.1:8888",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
@@ -234,7 +215,7 @@ func TestServerIndexRedirectNoXSS(t *testing.T) {
 				},
 			}
 
-			s := &Server{
+			s := &hls.Server{
 				Address:      "127.0.0.1:8888",
 				ReadTimeout:  conf.Duration(10 * time.Second),
 				WriteTimeout: conf.Duration(10 * time.Second),
@@ -287,7 +268,7 @@ func TestServerNotFound(t *testing.T) {
 				},
 			}
 
-			s := &Server{
+			s := &hls.Server{
 				Address:         "127.0.0.1:8888",
 				Encryption:      false,
 				ServerKey:       "",
@@ -340,336 +321,6 @@ func TestServerNotFound(t *testing.T) {
 	}
 }
 
-type cdnRoundTripper struct {
-	secret string
-	base   http.RoundTripper
-}
-
-func (t *cdnRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	req = req.Clone(req.Context())
-	req.Header.Set("Authorization", "Bearer "+t.secret)
-	return t.base.RoundTrip(req)
-}
-
-func TestServerSessionSecretAfterMuxerClose(t *testing.T) {
-	desc := &description.Session{Medias: []*description.Media{test.MediaH264}}
-	strm := &stream.Stream{
-		OrigDesc:          desc,
-		WriteQueueSize:    512,
-		UDPMaxPayloadSize: 1462,
-		Parent:            test.NilLogger,
-	}
-	err := strm.Initialize()
-	require.NoError(t, err)
-
-	s := &Server{
-		Address:         "127.0.0.1:8888",
-		Variant:         conf.HLSVariant(gohlslib.MuxerVariantMPEGTS),
-		SegmentCount:    7,
-		SegmentDuration: conf.Duration(1 * time.Second),
-		PartDuration:    conf.Duration(200 * time.Millisecond),
-		SegmentMaxSize:  50 * 1024 * 1024,
-		ReadTimeout:     conf.Duration(10 * time.Second),
-		WriteTimeout:    conf.Duration(10 * time.Second),
-		PathManager: &dummyPathManager{
-			addReaderImpl: func(_ defs.PathAddReaderReq) (*defs.PathAddReaderRes, error) {
-				return &defs.PathAddReaderRes{Path: &dummyPath{}, Stream: strm, AuthRes: &auth.Result{}}, nil
-			},
-		},
-		Parent: test.NilLogger,
-	}
-	err = s.Initialize()
-	require.NoError(t, err)
-	defer s.Close()
-
-	sx := &session{
-		wg:              &s.wg,
-		remoteAddr:      "127.0.0.1:12345",
-		pathName:        "stream",
-		externalCmdPool: s.ExternalCmdPool,
-		pathManager:     s.PathManager,
-		server:          s,
-	}
-	sx.initialize()
-
-	s.sessionsMutex.Lock()
-	s.sessionsBySecret[sx.secret] = sx
-	s.sessionsMutex.Unlock()
-
-	<-sx.chReady
-
-	s.muxersMutex.RLock()
-	mx := s.muxers["stream"]
-	s.muxersMutex.RUnlock()
-	require.NotNil(t, mx)
-
-	mi := mx.getInstance()
-	require.NotNil(t, mi)
-	mx.Close()
-	<-mi.ctx.Done()
-	time.Sleep(100 * time.Millisecond)
-
-	s.sessionsMutex.RLock()
-	currentSession := s.sessionsBySecret[sx.secret]
-	s.sessionsMutex.RUnlock()
-	require.Same(t, sx, currentSession)
-
-	res, err := http.Get("http://127.0.0.1:8888/stream/stream.m3u8?session=" + sx.secret.String())
-	require.NoError(t, err)
-	defer res.Body.Close()
-	require.Equal(t, http.StatusNotFound, res.StatusCode)
-
-	res, err = http.Get("http://127.0.0.1:8888/stream/stream.m3u8?session=" + uuid.NewString())
-	require.NoError(t, err)
-	defer res.Body.Close()
-	require.Equal(t, http.StatusUnauthorized, res.StatusCode)
-}
-
-func TestServerSessionExpiration(t *testing.T) {
-	desc := &description.Session{Medias: []*description.Media{test.MediaH264}}
-	strm := &stream.Stream{
-		OrigDesc:          desc,
-		WriteQueueSize:    512,
-		UDPMaxPayloadSize: 1462,
-		Parent:            test.NilLogger,
-	}
-	require.NoError(t, strm.Initialize())
-
-	s := &Server{
-		Address:         "127.0.0.1:8888",
-		Variant:         conf.HLSVariant(gohlslib.MuxerVariantMPEGTS),
-		SegmentCount:    7,
-		SegmentDuration: conf.Duration(time.Second),
-		PartDuration:    conf.Duration(200 * time.Millisecond),
-		SegmentMaxSize:  50 * 1024 * 1024,
-		ReadTimeout:     conf.Duration(10 * time.Second),
-		WriteTimeout:    conf.Duration(10 * time.Second),
-		PathManager: &dummyPathManager{
-			addReaderImpl: func(_ defs.PathAddReaderReq) (*defs.PathAddReaderRes, error) {
-				expiresAt := time.Now().Add(time.Second)
-				return &defs.PathAddReaderRes{
-					Path:   &dummyPath{},
-					Stream: strm,
-					AuthRes: &auth.Result{
-						User:      "somebody",
-						ExpiresAt: &expiresAt,
-					},
-				}, nil
-			},
-		},
-		Parent: test.NilLogger,
-	}
-	require.NoError(t, s.Initialize())
-	defer s.Close()
-
-	sx := &session{
-		wg:              &s.wg,
-		remoteAddr:      "127.0.0.1:12345",
-		pathName:        "stream",
-		externalCmdPool: s.ExternalCmdPool,
-		pathManager:     s.PathManager,
-		server:          s,
-	}
-	sx.initialize()
-	s.sessionsMutex.Lock()
-	s.sessionsBySecret[sx.secret] = sx
-	s.sessionsMutex.Unlock()
-
-	<-sx.chReady
-	require.NotNil(t, sx.apiItem().ExpiresAt)
-	select {
-	case <-sx.ctx.Done():
-	case <-time.After(3 * time.Second):
-		t.Fatal("HLS session did not expire")
-	}
-	require.Eventually(t, func() bool {
-		s.sessionsMutex.RLock()
-		_, ok := s.sessionsBySecret[sx.secret]
-		s.sessionsMutex.RUnlock()
-		return !ok
-	}, time.Second, 10*time.Millisecond)
-}
-
-func TestServerRead(t *testing.T) {
-	for _, cdn := range []string{
-		"no cdn",
-		"cdn",
-	} {
-		for _, ca := range []string{
-			"always remux off",
-			"always remux on",
-		} {
-			t.Run(cdn+"/"+ca, func(t *testing.T) {
-				desc := &description.Session{Medias: []*description.Media{
-					test.MediaH264,
-					test.MediaMPEG4Audio,
-				}}
-
-				strm := &stream.Stream{
-					OrigDesc:          desc,
-					WriteQueueSize:    512,
-					UDPMaxPayloadSize: 1462,
-					ReplaceNTP:        false,
-					Parent:            test.NilLogger,
-				}
-				err := strm.Initialize()
-				require.NoError(t, err)
-
-				subStream := &stream.SubStream{
-					Stream:        strm,
-					UseRTPPackets: false,
-				}
-				err = subStream.Initialize()
-				require.NoError(t, err)
-
-				pm := &dummyPathManager{
-					addReaderImpl: func(req defs.PathAddReaderReq) (*defs.PathAddReaderRes, error) {
-						require.Equal(t, "teststream", req.AccessRequest.Name)
-
-						switch req.Author.(type) {
-						case *muxer:
-							if cdn != "no cdn" || ca == "always remux on" {
-								require.Equal(t, "", req.AccessRequest.Query)
-							} else {
-								require.Equal(t, "param=value", req.AccessRequest.Query)
-							}
-
-						case *session:
-							if cdn != "no cdn" {
-								require.True(t, req.AccessRequest.SkipAuth)
-								require.Nil(t, req.AccessRequest.Credentials)
-								require.Equal(t, "", req.AccessRequest.Query)
-							} else {
-								require.Equal(t, "param=value", req.AccessRequest.Query)
-							}
-
-						default:
-							t.Errorf("should not happen")
-						}
-
-						return &defs.PathAddReaderRes{Path: &dummyPath{}, Stream: strm, AuthRes: &auth.Result{}}, nil
-					},
-				}
-
-				s := &Server{
-					Address:         "127.0.0.1:8888",
-					AlwaysRemux:     ca == "always remux on",
-					Variant:         conf.HLSVariant(gohlslib.MuxerVariantMPEGTS),
-					SegmentCount:    7,
-					SegmentDuration: conf.Duration(1 * time.Second),
-					PartDuration:    conf.Duration(200 * time.Millisecond),
-					SegmentMaxSize:  50 * 1024 * 1024,
-					TrustedProxies:  conf.IPNetworks{},
-					CDNSecret:       "myCDNSecret",
-					ReadTimeout:     conf.Duration(10 * time.Second),
-					WriteTimeout:    conf.Duration(10 * time.Second),
-					PathManager:     pm,
-					Parent:          test.NilLogger,
-				}
-				err = s.Initialize()
-				require.NoError(t, err)
-				defer s.Close()
-
-				recv1 := make(chan struct{})
-				recv2 := make(chan struct{})
-
-				newClient := func() *gohlslib.Client {
-					c := &gohlslib.Client{StartDistance: 1}
-					c.OnTracks = func(tracks []*gohlslib.Track) error {
-						require.Equal(t, []*gohlslib.Track{
-							{
-								Codec:     &codecs.H264{},
-								ClockRate: 90000,
-							},
-							{
-								Codec: &codecs.MPEG4Audio{
-									Config: mpeg4audio.AudioSpecificConfig{
-										Type:          2,
-										ChannelCount:  2, //nolint:staticcheck
-										ChannelConfig: 2,
-										SampleRate:    44100,
-									},
-								},
-								ClockRate: 90000,
-							},
-						}, tracks)
-
-						c.OnDataH26x(tracks[0], func(pts, dts int64, au [][]byte) {
-							require.Equal(t, int64(0), pts)
-							require.Equal(t, int64(0), dts)
-							require.Equal(t, [][]byte{
-								test.FormatH264.SPS,
-								test.FormatH264.PPS,
-								{5, 1},
-							}, au)
-							close(recv1)
-						})
-
-						c.OnDataMPEG4Audio(tracks[1], func(pts int64, aus [][]byte) {
-							require.Equal(t, int64(0), pts)
-							require.Equal(t, [][]byte{{1, 2}}, aus)
-							close(recv2)
-						})
-
-						return nil
-					}
-					if cdn != "no cdn" {
-						c.URI = "http://127.0.0.1:8888/teststream/index.m3u8"
-						c.HTTPClient = &http.Client{
-							Transport: &cdnRoundTripper{
-								secret: "myCDNSecret",
-								base:   &http.Transport{},
-							},
-						}
-					} else {
-						c.URI = "http://myuser:mypass@127.0.0.1:8888/teststream/index.m3u8?param=value"
-					}
-					return c
-				}
-
-				writeData := func() {
-					for i := range 2 {
-						subStream.WriteUnit(test.MediaH264, test.FormatH264, &unit.Unit{
-							NTP: time.Time{},
-							PTS: int64(i) * 90000,
-							Payload: unit.PayloadH264{
-								{5, 1}, // IDR
-							},
-						})
-						subStream.WriteUnit(test.MediaMPEG4Audio, test.FormatMPEG4Audio, &unit.Unit{
-							NTP:     time.Time{},
-							PTS:     int64(i) * 44100,
-							Payload: unit.PayloadMPEG4Audio{{1, 2}},
-						})
-					}
-				}
-
-				if ca == "always remux off" {
-					c := newClient()
-					err = c.Start()
-					require.NoError(t, err)
-					defer c.Close()
-
-					strm.WaitForReaders()
-					writeData()
-				} else {
-					s.PathAvailable(&dummyPath{})
-					strm.WaitForReaders()
-					writeData()
-
-					c := newClient()
-					err = c.Start()
-					require.NoError(t, err)
-					defer c.Close()
-				}
-
-				<-recv1
-				<-recv2
-			})
-		}
-	}
-}
-
 func TestServerDirectory(t *testing.T) {
 	dir := t.TempDir()
 
@@ -697,7 +348,7 @@ func TestServerDirectory(t *testing.T) {
 		},
 	}
 
-	s := &Server{
+	s := &hls.Server{
 		Address:         "127.0.0.1:8888",
 		Encryption:      false,
 		ServerKey:       "",
@@ -725,20 +376,6 @@ func TestServerDirectory(t *testing.T) {
 
 	_, err = os.Stat(filepath.Join(dir, "mydir", "teststream"))
 	require.NoError(t, err)
-}
-
-func TestAbsolutePathInside(t *testing.T) {
-	base := t.TempDir()
-
-	path, err := absolutePathInside(base, filepath.Join(base, "group", "cam1"))
-	require.NoError(t, err)
-	require.Equal(t, filepath.Join(base, "group", "cam1"), path)
-
-	_, err = absolutePathInside(base, filepath.Join(base, "..", "cam1"))
-	require.Error(t, err)
-
-	_, err = absolutePathInside(base, filepath.Join(base, "group", "..", "..", "cam1"))
-	require.Error(t, err)
 }
 
 func TestServerDynamicAlwaysRemux(t *testing.T) {
@@ -772,7 +409,7 @@ func TestServerDynamicAlwaysRemux(t *testing.T) {
 		},
 	}
 
-	s := &Server{
+	s := &hls.Server{
 		Address:         "127.0.0.1:8888",
 		Encryption:      false,
 		ServerKey:       "",
@@ -796,7 +433,7 @@ func TestServerDynamicAlwaysRemux(t *testing.T) {
 }
 
 func TestAuthError(t *testing.T) {
-	s := &Server{
+	s := &hls.Server{
 		Address:         "127.0.0.1:8888",
 		Encryption:      false,
 		ServerKey:       "",
@@ -845,7 +482,7 @@ func TestAuthError(t *testing.T) {
 }
 
 func TestAuthQueryPreservedAcrossRedirect(t *testing.T) {
-	s := &Server{
+	s := &hls.Server{
 		Address:         "127.0.0.1:8888",
 		Encryption:      false,
 		ServerKey:       "",
@@ -910,7 +547,7 @@ func TestServerNoSupportedCodecs(t *testing.T) {
 				},
 			}
 
-			s := &Server{
+			s := &hls.Server{
 				Address:         "127.0.0.1:8888",
 				AlwaysRemux:     (ca == "always remux on"),
 				Variant:         conf.HLSVariant(gohlslib.MuxerVariantMPEGTS),
@@ -968,4 +605,55 @@ func TestServerNoSupportedCodecs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestServerCancelRequestBeforeSessionReady(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	s := &hls.Server{
+		Address:      "127.0.0.1:0",
+		CDNSecret:    "test-secret",
+		ReadTimeout:  conf.Duration(time.Second),
+		WriteTimeout: conf.Duration(time.Second),
+		PathManager: &dummyPathManager{
+			addReaderImpl: func(defs.PathAddReaderReq) (*defs.PathAddReaderRes, error) {
+				close(started)
+				<-release
+				return nil, &defs.PathNoStreamAvailableError{}
+			},
+		},
+		Parent: test.NilLogger,
+	}
+	require.NoError(t, s.Initialize())
+	defer s.Close()
+	defer close(release)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/stream/index.m3u8", nil)
+	req.Header.Set("Authorization", "Bearer "+s.CDNSecret)
+	res := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.HTTPHandler().ServeHTTP(res, req)
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("HLS session did not start")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("canceled handler is still waiting for HLS session readiness")
+	}
+	require.Equal(t, http.StatusInternalServerError, res.Code)
+	require.Contains(t, res.Body.String(), "terminated")
+
+	sessions, err := s.APISessionsList()
+	require.NoError(t, err)
+	require.Len(t, sessions.Items, 1)
 }

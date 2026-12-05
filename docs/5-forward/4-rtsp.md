@@ -39,7 +39,7 @@ paths:
 
 ## Tunneling
 
-The stream can be forwarded with RTSP tunneled inside HTTP, which is useful when HTTP is the only protocol that can reach the destination (for instance, through mandatory API gateways or strict firewalls). Read [Tunneling](../2-features/25-rtsp-specific-features.md#tunneling) for the available variants.
+The stream can be forwarded with RTSP tunneled inside HTTP, which is useful when HTTP is the only protocol that can reach the destination (for instance, through mandatory API gateways or strict firewalls). Read [Tunneling](../2-features/26-rtsp-specific-features.md#tunneling) for the available variants.
 
 Use the `rtsp+http` scheme:
 

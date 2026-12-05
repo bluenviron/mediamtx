@@ -24,7 +24,7 @@ authInternalUsers:
     ips: []
     # Permissions.
     permissions:
-      # Available actions are: publish, read, playback, api, metrics, pprof.
+      # Available actions are: publish, read, playback, api, metrics, pprof, ui.
       - action: publish
         # Paths can be set to further restrict access to a specific path.
         # An empty path means any path.
@@ -89,7 +89,7 @@ Each time a user needs to be authenticated, the specified URL will be requested 
   "password": "password",
   "token": "token",
   "ip": "ip",
-  "action": "publish|read|playback|api|metrics|pprof",
+  "action": "publish|read|playback|api|metrics|pprof|ui",
   "path": "path",
   "protocol": "rtsp|rtmp|hls|webrtc|srt|moq",
   "id": "id",

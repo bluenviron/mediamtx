@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -39,6 +40,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/servers/rtsp"
 	"github.com/bluenviron/mediamtx/internal/servers/srt"
 	"github.com/bluenviron/mediamtx/internal/servers/webrtc"
+	"github.com/bluenviron/mediamtx/internal/ui"
 	"github.com/bluenviron/mediamtx/internal/upgrade"
 )
 
@@ -89,6 +91,29 @@ func optionalAllowOrigins(origins *[]string) []string {
 		return nil
 	}
 	return *origins
+}
+
+func uiAvailableProtocols(c *conf.Conf) []string {
+	var protocols []string
+	if c.MoQ {
+		protocols = append(protocols, "moq")
+	}
+	if c.WebRTC {
+		protocols = append(protocols, "webrtc")
+	}
+	if c.RTMP {
+		protocols = append(protocols, "rtmp")
+	}
+	if c.RTSP {
+		protocols = append(protocols, "rtsp")
+	}
+	if c.HLS {
+		protocols = append(protocols, "hls")
+	}
+	if c.SRT {
+		protocols = append(protocols, "srt")
+	}
+	return protocols
 }
 
 func newTempLogger() (*logger.Logger, error) {
@@ -232,6 +257,7 @@ type Core struct {
 	srtServer       *srt.Server
 	moqServer       *moq.Server
 	api             *api.API
+	ui              *ui.Server
 	confWatcher     *confwatcher.ConfWatcher
 
 	confMutex       sync.RWMutex
@@ -1060,6 +1086,58 @@ func (p *Core) createResources(initial bool) error {
 		p.api = i
 	}
 
+	if p.conf.UI && p.ui == nil {
+		i := &ui.Server{
+			Address:            p.conf.UIAddress,
+			ServerCert:         p.conf.UIServerCert,
+			ServerKey:          p.conf.UIServerKey,
+			ReadTimeout:        time.Duration(p.conf.ReadTimeout),
+			WriteTimeout:       time.Duration(p.conf.WriteTimeout),
+			UDPReadBufferSize:  p.conf.UDPReadBufferSize,
+			UDPWriteBufferSize: p.conf.UDPWriteBufferSize,
+			UDPMaxPayloadSize:  p.conf.UDPMaxPayloadSize,
+			DumpPackets:        p.conf.DumpPackets,
+			LiveProtocol:       p.conf.UILiveProtocol,
+			AvailableProtocols: uiAvailableProtocols(p.conf),
+			AllStreamsRows:     p.conf.UIAllStreamsRows,
+			AllStreamsCols:     p.conf.UIAllStreamsCols,
+			Host:               p.conf.UIHost,
+			RTSPAddress:        p.conf.RTSPAddress,
+			RTSPEncryptedOnly:  p.conf.RTSPEncryption == conf.EncryptionStrict,
+			RTMPAddress:        p.conf.RTMPAddress,
+			RTMPEncryptedOnly:  p.conf.RTMPEncryption == conf.EncryptionStrict,
+			SRTAddress:         p.conf.SRTAddress,
+			Views:              p.conf.UIViews,
+			AuthManager:        p.authManager,
+			Routes: map[string]http.Handler{
+				"api":      p.api.HTTPHandler(),
+				"playback": p.playbackServer.HTTPHandler(),
+				"pprof":    p.pprof.HTTPHandler(),
+			},
+			Parent: p,
+		}
+		if i.RTSPEncryptedOnly {
+			i.RTSPAddress = p.conf.RTSPSAddress
+		}
+		if i.RTMPEncryptedOnly {
+			i.RTMPAddress = p.conf.RTMPSAddress
+		}
+		if p.hlsServer != nil {
+			i.Routes["hls"] = p.hlsServer.HTTPHandler()
+		}
+		if p.webRTCServer != nil {
+			i.Routes["webrtc"] = p.webRTCServer.HTTPHandler()
+		}
+		if p.moqServer != nil {
+			i.MoQ = p.moqServer
+		}
+		err = i.Initialize()
+		if err != nil {
+			return err
+		}
+		p.ui = i
+	}
+
 	if initial && p.confPath != "" {
 		cf := &confwatcher.ConfWatcher{FilePath: p.confPath}
 		err = cf.Initialize()
@@ -1382,16 +1460,42 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		closeSRTServer ||
 		closeMoQServer
 
+	closeUI := newConf == nil ||
+		newConf.UI != p.conf.UI ||
+		newConf.UIAddress != p.conf.UIAddress ||
+		newConf.UIServerCert != p.conf.UIServerCert ||
+		newConf.UIServerKey != p.conf.UIServerKey ||
+		newConf.UILiveProtocol != p.conf.UILiveProtocol ||
+		newConf.UIAllStreamsRows != p.conf.UIAllStreamsRows ||
+		newConf.UIAllStreamsCols != p.conf.UIAllStreamsCols ||
+		newConf.UIHost != p.conf.UIHost ||
+		!reflect.DeepEqual(newConf.UIViews, p.conf.UIViews) ||
+		newConf.RTSPAddress != p.conf.RTSPAddress ||
+		newConf.RTMPAddress != p.conf.RTMPAddress ||
+		newConf.SRTAddress != p.conf.SRTAddress ||
+		newConf.ReadTimeout != p.conf.ReadTimeout ||
+		newConf.WriteTimeout != p.conf.WriteTimeout ||
+		newConf.DumpPackets != p.conf.DumpPackets ||
+		closeAPI ||
+		closePPROF ||
+		closePlaybackServer ||
+		((p.conf.HLS || newConf.HLS) && closeHLSServer) ||
+		((p.conf.WebRTC || newConf.WebRTC) && closeWebRTCServer) ||
+		((p.conf.MoQ || newConf.MoQ) && closeMoQServer)
+
 	if newConf == nil && p.confWatcher != nil {
 		p.confWatcher.Close()
 		p.confWatcher = nil
 	}
 
-	if p.api != nil {
-		if closeAPI {
-			p.api.Close()
-			p.api = nil
-		}
+	if closeUI && p.ui != nil {
+		p.ui.Close()
+		p.ui = nil
+	}
+
+	if closeAPI && p.api != nil {
+		p.api.Close()
+		p.api = nil
 	}
 
 	if closeSRTServer && p.srtServer != nil {

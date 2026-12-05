@@ -14,6 +14,7 @@ Streams ingested into _MediaMTX_ can be forwarded to other servers by using [for
 
 Finally, _MediaMTX_ provides some utilities that are meant to be used by administrators to monitor and control the software:
 
-- The [Control API](20-control-api.md), that offers an API to query and change the configuration and the state of the server.
-- The [Metrics server](21-metrics.md), that serves metrics in a standard format.
-- The [Pprof server](22-monitor-performance.md) that allows to extract CPU and memory usage.
+- The [Web UI](20-ui.md), that provides a ready-to-use interface to access to access streams, recordings, custom views and settings.
+- The [Control API](21-control-api.md), that offers an API to query and change the configuration and the state of the server.
+- The [Metrics server](22-metrics.md), that serves metrics in a standard format.
+- The [Pprof server](23-monitor-performance.md) that allows to extract CPU and memory usage.
