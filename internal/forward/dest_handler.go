@@ -27,13 +27,28 @@ const retryPause = 5 * time.Second
 
 var errTerminated = errors.New("terminated")
 
-func sanitizeDestURL(dest string) string {
+func destURLForLog(dest string) string {
 	u, err := url.Parse(dest)
 	if err != nil {
-		return dest
+		return "<invalid URL>"
 	}
 	u.User = nil
-	u.Fragment = ""
+
+	switch u.Scheme {
+	case "rtmp", "rtmps":
+		u.Fragment = ""
+
+	case "srt":
+		q, queryErr := url.ParseQuery(u.RawQuery)
+		if queryErr != nil {
+			u.RawQuery = ""
+		} else if q.Has("streamid") || q.Has("passphrase") {
+			q.Del("streamid")
+			q.Del("passphrase")
+			u.RawQuery = q.Encode()
+		}
+	}
+
 	return u.String()
 }
 
@@ -270,7 +285,7 @@ func (h *DestHandler) runOnce(strm *stream.Stream) error {
 		panic("should not happen")
 	}
 
-	h.Log(logger.Info, "forwarding to '%s'", sanitizeDestURL(resolvedDest))
+	h.Log(logger.Info, "forwarding to '%s'", destURLForLog(resolvedDest))
 
 	h.mutex.Lock()
 	h.activeDest = dest
