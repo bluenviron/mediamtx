@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -85,8 +86,6 @@ func performWTSetup(ctx context.Context, t *testing.T, sx *webtransport.Session,
 		setupMsg, err := controlmessage.Read(setupBidi, version.Draft16)
 		require.NoError(t, err)
 		require.Equal(t, &controlmessage.ServerSetup{}, setupMsg)
-
-		setupBidi.Close() //nolint:errcheck
 		return
 	}
 
@@ -412,6 +411,48 @@ func TestServer(t *testing.T) {
 			require.Equal(t, "reader", sessions.Items[0].User)
 		})
 	}
+}
+
+func TestServerDraft16SetupStreamLifetime(t *testing.T) {
+	const vers = version.Draft16
+
+	s := &moq.Server{
+		HTTP2Address: "127.0.0.1:19895",
+		HTTP3Address: "127.0.0.1:19896",
+		QUICAddress:  "127.0.0.1:19897",
+		ServerCert:   test.CreateTempFile(t, test.TLSCertPub),
+		ServerKey:    test.CreateTempFile(t, test.TLSCertKey),
+		ReadTimeout:  conf.Duration(5 * time.Second),
+		WriteTimeout: conf.Duration(5 * time.Second),
+		PathManager:  &test.PathManager{},
+		Parent:       test.NilLogger,
+	}
+	require.NoError(t, s.Initialize())
+	defer s.Close()
+
+	deadline := time.Now().Add(5 * time.Second)
+	ctx, cancel := context.WithDeadline(t.Context(), deadline)
+	defer cancel()
+
+	peer, err := quic.DialAddr(ctx, s.QUICAddress, &tls.Config{
+		InsecureSkipVerify: true, //nolint:gosec
+		NextProtos:         []string{vers.String()},
+	}, nil)
+	require.NoError(t, err)
+	defer peer.CloseWithError(0, "") //nolint:errcheck
+
+	setup, err := peer.OpenStreamSync(ctx)
+	require.NoError(t, err)
+	require.NoError(t, setup.SetDeadline(deadline))
+	_, err = setup.Write(controlmessage.ClientSetup{Path: "/teststream"}.Marshal(vers))
+	require.NoError(t, err)
+	msg, err := controlmessage.Read(setup, vers)
+	require.NoError(t, err)
+	require.Equal(t, &controlmessage.ServerSetup{}, msg)
+
+	require.NoError(t, setup.SetReadDeadline(time.Now().Add(250*time.Millisecond)))
+	_, err = setup.Read(make([]byte, 1))
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 }
 
 func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {

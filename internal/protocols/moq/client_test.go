@@ -322,6 +322,58 @@ func TestClientSetupFirst(t *testing.T) {
 	defer client.Close() //nolint:errcheck
 }
 
+func TestClientDraft16SetupStreamLifetime(t *testing.T) {
+	const vers = version.Draft16
+
+	cert, err := tls.X509KeyPair(test.TLSCertPub, test.TLSCertKey)
+	require.NoError(t, err)
+	listener, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		NextProtos:   []string{vers.String()},
+	}, nil)
+	require.NoError(t, err)
+	defer listener.Close() //nolint:errcheck
+
+	u, err := url.Parse("moqt://" + listener.Addr().String() + "/test")
+	require.NoError(t, err)
+	client := &moq.Client{
+		URL:             u,
+		TLSConfig:       &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+		ClientProtocols: []version.Version{vers},
+		ReadTimeout:     5 * time.Second,
+		WriteTimeout:    5 * time.Second,
+		Log:             test.NilLogger,
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	ctx, cancel := context.WithDeadline(t.Context(), deadline)
+	defer cancel()
+	initialized := make(chan error, 1)
+	go func() {
+		initialized <- client.Initialize(ctx)
+	}()
+
+	peer, err := listener.Accept(ctx)
+	require.NoError(t, err)
+	defer peer.CloseWithError(0, "") //nolint:errcheck
+
+	setup, err := peer.AcceptStream(ctx)
+	require.NoError(t, err)
+	require.NoError(t, setup.SetDeadline(deadline))
+	msg, err := controlmessage.Read(setup, vers)
+	require.NoError(t, err)
+	require.Equal(t, &controlmessage.ClientSetup{Path: "/test"}, msg)
+	_, err = setup.Write(controlmessage.ServerSetup{}.Marshal(vers))
+	require.NoError(t, err)
+
+	require.NoError(t, <-initialized)
+	defer client.Close() //nolint:errcheck
+
+	require.NoError(t, setup.SetReadDeadline(time.Now().Add(250*time.Millisecond)))
+	_, err = setup.Read(make([]byte, 1))
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+}
+
 func TestClientSetupReadTimeout(t *testing.T) {
 	cert, err := tls.X509KeyPair(test.TLSCertPub, test.TLSCertKey)
 	require.NoError(t, err)

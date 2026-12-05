@@ -192,7 +192,6 @@ func (c *Client) performSetup(ctx context.Context, path string) error {
 		if err != nil {
 			return err
 		}
-		defer bidiStream.Close() //nolint:errcheck
 
 		bidiStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
 		err = bidiStream.WriteMessage(&controlmessage.ClientSetup{Path: path})

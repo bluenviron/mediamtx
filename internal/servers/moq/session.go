@@ -394,7 +394,6 @@ func (s *session) runBidiStream(
 				return err
 			}
 
-			wstream.Close() //nolint:errcheck
 			return wstream.Drain()
 		}
 	}
