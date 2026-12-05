@@ -447,7 +447,7 @@ func TestClientControlMessageLogs(t *testing.T) {
 			messages: []string{
 				"[c->s] SETUP path=/test authority=",
 				"[s->c] SETUP path= authority=",
-				"[c->s] SUBSCRIBE requestID=1 namespace=[] trackName=test",
+				"[c->s] SUBSCRIBE requestID=0 namespace=[] trackName=test",
 				"[s->c] SUBSCRIBE_OK trackAlias=7",
 			},
 		},
@@ -457,7 +457,7 @@ func TestClientControlMessageLogs(t *testing.T) {
 			messages: []string{
 				"[c->s] SETUP path=/test authority=",
 				"[s->c] SETUP path= authority=",
-				"[c->s] PUBLISH requestID=1 namespace=[] trackName=test trackAlias=7",
+				"[c->s] PUBLISH requestID=0 namespace=[] trackName=test trackAlias=7",
 				"[s->c] REQUEST_OK",
 			},
 		},
@@ -572,7 +572,7 @@ func TestClientPublish(t *testing.T) {
 
 	select {
 	case req := <-server.publish:
-		require.Equal(t, uint64(1), req.message.RequestID)
+		require.Equal(t, uint64(0), req.message.RequestID)
 		require.Equal(t, "test", req.message.TrackName)
 		require.Equal(t, uint64(7), req.message.TrackAlias)
 		require.Equal(t, property.Properties{&ts}, req.message.TrackProperties)
@@ -585,5 +585,66 @@ func TestClientPublish(t *testing.T) {
 
 	case <-time.After(5 * time.Second):
 		t.Fatal("timeout waiting for published subgroup")
+	}
+}
+
+func TestClientRequestIDs(t *testing.T) {
+	cert, err := tls.X509KeyPair(test.TLSCertPub, test.TLSCertKey)
+	require.NoError(t, err)
+	listener, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		NextProtos:   []string{testVersion.String()},
+	}, nil)
+	require.NoError(t, err)
+	defer listener.Close() //nolint:errcheck
+
+	u, err := url.Parse("moqt://" + listener.Addr().String() + "/test")
+	require.NoError(t, err)
+	client := &moq.Client{
+		URL:       u,
+		TLSConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+		Log:       test.NilLogger,
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	initialized := make(chan error, 1)
+	go func() {
+		initialized <- client.Initialize(ctx)
+	}()
+
+	peer, err := listener.Accept(ctx)
+	require.NoError(t, err)
+	defer peer.CloseWithError(0, "") //nolint:errcheck
+
+	setupWriter, err := peer.OpenUniStreamSync(ctx)
+	require.NoError(t, err)
+	_, err = setupWriter.Write(controlmessage.Setup{}.Marshal(testVersion))
+	require.NoError(t, err)
+
+	require.NoError(t, <-initialized)
+	defer client.Close() //nolint:errcheck
+
+	// a client uses even request IDs, starting at 0 and increasing by 2.
+	for _, expected := range []uint64{0, 2, 4} {
+		subscribed := make(chan error, 1)
+		go func() {
+			subscribed <- client.Subscribe(ctx, "test", func(subgroup.Header, subgroup.Objects) error {
+				return nil
+			})
+		}()
+
+		bidi, err2 := peer.AcceptStream(ctx)
+		require.NoError(t, err2)
+		msg, err2 := controlmessage.Read(bidi, testVersion)
+		require.NoError(t, err2)
+		require.Equal(t, expected, msg.(*controlmessage.Subscribe).RequestID)
+
+		_, err2 = bidi.Write(controlmessage.RequestError{
+			Code:   controlmessage.RequestErrorCodeNotSupported,
+			Reason: "test",
+		}.Marshal(testVersion))
+		require.NoError(t, err2)
+		require.Error(t, <-subscribed)
 	}
 }
