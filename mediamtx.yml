@@ -108,9 +108,6 @@ authHTTPAddress:
 # openssl s_client -connect auth_http_domain:443 </dev/null 2>/dev/null \
 #   | openssl x509 -noout -fingerprint -sha256 | cut -d '=' -f 2 | tr -d ':'
 authHTTPFingerprint:
-# Actions to exclude from HTTP-based authentication.
-# Format is the same as the one of user permissions.
-authHTTPExclude: []
 
 # JWT-based authentication.
 # Users have to log in through an external identity server and obtain a JWT.
@@ -136,9 +133,6 @@ authJWTJWKS:
 authJWTJWKSFingerprint:
 # name of the claim that contains permissions.
 authJWTClaimKey: mediamtx_permissions
-# Actions to exclude from JWT-based authentication.
-# Format is the same as the one of user permissions.
-authJWTExclude: []
 # Expected issuer (iss) claim in the JWT. Leave empty to skip validation.
 authJWTIssuer:
 # Expected audience (aud) claim in the JWT. Leave empty to skip validation.
