@@ -226,6 +226,12 @@ func (c *conn) runPublish(errGroupCtx context.Context, errGroup *errgroup.Group,
 		return err
 	}
 
+	// the authentication can override the requested path
+	pathName := streamID.path
+	if res1.AuthRes.Path != "" {
+		pathName = res1.AuthRes.Path
+	}
+
 	if res1.AuthRes.ExpiresAt != nil {
 		errGroup.Go(func() error {
 			select {
@@ -297,7 +303,7 @@ func (c *conn) runPublish(errGroupCtx context.Context, errGroup *errgroup.Group,
 		ReplaceNTP:    true,
 		ConfToMatch:   res1.Conf,
 		AccessRequest: defs.PathAccessRequest{
-			Name:     streamID.path,
+			Name:     pathName,
 			Query:    streamID.query,
 			Publish:  true,
 			SkipAuth: true,
@@ -313,7 +319,7 @@ func (c *conn) runPublish(errGroupCtx context.Context, errGroup *errgroup.Group,
 
 	c.mutex.Lock()
 	c.state = defs.APISRTConnStatePublish
-	c.pathName = streamID.path
+	c.pathName = pathName
 	c.query = streamID.query
 	c.sconn = sconn
 	c.mutex.Unlock()
@@ -393,7 +399,7 @@ func (c *conn) runRead(errGroupCtx context.Context, errGroup *errgroup.Group, st
 
 	c.mutex.Lock()
 	c.state = defs.APISRTConnStateRead
-	c.pathName = streamID.path
+	c.pathName = res.Path.Name()
 	c.query = streamID.query
 	c.user = res.AuthRes.User
 	c.expiresAt = res.AuthRes.ExpiresAt

@@ -211,7 +211,7 @@ func (c *conn) runRead(errGroupCtx context.Context, errGroup *errgroup.Group) er
 
 	c.mutex.Lock()
 	c.state = defs.APIRTMPConnStateRead
-	c.pathName = pathName
+	c.pathName = res.Path.Name()
 	c.query = c.rconn.URL.RawQuery
 	c.user = res.AuthRes.User
 	c.expiresAt = res.AuthRes.ExpiresAt
@@ -295,6 +295,11 @@ func (c *conn) runPublish(errGroupCtx context.Context, errGroup *errgroup.Group)
 		}
 
 		return err
+	}
+
+	// the authentication can override the requested path
+	if res1.AuthRes.Path != "" {
+		pathName = res1.AuthRes.Path
 	}
 
 	if res1.AuthRes.ExpiresAt != nil {

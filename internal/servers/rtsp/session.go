@@ -56,6 +56,7 @@ type session struct {
 	uuid                        uuid.UUID
 	created                     time.Time
 	pathConf                    *conf.Path // record only
+	pathName                    string     // record: set by onAnnounce, play: set by onSetup
 	path                        defs.Path
 	stream                      *stream.Stream
 	rtspStream                  *gortsplib.ServerStream
@@ -228,6 +229,11 @@ func (s *session) onAnnounce(c *conn, ctx *gortsplib.ServerHandlerOnAnnounceCtx)
 	s.pathConf = res.Conf
 
 	s.mutex.Lock()
+	// the authentication can override the requested path
+	s.pathName = ctx.Path
+	if res.AuthRes.Path != "" {
+		s.pathName = res.AuthRes.Path
+	}
 	s.user = res.AuthRes.User
 	s.expiresAt = res.AuthRes.ExpiresAt
 	if s.expiresAt != nil {
@@ -329,6 +335,7 @@ func (s *session) onSetup(c *conn, ctx *gortsplib.ServerHandlerOnSetupCtx,
 		s.path = res.Path
 
 		s.mutex.Lock()
+		s.pathName = res.Path.Name()
 		s.user = res.AuthRes.User
 		s.expiresAt = res.AuthRes.ExpiresAt
 		if s.expiresAt != nil {
@@ -394,7 +401,7 @@ func (s *session) onRecord(_ *gortsplib.ServerHandlerOnRecordCtx) (*base.Respons
 					ReplaceNTP:    true,
 					ConfToMatch:   s.pathConf,
 					AccessRequest: defs.PathAccessRequest{
-						Name:     s.rsession.Path()[1:],
+						Name:     s.pathName,
 						Query:    s.rsession.Query(),
 						Publish:  true,
 						SkipAuth: true,
@@ -441,7 +448,7 @@ func (s *session) onRecord(_ *gortsplib.ServerHandlerOnRecordCtx) (*base.Respons
 		ReplaceNTP:    !s.pathConf.UseAbsoluteTimestamp,
 		ConfToMatch:   s.pathConf,
 		AccessRequest: defs.PathAccessRequest{
-			Name:      s.rsession.Path()[1:],
+			Name:      s.pathName,
 			Query:     s.rsession.Query(),
 			UserAgent: s.userAgent,
 			Publish:   true,
@@ -575,6 +582,9 @@ func (s *session) apiItem() *defs.APIRTSPSession {
 			}
 		}(),
 		Path: func() string {
+			if s.pathName != "" {
+				return s.pathName
+			}
 			pa := s.rsession.Path()
 			if len(pa) >= 1 {
 				return pa[1:]
