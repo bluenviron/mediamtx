@@ -165,12 +165,6 @@ func slugifyHeading(heading string) string {
 				prevHyphen = true
 			}
 
-		case r == '/':
-			if b.Len() > 0 && !prevHyphen {
-				b.WriteByte('-')
-				prevHyphen = true
-			}
-
 		case unicode.IsPunct(r) || unicode.IsSymbol(r):
 		}
 	}
