@@ -217,7 +217,6 @@ func (c *Client) performSetup(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	defer clientStream.Close() //nolint:errcheck
 
 	payload := controlmessage.Setup{}
 	if path != "" {

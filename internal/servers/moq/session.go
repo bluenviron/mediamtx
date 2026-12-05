@@ -239,7 +239,6 @@ func (s *session) runSetupWriter() error {
 	if err != nil {
 		return err
 	}
-	defer wstream.Close() //nolint:errcheck
 
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
 	return wstream.WriteMessage(&controlmessage.Setup{})
