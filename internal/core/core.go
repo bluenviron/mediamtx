@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -39,6 +41,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/servers/rtsp"
 	"github.com/bluenviron/mediamtx/internal/servers/srt"
 	"github.com/bluenviron/mediamtx/internal/servers/webrtc"
+	"github.com/bluenviron/mediamtx/internal/ui"
 	"github.com/bluenviron/mediamtx/internal/upgrade"
 )
 
@@ -201,6 +204,26 @@ func legacyAuthPathConfs(hasLegacyAuth bool, paths map[string]*conf.Path) map[st
 	return nil
 }
 
+func uiViews(views []conf.UIView) []ui.View {
+	ret := make([]ui.View, len(views))
+	for i, v := range views {
+		ret[i] = ui.View{Name: v.Name, Paths: v.Paths}
+	}
+	return ret
+}
+
+func portOfAddress(address string) int {
+	_, rawPort, err := net.SplitHostPort(address)
+	if err != nil {
+		return 0
+	}
+	port, err := strconv.Atoi(rawPort)
+	if err != nil {
+		return 0
+	}
+	return port
+}
+
 var cli struct {
 	Confpath     string `arg:"" default:""`
 	Version      bool   `help:"print version"`
@@ -232,6 +255,7 @@ type Core struct {
 	srtServer       *srt.Server
 	moqServer       *moq.Server
 	api             *api.API
+	ui              *ui.Server
 	confWatcher     *confwatcher.ConfWatcher
 
 	confMutex       sync.RWMutex
@@ -1060,6 +1084,56 @@ func (p *Core) createResources(initial bool) error {
 		p.api = i
 	}
 
+	if p.conf.UI && p.ui == nil {
+		i := &ui.Server{
+			Address:            p.conf.UIAddress,
+			ServerCert:         p.conf.UIServerCert,
+			ServerKey:          p.conf.UIServerKey,
+			ReadTimeout:        time.Duration(p.conf.ReadTimeout),
+			WriteTimeout:       time.Duration(p.conf.WriteTimeout),
+			UDPReadBufferSize:  p.conf.UDPReadBufferSize,
+			UDPWriteBufferSize: p.conf.UDPWriteBufferSize,
+			UDPMaxPayloadSize:  p.conf.UDPMaxPayloadSize,
+			DumpPackets:        p.conf.DumpPackets,
+			Parameters: ui.Parameters{
+				LiveProtocol: p.conf.UILiveProtocol,
+				Host:         p.conf.UIHost,
+				RTSPPort:     portOfAddress(p.conf.RTSPAddress),
+				RTMPPort:     portOfAddress(p.conf.RTMPAddress),
+				SRTPort:      portOfAddress(p.conf.SRTAddress),
+				Views:        uiViews(p.conf.UIViews),
+			},
+			Routes: make(map[string]http.Handler),
+			Parent: p,
+		}
+		if p.api != nil {
+			i.Routes["api"] = p.api.HTTPHandler()
+		}
+		if p.hlsServer != nil {
+			i.Routes["hls"] = p.hlsServer.HTTPHandler()
+		}
+		if p.webRTCServer != nil {
+			i.Routes["webrtc"] = p.webRTCServer.HTTPHandler()
+		}
+		if p.playbackServer != nil {
+			i.Routes["playback"] = p.playbackServer.HTTPHandler()
+		}
+		if p.pprof != nil {
+			i.Routes["pprof"] = p.pprof.HTTPHandler()
+		}
+		if p.metrics != nil {
+			i.Routes["metrics"] = p.metrics.HTTPHandler()
+		}
+		if p.moqServer != nil {
+			i.MoQ = p.moqServer
+		}
+		err = i.Initialize()
+		if err != nil {
+			return err
+		}
+		p.ui = i
+	}
+
 	if initial && p.confPath != "" {
 		cf := &confwatcher.ConfWatcher{FilePath: p.confPath}
 		err = cf.Initialize()
@@ -1380,6 +1454,31 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 	if newConf == nil && p.confWatcher != nil {
 		p.confWatcher.Close()
 		p.confWatcher = nil
+	}
+
+	if p.ui != nil && (newConf == nil ||
+		newConf.UI != p.conf.UI ||
+		newConf.UIAddress != p.conf.UIAddress ||
+		newConf.UIServerCert != p.conf.UIServerCert ||
+		newConf.UIServerKey != p.conf.UIServerKey ||
+		newConf.UILiveProtocol != p.conf.UILiveProtocol ||
+		newConf.UIHost != p.conf.UIHost ||
+		!reflect.DeepEqual(newConf.UIViews, p.conf.UIViews) ||
+		newConf.RTSPAddress != p.conf.RTSPAddress ||
+		newConf.RTMPAddress != p.conf.RTMPAddress ||
+		newConf.SRTAddress != p.conf.SRTAddress ||
+		newConf.ReadTimeout != p.conf.ReadTimeout ||
+		newConf.WriteTimeout != p.conf.WriteTimeout ||
+		newConf.DumpPackets != p.conf.DumpPackets ||
+		((p.conf.API || newConf.API) && closeAPI) ||
+		((p.conf.Metrics || newConf.Metrics) && closeMetrics) ||
+		((p.conf.PPROF || newConf.PPROF) && closePPROF) ||
+		((p.conf.Playback || newConf.Playback) && closePlaybackServer) ||
+		((p.conf.HLS || newConf.HLS) && closeHLSServer) ||
+		((p.conf.WebRTC || newConf.WebRTC) && closeWebRTCServer) ||
+		((p.conf.MoQ || newConf.MoQ) && closeMoQServer)) {
+		p.ui.Close()
+		p.ui = nil
 	}
 
 	if p.api != nil {
