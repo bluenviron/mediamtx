@@ -255,7 +255,6 @@ func (s *testMoqServer) writeSetup(conn *quic.Conn) error {
 	}
 
 	_, err = setupWriter.Write(controlmessage.Setup{}.Marshal(version.Draft19))
-	setupWriter.Close() //nolint:errcheck
 	return err
 }
 
@@ -368,52 +367,88 @@ func TestClientSetupReadTimeout(t *testing.T) {
 	}
 }
 
-func TestClientSetupStreamStaysOpen(t *testing.T) {
-	cert, err := tls.X509KeyPair(test.TLSCertPub, test.TLSCertKey)
-	require.NoError(t, err)
-	listener, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{
-		Certificates: []tls.Certificate{cert},
-		NextProtos:   []string{testVersion.String()},
-	}, nil)
-	require.NoError(t, err)
-	defer listener.Close() //nolint:errcheck
+func TestClientSetupStream(t *testing.T) {
+	for _, ca := range []version.Version{version.Draft16, testVersion} {
+		t.Run(ca.String(), func(t *testing.T) {
+			cert, err := tls.X509KeyPair(test.TLSCertPub, test.TLSCertKey)
+			require.NoError(t, err)
+			listener, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{
+				Certificates: []tls.Certificate{cert},
+				NextProtos:   []string{ca.String()},
+			}, nil)
+			require.NoError(t, err)
+			defer listener.Close() //nolint:errcheck
 
-	u, err := url.Parse("moqt://" + listener.Addr().String() + "/test")
-	require.NoError(t, err)
-	client := &moq.Client{
-		URL:       u,
-		TLSConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
-		Log:       test.NilLogger,
+			u, err := url.Parse("moqt://" + listener.Addr().String() + "/test")
+			require.NoError(t, err)
+			client := &moq.Client{
+				URL:       u,
+				TLSConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+				Log:       test.NilLogger,
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			result := make(chan error, 1)
+			go func() {
+				result <- client.Initialize(ctx)
+			}()
+
+			peer, err := listener.Accept(ctx)
+			require.NoError(t, err)
+			defer peer.CloseWithError(0, "") //nolint:errcheck
+
+			var setupReader interface {
+				io.Reader
+				SetReadDeadline(time.Time) error
+			}
+			var setupWriter io.Closer
+
+			if ca == version.Draft16 {
+				var bidi *quic.Stream
+				bidi, err = peer.AcceptStream(ctx)
+				require.NoError(t, err)
+				_, err = controlmessage.Read(bidi, ca)
+				require.NoError(t, err)
+				_, err = bidi.Write(controlmessage.ServerSetup{}.Marshal(ca))
+				require.NoError(t, err)
+				setupReader = bidi
+				setupWriter = bidi
+			} else {
+				var w *quic.SendStream
+				w, err = peer.OpenUniStreamSync(ctx)
+				require.NoError(t, err)
+				_, err = w.Write(controlmessage.Setup{}.Marshal(ca))
+				require.NoError(t, err)
+
+				var r *quic.ReceiveStream
+				r, err = peer.AcceptUniStream(ctx)
+				require.NoError(t, err)
+				_, err = controlmessage.Read(r, ca)
+				require.NoError(t, err)
+				setupReader = r
+				setupWriter = w
+			}
+
+			require.NoError(t, <-result)
+			defer client.Close() //nolint:errcheck
+
+			// the SETUP stream must stay open for the whole session.
+			setupReader.SetReadDeadline(time.Now().Add(200 * time.Millisecond)) //nolint:errcheck
+			_, err = setupReader.Read(make([]byte, 1))
+			require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+
+			// closing the SETUP stream must terminate the session.
+			setupWriter.Close() //nolint:errcheck
+
+			select {
+			case err = <-client.Errors():
+				require.EqualError(t, err, "SETUP stream closed")
+			case <-ctx.Done():
+				t.Fatal("client did not terminate")
+			}
+		})
 	}
-
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	result := make(chan error, 1)
-	go func() {
-		result <- client.Initialize(ctx)
-	}()
-
-	peer, err := listener.Accept(ctx)
-	require.NoError(t, err)
-	defer peer.CloseWithError(0, "") //nolint:errcheck
-
-	setupWriter, err := peer.OpenUniStreamSync(ctx)
-	require.NoError(t, err)
-	_, err = setupWriter.Write(controlmessage.Setup{}.Marshal(testVersion))
-	require.NoError(t, err)
-
-	setupReader, err := peer.AcceptUniStream(ctx)
-	require.NoError(t, err)
-	_, err = controlmessage.Read(setupReader, testVersion)
-	require.NoError(t, err)
-
-	require.NoError(t, <-result)
-	defer client.Close() //nolint:errcheck
-
-	// the control stream must stay open for the whole session.
-	setupReader.SetReadDeadline(time.Now().Add(200 * time.Millisecond)) //nolint:errcheck
-	_, err = setupReader.Read(make([]byte, 1))
-	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 }
 
 func TestClientProtocols(t *testing.T) {

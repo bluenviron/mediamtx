@@ -184,6 +184,7 @@ type Client struct {
 	tracks       map[uint64]func(h subgroup.Header, objs subgroup.Objects) error
 	err          chan error
 	acceptorDone chan struct{}
+	setupDone    chan struct{}
 }
 
 func (c *Client) performSetup(ctx context.Context, path string) error {
@@ -192,7 +193,6 @@ func (c *Client) performSetup(ctx context.Context, path string) error {
 		if err != nil {
 			return err
 		}
-		defer bidiStream.Close() //nolint:errcheck
 
 		bidiStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
 		err = bidiStream.WriteMessage(&controlmessage.ClientSetup{Path: path})
@@ -210,6 +210,8 @@ func (c *Client) performSetup(ctx context.Context, path string) error {
 			return fmt.Errorf("unexpected setup response: %T", msg)
 		}
 
+		bidiStream.SetReadDeadline(time.Time{}) //nolint:errcheck
+		go c.runSetupReader(bidiStream.Drain)
 		return nil
 	}
 
@@ -243,7 +245,16 @@ func (c *Client) performSetup(ctx context.Context, path string) error {
 		return fmt.Errorf("unexpected setup response: %T", msg)
 	}
 
+	serverStream.SetReadDeadline(time.Time{}) //nolint:errcheck
+	go c.runSetupReader(serverStream.Drain)
 	return nil
+}
+
+func (c *Client) runSetupReader(drain func() error) {
+	defer close(c.setupDone)
+
+	drain() //nolint:errcheck
+	c.sendError(fmt.Errorf("SETUP stream closed"))
 }
 
 // RemoteAddr returns the remote address of the connection.
@@ -297,6 +308,9 @@ func (c *Client) Initialize(ctx context.Context) error {
 		}
 	}
 
+	c.err = make(chan error, 1)
+	c.setupDone = make(chan struct{})
+
 	err := c.performSetup(ctx, expectedSetupPath(transport, c.URL))
 	if err != nil {
 		c.conn.CloseWithError(0, "")
@@ -306,7 +320,6 @@ func (c *Client) Initialize(ctx context.Context) error {
 
 	c.nextRequestID = 1
 	c.tracks = make(map[uint64]func(h subgroup.Header, objs subgroup.Objects) error)
-	c.err = make(chan error, 1)
 	c.acceptorDone = make(chan struct{})
 
 	return nil
@@ -316,6 +329,7 @@ func (c *Client) Initialize(ctx context.Context) error {
 func (c *Client) Close() error {
 	if c.conn != nil {
 		c.conn.CloseWithError(0, "")
+		<-c.setupDone
 	}
 
 	if c.acceptorStarted {
