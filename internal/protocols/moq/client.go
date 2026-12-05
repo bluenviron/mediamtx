@@ -305,7 +305,8 @@ func (c *Client) Initialize(ctx context.Context) error {
 		return err
 	}
 
-	c.nextRequestID = 1
+	// clients use even request IDs, starting at 0.
+	c.nextRequestID = 0
 	c.tracks = make(map[uint64]func(h subgroup.Header, objs subgroup.Objects) error)
 	c.err = make(chan error, 1)
 	c.acceptorDone = make(chan struct{})
@@ -405,7 +406,7 @@ func (c *Client) Subscribe(
 	onSubGroup func(h subgroup.Header, objs subgroup.Objects) error,
 ) error {
 	requestID := c.nextRequestID
-	c.nextRequestID++
+	c.nextRequestID += 2
 
 	c.tracksMutex.Lock()
 	defer c.tracksMutex.Unlock()
@@ -481,7 +482,7 @@ func (c *Client) Publish(
 	}
 
 	requestID := c.nextRequestID
-	c.nextRequestID++
+	c.nextRequestID += 2
 
 	bidi.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
 	err = bidi.WriteMessage(&controlmessage.Publish{
