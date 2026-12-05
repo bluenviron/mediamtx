@@ -68,7 +68,7 @@ func (a *API) onConfigPathsAdd(ctx *gin.Context) { //nolint:dupl
 		return
 	}
 
-	err = a.Parent.APIConfigPathsAdd(a.ctx, confName, p)
+	err = a.Parent.APIConfigPathsAdd(ctx.Request.Context(), confName, p)
 	if err != nil {
 		a.writeConfigWriteError(ctx, err)
 		return
@@ -91,7 +91,7 @@ func (a *API) onConfigPathsPatch(ctx *gin.Context) { //nolint:dupl
 		return
 	}
 
-	err = a.Parent.APIConfigPathsPatch(a.ctx, confName, p)
+	err = a.Parent.APIConfigPathsPatch(ctx.Request.Context(), confName, p)
 	if err != nil {
 		a.writeConfigWriteError(ctx, err)
 		return
@@ -114,7 +114,7 @@ func (a *API) onConfigPathsReplace(ctx *gin.Context) { //nolint:dupl
 		return
 	}
 
-	err = a.Parent.APIConfigPathsReplace(a.ctx, confName, p)
+	err = a.Parent.APIConfigPathsReplace(ctx.Request.Context(), confName, p)
 	if err != nil {
 		a.writeConfigWriteError(ctx, err)
 		return
@@ -130,7 +130,7 @@ func (a *API) onConfigPathsDelete(ctx *gin.Context) {
 		return
 	}
 
-	err := a.Parent.APIConfigPathsDelete(a.ctx, confName)
+	err := a.Parent.APIConfigPathsDelete(ctx.Request.Context(), confName)
 	if err != nil {
 		a.writeConfigWriteError(ctx, err)
 		return
