@@ -771,6 +771,16 @@ func TestConfErrors(t *testing.T) {
 			`invalid 'srtReadPassphrase': must be between 10 and 79 characters`,
 		},
 		{
+			"invalid user srt passphrase",
+			"authInternalUsers:\n" +
+				"- user: myuser\n" +
+				"  pass: mypass\n" +
+				"  srtPassphrase: a\n" +
+				"  permissions:\n" +
+				"  - action: publish\n",
+			`invalid 'srtPassphrase': must be between 10 and 79 characters`,
+		},
+		{
 			"srt publish passphrase with non-publisher source",
 			"paths:\n  mypath:\n    source: rtsp://localhost/stream\n    srtPublishPassphrase: longenough\n",
 			"'srtPublishPassphrase' can only be used when source is 'publisher'",

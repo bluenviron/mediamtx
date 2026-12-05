@@ -1089,12 +1089,20 @@ func (conf *Conf) validate(l logger.Writer) error {
 		if err := checkNotRedacted(string(u.Pass)); err != nil {
 			return fmt.Errorf("'pass' %w", err)
 		}
+
+		if err := checkNotRedacted(u.SRTPassphrase); err != nil {
+			return fmt.Errorf("'srtPassphrase' %w", err)
+		}
 	}
 
 	if conf.AuthMethod == AuthMethodInternal && !conf.HasDeprecatedCredentials {
 		for _, u := range conf.AuthInternalUsers {
 			if err := validateInternalAuthCredentials(u.User, u.Pass, digest); err != nil {
 				return err
+			}
+
+			if err := checkSRTPassphrase(u.SRTPassphrase); err != nil {
+				return fmt.Errorf("invalid 'srtPassphrase': %w", err)
 			}
 		}
 	}
@@ -1266,6 +1274,9 @@ func (conf *Conf) PatchInternalUser(index int, optUser *OptionalAuthInternalUser
 	}
 	if optUser.IPs != nil {
 		current.IPs = *optUser.IPs
+	}
+	if optUser.SRTPassphrase != nil {
+		current.SRTPassphrase = *optUser.SRTPassphrase
 	}
 	if optUser.Permissions != nil {
 		current.Permissions = *optUser.Permissions
