@@ -102,6 +102,9 @@ func performWTSetup(ctx context.Context, t *testing.T, sx *webtransport.Session,
 
 	_, err = clientSetup.Write(controlmessage.Setup{}.Marshal(versio))
 	require.NoError(t, err)
+	if versio < version.Draft23 {
+		require.NoError(t, clientSetup.Close())
+	}
 }
 
 type receivedSubGroup struct {
@@ -287,6 +290,11 @@ func TestServer(t *testing.T) {
 			name:            "draft-22",
 			clientProtocols: []version.Version{version.Draft22},
 			expectedVersion: version.Draft22,
+		},
+		{
+			name:            "draft-23-preferred",
+			clientProtocols: []version.Version{version.Draft22, version.Draft23},
+			expectedVersion: version.Draft23,
 		},
 		{
 			name:            "draft-19-preferred",
@@ -599,8 +607,13 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 			expectedVersion: version.Draft22,
 		},
 		{
+			name:            "draft-23-preferred",
+			clientProtocols: []version.Version{version.Draft22, version.Draft23},
+			expectedVersion: version.Draft23,
+		},
+		{
 			name:            "default",
-			expectedVersion: version.Draft22,
+			expectedVersion: version.Draft23,
 		},
 		{
 			name:            "legacy-catalog",
@@ -1113,7 +1126,7 @@ func TestServerErrorUnsupportedVersion(t *testing.T) {
 			EnableDatagrams:                  true,
 			EnableStreamResetPartialDelivery: true,
 		},
-		ApplicationProtocols: []string{"moqt-23"},
+		ApplicationProtocols: []string{"moqt-24"},
 	}
 	defer d.Close() //nolint:errcheck
 
