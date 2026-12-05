@@ -53,10 +53,10 @@ func (m *SubscribeOk) unmarshal(buf []byte, version version.Version) error {
 	return m.TrackProperties.Unmarshal(buf)
 }
 
-func (m SubscribeOk) marshalSize() int {
+func (m SubscribeOk) marshalSize(versio version.Version) int {
 	payloadSize := varint.Varint(m.TrackAlias).MarshalSize() +
 		varint.Varint(len(m.Parameters)).MarshalSize() +
-		m.Parameters.MarshalSize() +
+		m.Parameters.MarshalSize(versio) +
 		m.TrackProperties.MarshalSize()
 
 	return marshalTypeAndPayloadSizeSize(typeSubscribeOk) + payloadSize
@@ -65,7 +65,7 @@ func (m SubscribeOk) marshalSize() int {
 func (m SubscribeOk) marshalTo(buf []byte, versio version.Version) int {
 	payloadSize := varint.Varint(m.TrackAlias).MarshalSize() +
 		varint.Varint(len(m.Parameters)).MarshalSize() +
-		m.Parameters.MarshalSize() +
+		m.Parameters.MarshalSize(versio) +
 		m.TrackProperties.MarshalSize()
 
 	n := marshalTypeAndPayloadSize(typeSubscribeOk, payloadSize, buf)
@@ -79,7 +79,7 @@ func (m SubscribeOk) marshalTo(buf []byte, versio version.Version) int {
 
 // Marshal implements Message.
 func (m SubscribeOk) Marshal(versio version.Version) []byte {
-	buf := make([]byte, m.marshalSize())
+	buf := make([]byte, m.marshalSize(versio))
 	m.marshalTo(buf, versio)
 	return buf
 }

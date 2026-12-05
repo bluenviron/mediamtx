@@ -9,10 +9,16 @@ import (
 
 const typeLargestObject = 0x09
 
-// LargestObject is the largest location in a track.
+// LargestObject is the LARGEST_OBJECT parameter.
+// It contains the largest Location in the track.
 // spec:
-// * draft-16, section 9.2.2.7
-// * draft-22, section 9.20.17
+// * draft-16, section 9.2.2.7: length-prefixed Location, RFC 9000 varints
+// * draft-17, section 9.3.9: Location, varints without the 7-byte form
+// * draft-18, section 10.2.11: Location
+// * draft-19, section 10.2.16: Location
+// * draft-20, section 10.2.17: Location
+// * draft-21, section 9.20.18: Location
+// * draft-22, section 9.20.17: Location
 type LargestObject struct {
 	Group  uint64
 	Object uint64
@@ -24,38 +30,37 @@ func (*LargestObject) paramType() uint64 { return typeLargestObject }
 
 func (p *LargestObject) unmarshal(buf []byte, versio version.Version) (int, error) {
 	n := 0
-	end := len(buf)
 
-	// draft-16 prefixes the location with its length.
+	// in draft-16, parameters with an odd type are prefixed by their length.
 	if versio == version.Draft16 {
 		var length varint.Varint
-		used, err := length.Unmarshal(buf)
+		var err error
+		n, err = length.UnmarshalVersion(buf, versio)
 		if err != nil {
 			return 0, err
 		}
-		n = used
 		if uint64(len(buf[n:])) < uint64(length) {
 			return 0, fmt.Errorf("invalid largest object length: %d", length)
 		}
-		end = n + int(length)
+		buf = buf[:n+int(length)]
 	}
 
 	var group varint.Varint
-	used, err := group.Unmarshal(buf[n:end])
+	used, err := group.UnmarshalVersion(buf[n:], versio)
 	if err != nil {
 		return 0, err
 	}
 	n += used
 
 	var object varint.Varint
-	used, err = object.Unmarshal(buf[n:end])
+	used, err = object.UnmarshalVersion(buf[n:], versio)
 	if err != nil {
 		return 0, err
 	}
 	n += used
 
-	if versio == version.Draft16 && n != end {
-		return 0, fmt.Errorf("invalid largest object length")
+	if versio == version.Draft16 && n != len(buf) {
+		return 0, fmt.Errorf("largest object length does not match its content")
 	}
 
 	p.Group = uint64(group)
@@ -63,10 +68,15 @@ func (p *LargestObject) unmarshal(buf []byte, versio version.Version) (int, erro
 	return n, nil
 }
 
+func (p LargestObject) locationSize(versio version.Version) int {
+	return varint.Varint(p.Group).MarshalSizeVersion(versio) +
+		varint.Varint(p.Object).MarshalSizeVersion(versio)
+}
+
 func (p LargestObject) marshalSize(versio version.Version) int {
-	n := varint.Varint(p.Group).MarshalSize() + varint.Varint(p.Object).MarshalSize()
+	n := p.locationSize(versio)
 	if versio == version.Draft16 {
-		n += varint.Varint(n).MarshalSize()
+		n += varint.Varint(n).MarshalSizeVersion(versio)
 	}
 	return n
 }
@@ -74,10 +84,9 @@ func (p LargestObject) marshalSize(versio version.Version) int {
 func (p LargestObject) marshalTo(buf []byte, versio version.Version) int {
 	n := 0
 	if versio == version.Draft16 {
-		size := varint.Varint(p.Group).MarshalSize() + varint.Varint(p.Object).MarshalSize()
-		n += varint.Varint(size).MarshalTo(buf)
+		n = varint.Varint(p.locationSize(versio)).MarshalToVersion(buf, versio)
 	}
-	n += varint.Varint(p.Group).MarshalTo(buf[n:])
-	n += varint.Varint(p.Object).MarshalTo(buf[n:])
+	n += varint.Varint(p.Group).MarshalToVersion(buf[n:], versio)
+	n += varint.Varint(p.Object).MarshalToVersion(buf[n:], versio)
 	return n
 }

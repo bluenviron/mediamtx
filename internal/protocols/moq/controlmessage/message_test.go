@@ -265,6 +265,27 @@ func TestVersionedSubscribeParameters(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestVersionedLargestObject(t *testing.T) {
+	for _, ca := range []struct {
+		versio  version.Version
+		encoded []byte
+	}{
+		{version.Draft16, []byte{0x04, 0x00, 0x07, 0x01, 0x01, 0x09, 0x03, 0x40, 0xff, 0x05}},
+		{version.Draft17, []byte{0x04, 0x00, 0x06, 0x01, 0x01, 0x09, 0x80, 0xff, 0x05}},
+		{version.Draft22, []byte{0x04, 0x00, 0x06, 0x01, 0x01, 0x09, 0x80, 0xff, 0x05}},
+	} {
+		t.Run(ca.versio.String(), func(t *testing.T) {
+			msg, err := controlmessage.Read(bytes.NewReader(ca.encoded), ca.versio)
+			require.NoError(t, err)
+			require.Equal(t, &controlmessage.SubscribeOk{
+				TrackAlias: 1,
+				Parameters: parameter.Parameters{&parameter.LargestObject{Group: 255, Object: 5}},
+			}, msg)
+			require.Equal(t, ca.encoded, msg.Marshal(ca.versio))
+		})
+	}
+}
+
 func TestMarshal(t *testing.T) {
 	for _, ca := range cases {
 		t.Run(ca.name, func(t *testing.T) {

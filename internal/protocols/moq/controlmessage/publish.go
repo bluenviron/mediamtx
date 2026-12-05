@@ -87,13 +87,13 @@ func (m *Publish) unmarshal(buf []byte, version version.Version) error {
 	return m.TrackProperties.Unmarshal(buf)
 }
 
-func (m Publish) marshalSize() int {
+func (m Publish) marshalSize(versio version.Version) int {
 	payloadSize := varint.Varint(m.RequestID).MarshalSize() +
 		m.Namespace.MarshalSize() +
 		varint.Varint(len(m.TrackName)).MarshalSize() + len(m.TrackName) +
 		varint.Varint(m.TrackAlias).MarshalSize() +
 		varint.Varint(len(m.Parameters)).MarshalSize() +
-		m.Parameters.MarshalSize() +
+		m.Parameters.MarshalSize(versio) +
 		m.TrackProperties.MarshalSize()
 
 	return marshalTypeAndPayloadSizeSize(typePublish) + payloadSize
@@ -105,7 +105,7 @@ func (m Publish) marshalTo(buf []byte, versio version.Version) int {
 		varint.Varint(len(m.TrackName)).MarshalSize() + len(m.TrackName) +
 		varint.Varint(m.TrackAlias).MarshalSize() +
 		varint.Varint(len(m.Parameters)).MarshalSize() +
-		m.Parameters.MarshalSize() +
+		m.Parameters.MarshalSize(versio) +
 		m.TrackProperties.MarshalSize()
 
 	n := marshalTypeAndPayloadSize(typePublish, payloadSize, buf)
@@ -124,7 +124,7 @@ func (m Publish) marshalTo(buf []byte, versio version.Version) int {
 
 // Marshal implements Message.
 func (m Publish) Marshal(versio version.Version) []byte {
-	buf := make([]byte, m.marshalSize())
+	buf := make([]byte, m.marshalSize(versio))
 	m.marshalTo(buf, versio)
 	return buf
 }
