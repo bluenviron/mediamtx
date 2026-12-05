@@ -22,6 +22,10 @@ jobs:
 
       - run: make binaries
 
+      - run: make debs
+
+      - run: cp debs/*.deb binaries/
+
       - run: cd binaries && sha256sum -b * > checksums.sha256
 
       - uses: actions/attest@v4.2.2

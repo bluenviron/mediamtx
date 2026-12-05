@@ -1,0 +1,36 @@
+name: mediamtx
+arch: ${DEB_ARCH}
+platform: linux
+version: ${DEB_VERSION}
+release: "1"
+section: video
+priority: optional
+maintainer: bluenviron <noreply@github.com>
+description: |
+  Ready-to-use SRT / WebRTC / RTSP / RTMP / LL-HLS media server and media proxy.
+vendor: bluenviron
+homepage: https://github.com/bluenviron/mediamtx
+license: MIT
+suggests:
+  - ffmpeg
+contents:
+  - src: tmp-deb/mediamtx
+    dst: /usr/bin/mediamtx
+    file_info:
+      mode: 0755
+  - src: tmp-deb/mediamtx.yml
+    dst: /etc/mediamtx/mediamtx.yml
+    type: config|noreplace
+    file_info:
+      mode: 0644
+  - src: scripts/deb-packaging/mediamtx.service
+    dst: /usr/lib/systemd/system/mediamtx.service
+    file_info:
+      mode: 0644
+  - src: tmp-deb/LICENSE
+    dst: /usr/share/doc/mediamtx/copyright
+    file_info:
+      mode: 0644
+scripts:
+  postinstall: scripts/deb-packaging/postinst
+  preremove: scripts/deb-packaging/prerm
