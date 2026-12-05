@@ -23,9 +23,72 @@ var headersToRedact = map[string]struct{}{
 	"X-Auth-Token":        {},
 }
 
-type replayBody struct {
-	io.Reader
-	io.Closer
+func linkClosingQuote(s string, start int) int {
+	for i := start; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '"':
+			return i
+		}
+	}
+	return len(s)
+}
+
+func linkFieldEnd(s string) int {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '<':
+			end := strings.IndexByte(s[i+1:], '>')
+			if end < 0 {
+				return len(s)
+			}
+			i += end + 1
+		case '"':
+			i = linkClosingQuote(s, i+1)
+		case ';', ',':
+			return i
+		}
+	}
+	return len(s)
+}
+
+func linkParameterForLog(param string) string {
+	name, value, ok := strings.Cut(param, "=")
+	name = strings.Trim(name, " \t")
+	if !ok || (!strings.EqualFold(name, "username") && !strings.EqualFold(name, "credential")) {
+		return param
+	}
+
+	value = strings.TrimLeft(value, " \t")
+	start := len(param) - len(value)
+	if strings.HasPrefix(value, `"`) {
+		end := linkClosingQuote(value, 1)
+		return param[:start+1] + redactedCredential + value[end:]
+	}
+
+	end := len(strings.TrimRight(value, " \t"))
+	return param[:start] + redactedCredential + value[end:]
+}
+
+func linkForLog(value string) string {
+	var out strings.Builder
+	isParameter := false
+	for value != "" {
+		end := linkFieldEnd(value)
+		field := value[:end]
+		if isParameter {
+			field = linkParameterForLog(field)
+		}
+		out.WriteString(field)
+		if end == len(value) {
+			break
+		}
+		out.WriteByte(value[end])
+		isParameter = value[end] == ';'
+		value = value[end+1:]
+	}
+	return out.String()
 }
 
 func valueOrDefault(value, def string) string {
@@ -49,6 +112,8 @@ func headerForLog(h http.Header) string {
 		for _, v := range h[k] {
 			if _, ok := headersToRedact[k]; ok {
 				v = redactedCredential
+			} else if strings.EqualFold(k, "Link") {
+				v = linkForLog(v)
 			}
 			fmt.Fprintf(&b, "%s: %s\r\n", k, v)
 		}
@@ -117,4 +182,9 @@ func RequestForLog(req *http.Request) string {
 	b.Write(capped)
 
 	return b.String()
+}
+
+type replayBody struct {
+	io.Reader
+	io.Closer
 }
