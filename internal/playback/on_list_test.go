@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/auth"
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/playback"
+	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 	"github.com/bluenviron/mediamtx/internal/test"
 )
 
@@ -366,6 +368,46 @@ func TestOnListCachedDuration(t *testing.T) {
 				url.QueryEscape(time.Date(2008, 11, 7, 11, 22, 0, 500000000, time.Local).Format(time.RFC3339Nano)),
 		},
 	}, out)
+}
+
+func TestOnListMounted(t *testing.T) {
+	dir := t.TempDir()
+	writeSegment1(t, filepath.Join(dir, "2008-11-07_11-22-00-500000.mp4"))
+
+	s := &playback.Server{
+		Address:      "127.0.0.1:0",
+		ReadTimeout:  conf.Duration(10 * time.Second),
+		WriteTimeout: conf.Duration(10 * time.Second),
+		PathConfs: map[string]*conf.Path{
+			"mypath": {
+				Name:         "mypath",
+				RecordPath:   filepath.Join(dir, "%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			},
+		},
+		AuthManager: test.NilAuthManager,
+		Parent:      test.NilLogger,
+	}
+	require.NoError(t, s.Initialize())
+	defer s.Close()
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "https://example.com:8050/list?path=mypath", nil)
+	req.Header.Set("X-Forwarded-Proto", "http")
+	s.HTTPHandler().ServeHTTP(w, httpp.WithPathPrefix(req, "/playback"))
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var out []struct {
+		URL string `json:"url"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+	require.Len(t, out, 1)
+	u, err := url.Parse(out[0].URL)
+	require.NoError(t, err)
+	require.Equal(t, "https", u.Scheme)
+	require.Equal(t, "example.com:8050", u.Host)
+	require.Equal(t, "/playback/get", u.Path)
+	require.Equal(t, "mypath", u.Query().Get("path"))
 }
 
 func TestOnListXForwardedProto(t *testing.T) {

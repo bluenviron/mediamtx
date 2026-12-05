@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -181,6 +182,35 @@ func validateInternalAuthCredentials(user HashableCredential, pass HashableCrede
 	return nil
 }
 
+func validateUIViews(views []UIView) error {
+	names := make(map[string]struct{}, len(views))
+
+	for _, view := range views {
+		if view.Name == "" {
+			return fmt.Errorf("uiViews: view name is empty")
+		}
+		if view.Name == "all" {
+			return fmt.Errorf("uiViews: view name 'all' is reserved")
+		}
+		if _, ok := names[view.Name]; ok {
+			return fmt.Errorf("uiViews: duplicate view name '%s'", view.Name)
+		}
+		names[view.Name] = struct{}{}
+	}
+
+	return nil
+}
+
+func validateUIParameters(conf *Conf) error {
+	switch conf.UILiveProtocol {
+	case "moq", "hls", "webrtc":
+	default:
+		return fmt.Errorf("invalid uiLiveProtocol: '%s'", conf.UILiveProtocol)
+	}
+
+	return validateUIViews(conf.UIViews)
+}
+
 func deepClone(rv reflect.Value) reflect.Value {
 	switch rv.Kind() {
 	case reflect.Pointer:
@@ -305,6 +335,17 @@ type Conf struct {
 	AuthJWTInHTTPQuery        *bool                         `json:"authJWTInHTTPQuery,omitempty" deprecated:"true"`
 	AuthJWTIssuer             string                        `json:"authJWTIssuer"`
 	AuthJWTAudience           string                        `json:"authJWTAudience"`
+
+	// Web UI
+	UI           bool   `json:"ui"`
+	UIAddress    string `json:"uiAddress"`
+	UIServerKey  string `json:"uiServerKey"`
+	UIServerCert string `json:"uiServerCert"`
+
+	// Web UI parameters passed to the browser.
+	UILiveProtocol string   `json:"uiLiveProtocol"`
+	UIHost         string   `json:"uiHost"`
+	UIViews        []UIView `json:"uiViews"`
 
 	// Control API
 	API               bool       `json:"api"`
@@ -480,6 +521,12 @@ func (conf *Conf) setDefaults() {
 	conf.AuthMethod = AuthMethodInternal
 	conf.AuthInternalUsers = deepClone(reflect.ValueOf(defaultAuthInternalUsers)).Interface().([]AuthInternalUser)
 	conf.AuthJWTClaimKey = "mediamtx_permissions"
+
+	// Web UI
+	conf.UIAddress = ":8050"
+	conf.UIServerKey = "auto.key"
+	conf.UIServerCert = "auto.crt"
+	conf.UILiveProtocol = "moq"
 
 	// Control API
 	conf.APIAddress = ":9997"
@@ -714,6 +761,26 @@ func (conf *Conf) validate(l logger.Writer) error {
 		conf.HasDeprecatedCredentials = true
 	} else {
 		conf.HasDeprecatedCredentials = false
+	}
+
+	// Web UI
+
+	if conf.UI {
+		if !conf.API || !conf.PPROF || !conf.Playback {
+			return fmt.Errorf("'ui' requires 'api', 'pprof' and 'playback' to be enabled")
+		}
+		if conf.UIAddress == "" {
+			return fmt.Errorf("'uiAddress' must be set when UI is enabled")
+		}
+		_, rawPort, err := net.SplitHostPort(conf.UIAddress)
+		port, portErr := strconv.ParseUint(rawPort, 10, 16)
+		if err != nil || portErr != nil || port == 0 {
+			return fmt.Errorf("'uiAddress' must contain a fixed port")
+		}
+	}
+
+	if err := validateUIParameters(conf); err != nil {
+		return err
 	}
 
 	// Control API (deprecated params)
