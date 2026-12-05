@@ -1,9 +1,20 @@
-package forward
+package forward_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/bluenviron/gortsplib/v5/pkg/description"
+	"github.com/bluenviron/gortsplib/v5/pkg/format"
 	"github.com/stretchr/testify/require"
+
+	"github.com/bluenviron/mediamtx/internal/conf"
+	"github.com/bluenviron/mediamtx/internal/forward"
+	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/stream"
+	"github.com/bluenviron/mediamtx/internal/test"
 )
 
 func TestDestProtocol(t *testing.T) {
@@ -54,12 +65,32 @@ func TestDestProtocol(t *testing.T) {
 		},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
-			require.Equal(t, ca.expected, string(destProtocol(ca.dest)))
+			m := &forward.Manager{
+				Forward: conf.Forward{{Dest: ca.dest}},
+				Parent:  test.NilLogger,
+			}
+			m.Initialize()
+
+			items := m.APIList().Items
+			require.Len(t, items, 1)
+			require.Equal(t, ca.expected, string(items[0].Protocol))
 		})
 	}
 }
 
 func TestResolveDest(t *testing.T) {
+	strm := &stream.Stream{
+		OrigDesc: &description.Session{Medias: []*description.Media{{
+			Type:    description.MediaTypeVideo,
+			Formats: []format.Format{test.FormatH264},
+		}}},
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1462,
+		Parent:            test.NilLogger,
+	}
+	require.NoError(t, strm.Initialize())
+	defer strm.Close()
+
 	for _, ca := range []struct {
 		name     string
 		dest     string
@@ -69,28 +100,166 @@ func TestResolveDest(t *testing.T) {
 	}{
 		{
 			name:     "path substitution",
-			dest:     "rtmp://example.com/live/$MTX_PATH",
+			dest:     "rtmp://127.0.0.1:0/live/$MTX_PATH",
 			pathName: "stream",
-			expected: "rtmp://example.com/live/stream",
+			expected: "rtmp://127.0.0.1:0/live/stream",
 		},
 		{
 			name:     "multi digit group substitution",
-			dest:     "rtmp://example.com/live/$G10",
+			dest:     "rtmp://127.0.0.1:0/live/$G10",
 			pathName: "stream",
 			matches:  []string{"full", "g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8", "g9", "g10"},
-			expected: "rtmp://example.com/live/g10",
+			expected: "rtmp://127.0.0.1:0/live/g10",
 		},
 		{
 			name:     "combined substitutions",
 			dest:     "rtmp://$G1/live/$G10",
 			pathName: "stream",
-			matches:  []string{"full", "host", "g2", "g3", "g4", "g5", "g6", "g7", "g8", "g9", "tail"},
-			expected: "rtmp://host/live/tail",
+			matches:  []string{"full", "127.0.0.1:0", "g2", "g3", "g4", "g5", "g6", "g7", "g8", "g9", "tail"},
+			expected: "rtmp://127.0.0.1:0/live/tail",
 		},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
-			result := resolveDest(ca.dest, ca.pathName, ca.matches)
-			require.Equal(t, ca.expected, result)
+			logs := make(chan string, 1)
+			m := &forward.Manager{
+				PathName: ca.pathName,
+				Matches:  ca.matches,
+				Forward:  conf.Forward{{Dest: ca.dest}},
+				Parent: test.Logger(func(level logger.Level, format string, args ...any) {
+					if level == logger.Info {
+						select {
+						case logs <- fmt.Sprintf(format, args...):
+						default:
+						}
+					}
+				}),
+			}
+			m.Initialize()
+			m.Start(strm)
+			defer m.Stop()
+
+			select {
+			case line := <-logs:
+				_, msg, ok := strings.Cut(line, "] ")
+				require.True(t, ok)
+				require.Equal(t, "forwarding to '"+ca.expected+"'", msg)
+
+			case <-time.After(3 * time.Second):
+				t.Fatal("forward destination did not log at Info level")
+			}
+		})
+	}
+}
+
+type forwardInfoLogs chan string
+
+func (l forwardInfoLogs) Log(level logger.Level, format string, args ...any) {
+	if level == logger.Info {
+		select {
+		case l <- fmt.Sprintf(format, args...):
+		default:
+		}
+	}
+}
+
+func TestForwardDestinationLog(t *testing.T) {
+	strm := &stream.Stream{
+		OrigDesc: &description.Session{Medias: []*description.Media{{
+			Type:    description.MediaTypeVideo,
+			Formats: []format.Format{test.FormatH264},
+		}}},
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1462,
+		Parent:            test.NilLogger,
+	}
+	require.NoError(t, strm.Initialize())
+	defer strm.Close()
+
+	for _, ca := range []struct {
+		name     string
+		dest     string
+		expected string
+	}{
+		{
+			name:     "rtmp",
+			dest:     "rtmp://user:password@127.0.0.1:0/app?option=value#stream%2Fkey",
+			expected: "rtmp://127.0.0.1:0/app?option=value",
+		},
+		{
+			name:     "rtmps",
+			dest:     "rtmps://user:password@127.0.0.1:0/app#streamKey",
+			expected: "rtmps://127.0.0.1:0/app",
+		},
+		{
+			name:     "rtsp",
+			dest:     "rtsp://user:password@127.0.0.1:0/stream?option=value#label",
+			expected: "rtsp://127.0.0.1:0/stream?option=value#label",
+		},
+		{
+			name:     "rtsps",
+			dest:     "rtsps://user:password@127.0.0.1:0/stream?option=value#label",
+			expected: "rtsps://127.0.0.1:0/stream?option=value#label",
+		},
+		{
+			name: "srt",
+			dest: "srt://user:password@127.0.0.1:0?latency=120&streamid=first&%73treamid=second" +
+				"&passphrase=first&pass%70hrase=second%2Bvalue#label",
+			expected: "srt://127.0.0.1:0?latency=120#label",
+		},
+		{
+			name:     "srt only secret options",
+			dest:     "srt://127.0.0.1:0?streamid=first&passphrase=second",
+			expected: "srt://127.0.0.1:0",
+		},
+		{
+			name:     "srt malformed query",
+			dest:     "srt://127.0.0.1:0?latency=120&passphrase=secret%zz#label",
+			expected: "srt://127.0.0.1:0#label",
+		},
+		{
+			name:     "moq",
+			dest:     "moqt://user:password@127.0.0.1:0/stream?option=value#label",
+			expected: "moqt://127.0.0.1:0/stream?option=value#label",
+		},
+		{
+			name:     "whip",
+			dest:     "whip://user:password@127.0.0.1:0/stream/whip?option=value#label",
+			expected: "whip://127.0.0.1:0/stream/whip?option=value#label",
+		},
+		{
+			name:     "whips",
+			dest:     "whips://user:password@127.0.0.1:0/stream/whip?option=value#label",
+			expected: "whips://127.0.0.1:0/stream/whip?option=value#label",
+		},
+		{
+			name:     "invalid resolved URL",
+			dest:     "rtmp://user:password@127.0.0.1:0/app/$G1#streamKey",
+			expected: "<invalid URL>",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			logs := make(forwardInfoLogs, 1)
+			m := &forward.Manager{
+				PathName:     "test",
+				Matches:      []string{"test", "%zz"},
+				Forward:      conf.Forward{{Dest: ca.dest}},
+				Parent:       logs,
+				ReadTimeout:  conf.Duration(time.Second),
+				WriteTimeout: conf.Duration(time.Second),
+			}
+			m.Initialize()
+			m.Start(strm)
+			defer m.Stop()
+
+			select {
+			case line := <-logs:
+				_, msg, ok := strings.Cut(line, "] ")
+				require.True(t, ok)
+				require.Equal(t, "forwarding to '"+ca.expected+"'", msg)
+
+			case <-time.After(3 * time.Second):
+				t.Fatal("forward destination did not log at Info level")
+			}
 		})
 	}
 }
