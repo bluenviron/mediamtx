@@ -20,12 +20,6 @@ It is possible to verify that SHA256 checksums of binaries correspond to the one
 ls mediamtx_* | xargs -L1 gh attestation verify --repo bluenviron/mediamtx
 ```
 
-It is possible to verify that binaries have not been altered during transfer from GitHub to the final destination by downloading `checksums.sha256` and running:
-
-```sh
-cat checksums.sha256 | grep "$(ls mediamtx_*)" | sha256sum --check
-```
-
 ## Reporting vulnerabilities
 
-Vulnerabilities can be reported privately by using the [Security Advisory](https://github.com/bluenviron/mediamtx/security/advisories/new) feature of GitHub.
+Check out the [Security policy](https://github.com/bluenviron/mediamtx/security) on GitHub.
