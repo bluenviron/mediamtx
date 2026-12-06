@@ -1375,13 +1375,21 @@ func TestConfErrors(t *testing.T) {
 			"",
 		},
 		{
+			"valid rtsp+ws forward destination",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    forward:\n" +
+				"    - dest: rtsps+ws://localhost/$MTX_PATH\n",
+			"",
+		},
+		{
 			"forward destination with uppercase scheme",
 			"paths:\n" +
 				"  mypath:\n" +
 				"    forward:\n" +
 				"    - dest: RTMP://localhost/live\n",
 			"invalid 'forward': entry 0: unsupported scheme 'rtmp', supported ones are " +
-				"rtmp, rtmps, rtsp, rtsps, srt, moqt, whip and whips",
+				"rtmp, rtmps, rtsp, rtsps, rtsp+ws, rtsps+ws, srt, moqt, whip and whips",
 		},
 		{
 			"invalid forward destination",
@@ -1390,7 +1398,7 @@ func TestConfErrors(t *testing.T) {
 				"    forward:\n" +
 				"    - dest: http://localhost/stream\n",
 			"invalid 'forward': entry 0: unsupported scheme 'http', supported ones are " +
-				"rtmp, rtmps, rtsp, rtsps, srt, moqt, whip and whips",
+				"rtmp, rtmps, rtsp, rtsps, rtsp+ws, rtsps+ws, srt, moqt, whip and whips",
 		},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
@@ -1538,7 +1546,7 @@ func TestPathDefaultsValidation(t *testing.T) {
 			"forward destination with mixed-case scheme",
 			"pathDefaults:\n  forward:\n  - dest: SrT://localhost:9000\n",
 			"pathDefaults: invalid 'forward': entry 0: unsupported scheme 'srt', supported ones are " +
-				"rtmp, rtmps, rtsp, rtsps, srt, moqt, whip and whips",
+				"rtmp, rtmps, rtsp, rtsps, rtsp+ws, rtsps+ws, srt, moqt, whip and whips",
 		},
 		{
 			"invalid always-available track",

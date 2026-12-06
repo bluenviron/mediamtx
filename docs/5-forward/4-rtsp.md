@@ -36,3 +36,13 @@ paths:
       - dest: rtsps://user:pass@host:port/path
         destFingerprint: FINGERPRINT
 ```
+
+The stream can also be forwarded through a WebSocket, which is useful to pass through HTTP proxies and gateways:
+
+```yml
+paths:
+  mypath:
+    forward:
+      # Use rtsp+ws:// for a plain WebSocket and rtsps+ws:// for a secure WebSocket.
+      - dest: rtsps+ws://user:pass@host:port/path
+```

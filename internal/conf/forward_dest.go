@@ -35,11 +35,13 @@ func (p *ForwardDest) validate() error {
 	switch {
 	case strings.HasPrefix(p.Dest, "rtmp://"), strings.HasPrefix(p.Dest, "rtmps://"),
 		strings.HasPrefix(p.Dest, "rtsp://"), strings.HasPrefix(p.Dest, "rtsps://"),
+		strings.HasPrefix(p.Dest, "rtsp+ws://"), strings.HasPrefix(p.Dest, "rtsps+ws://"),
 		strings.HasPrefix(p.Dest, "srt://"), strings.HasPrefix(p.Dest, "moqt://"),
 		strings.HasPrefix(p.Dest, "whip://"), strings.HasPrefix(p.Dest, "whips://"):
 	default:
 		return fmt.Errorf(
-			"unsupported scheme '%s', supported ones are rtmp, rtmps, rtsp, rtsps, srt, moqt, whip and whips",
+			"unsupported scheme '%s', supported ones are "+
+				"rtmp, rtmps, rtsp, rtsps, rtsp+ws, rtsps+ws, srt, moqt, whip and whips",
 			u.Scheme)
 	}
 
