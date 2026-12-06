@@ -2,6 +2,9 @@ package recordstore
 
 import (
 	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +13,9 @@ import (
 	amp4 "github.com/abema/go-mp4"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 )
+
+// ErrNoCompleteFragments is returned when an fMP4 segment ends before its first complete fragment.
+var ErrNoCompleteFragments = errors.New("no complete fMP4 fragments found")
 
 func durationMp4ToGo(v int64, timeScale uint32) time.Duration {
 	timeScale64 := int64(timeScale)
@@ -29,11 +35,15 @@ func findInitTrack(tracks []*fmp4.InitTrack, id int) *fmp4.InitTrack {
 
 // SegmentFMP4ReadHeader reads the header of a recording segment in fMP4 format.
 func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
-	// check and skip ftyp
+	// ftyp
 
 	buf := make([]byte, 8)
 	_, err := io.ReadFull(r, buf)
 	if err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, 0, ErrNoCompleteFragments
+		}
+
 		return nil, 0, err
 	}
 
@@ -48,10 +58,14 @@ func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 		return nil, 0, err
 	}
 
-	// check moov
+	// moov
 
 	_, err = io.ReadFull(r, buf)
 	if err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, 0, ErrNoCompleteFragments
+		}
+
 		return nil, 0, err
 	}
 
@@ -61,24 +75,26 @@ func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 
 	moovSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
 
-	// skip moov header
-
 	_, err = r.Seek(8, io.SeekCurrent)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	// read mvhd
+	// moov -> mvhd
 
 	var mvhd amp4.Mvhd
 	_, err = amp4.Unmarshal(r, uint64(moovSize-8), &mvhd, amp4.Context{})
 	if err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, 0, ErrNoCompleteFragments
+		}
+
 		return nil, 0, err
 	}
 
 	d := time.Duration(mvhd.DurationV0) * time.Second / time.Duration(mvhd.Timescale)
 
-	// read ftyp and moov
+	// pass ftyp and moov to fmp4.Init
 
 	_, err = r.Seek(0, io.SeekStart)
 	if err != nil {
@@ -89,10 +105,12 @@ func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 
 	_, err = io.ReadFull(r, buf)
 	if err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, 0, ErrNoCompleteFragments
+		}
+
 		return nil, 0, err
 	}
-
-	// pass ftyp and moov to fmp4.Init
 
 	var init fmp4.Init
 	err = init.Unmarshal(bytes.NewReader(buf))
@@ -104,15 +122,32 @@ func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 }
 
 func segmentFMP4ReadDurationFromParts(
+	ctx context.Context,
 	r io.ReadSeeker,
 	init *fmp4.Init,
 ) (time.Duration, error) {
-	_, err := r.Seek(0, io.SeekStart)
+	const (
+		trunDataOffsetPresent  = 0x001
+		trunDurationPresent    = 0x100
+		trunSizePresent        = 0x200
+		trunSampleFlagsPresent = 0x400
+		trunPTSOffsetPresent   = 0x800
+
+		trunRequiredFlags = trunDataOffsetPresent | trunDurationPresent | trunSizePresent
+		trunOptionalFlags = trunSampleFlagsPresent | trunPTSOffsetPresent
+	)
+
+	fileEnd, err := r.Seek(0, io.SeekEnd)
 	if err != nil {
 		return 0, err
 	}
 
-	// check and skip ftyp
+	_, err = r.Seek(0, io.SeekStart)
+	if err != nil {
+		return 0, err
+	}
+
+	// ftyp
 
 	buf := make([]byte, 8)
 	_, err = io.ReadFull(r, buf)
@@ -131,7 +166,7 @@ func segmentFMP4ReadDurationFromParts(
 		return 0, err
 	}
 
-	// check and skip moov
+	// moov
 
 	_, err = io.ReadFull(r, buf)
 	if err != nil {
@@ -144,21 +179,22 @@ func segmentFMP4ReadDurationFromParts(
 
 	moovSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
 
-	_, err = r.Seek(int64(moovSize)-8, io.SeekCurrent)
+	moofPos, err := r.Seek(int64(moovSize)-8, io.SeekCurrent)
 	if err != nil {
 		return 0, err
 	}
 
 	// find last valid moof and mdat
 
-	lastMoofPos := int64(-1)
+	lastValidMoofPos := int64(-1)
+	var lastValidMoofSize, lastValidMdatSize int64
 
 	for {
-		var moofPos int64
-		moofPos, err = r.Seek(0, io.SeekCurrent)
-		if err != nil {
-			return 0, err
+		if errCtx := ctx.Err(); errCtx != nil {
+			return 0, errCtx
 		}
+
+		// moof
 
 		_, err = io.ReadFull(r, buf)
 		if err != nil {
@@ -169,12 +205,19 @@ func segmentFMP4ReadDurationFromParts(
 			break
 		}
 
-		moofSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
+		moofSize := int64(binary.BigEndian.Uint32(buf[:4]))
+		if moofSize < 8 {
+			break
+		}
 
-		_, err = r.Seek(int64(moofSize)-8, io.SeekCurrent)
+		_, err = r.Seek(moofSize-8, io.SeekCurrent)
 		if err != nil {
 			break
 		}
+
+		moofEnd := moofPos + moofSize
+
+		// mdat
 
 		_, err = io.ReadFull(r, buf)
 		if err != nil {
@@ -185,163 +228,201 @@ func segmentFMP4ReadDurationFromParts(
 			break
 		}
 
-		mdatSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
+		mdatSize := int64(binary.BigEndian.Uint32(buf[:4]))
+		if mdatSize < 8 {
+			break
+		}
 
-		_, err = r.Seek(int64(mdatSize)-8, io.SeekCurrent)
+		// skip incomplete mdats
+		if mdatSize > fileEnd-moofEnd {
+			// do a 2nd check by recomputing file end
+			fileEnd, err = r.Seek(0, io.SeekEnd)
+			if err != nil {
+				break
+			}
+
+			if mdatSize > fileEnd-moofEnd {
+				err = io.ErrUnexpectedEOF
+				break
+			}
+		}
+
+		var newMoofPos int64
+		newMoofPos, err = r.Seek(moofEnd+mdatSize, io.SeekStart)
 		if err != nil {
 			break
 		}
 
-		lastMoofPos = moofPos
+		lastValidMoofPos = moofPos
+		lastValidMoofSize = moofSize
+		lastValidMdatSize = mdatSize
+		moofPos = newMoofPos
 	}
 
-	if lastMoofPos < 0 {
+	if lastValidMoofPos < 0 {
+		if err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				return 0, ErrNoCompleteFragments
+			}
+
+			return 0, err
+		}
+
 		return 0, fmt.Errorf("no moof boxes found")
 	}
 
 	// open last moof
 
-	_, err = r.Seek(lastMoofPos+8, io.SeekStart)
+	_, err = r.Seek(lastValidMoofPos+8, io.SeekStart)
 	if err != nil {
 		return 0, err
 	}
 
-	_, err = io.ReadFull(r, buf)
+	// moof -> mfhd
+
+	var mfhd [16]byte
+	_, err = io.ReadFull(r, mfhd[:])
 	if err != nil {
 		return 0, err
 	}
 
-	// skip mfhd
-
-	if !bytes.Equal(buf[4:], []byte{'m', 'f', 'h', 'd'}) {
-		return 0, fmt.Errorf("mfhd box not found")
-	}
-
-	_, err = r.Seek(8, io.SeekCurrent)
-	if err != nil {
-		return 0, err
+	if binary.BigEndian.Uint32(mfhd[:4]) != uint32(len(mfhd)) || string(mfhd[4:8]) != "mfhd" {
+		return 0, fmt.Errorf("invalid mfhd box")
 	}
 
 	var maxElapsed time.Duration
+	remaining := lastValidMoofSize - 8 - int64(len(mfhd))
+	mdatEndOffset := lastValidMoofSize + lastValidMdatSize
 
-	// foreach traf
-
-outer:
-	for {
-		_, err = io.ReadFull(r, buf)
-		if err != nil {
-			return 0, err
-		}
-
-		switch {
-		case bytes.Equal(buf[4:], []byte{'t', 'r', 'a', 'f'}):
-		case bytes.Equal(buf[4:], []byte{'m', 'd', 'a', 't'}):
-			break outer
-		default:
-			return 0, fmt.Errorf("unexpected box %x", buf[4:8])
-		}
-
-		// parse tfhd
+	for remaining != 0 {
+		// moof -> traf
 
 		_, err = io.ReadFull(r, buf)
 		if err != nil {
 			return 0, err
 		}
 
-		if !bytes.Equal(buf[4:], []byte{'t', 'f', 'h', 'd'}) {
-			return 0, fmt.Errorf("tfhd box not found")
+		if string(buf[4:]) != "traf" {
+			return 0, fmt.Errorf("traf box not found")
 		}
 
-		tfhdSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
+		trafSize := int64(binary.BigEndian.Uint32(buf[:4]))
 
-		buf2 := make([]byte, tfhdSize-8)
+		var tfhd [16]byte
+		var tfdt [20]byte
+		var trun [20]byte
 
-		_, err = io.ReadFull(r, buf2)
+		fixedSize := int64(len(buf) + len(tfhd) + len(tfdt) + len(trun))
+		if trafSize < fixedSize || trafSize > remaining {
+			return 0, fmt.Errorf("invalid traf box size: %d", trafSize)
+		}
+
+		remaining -= trafSize
+
+		// moof -> traf -> tfhd (version 0)
+
+		_, err = io.ReadFull(r, tfhd[:])
 		if err != nil {
 			return 0, err
 		}
 
-		var tfhd amp4.Tfhd
-		_, err = amp4.Unmarshal(bytes.NewReader(buf2), uint64(len(buf2)), &tfhd, amp4.Context{})
-		if err != nil {
-			return 0, fmt.Errorf("invalid tfhd box: %w", err)
+		if binary.BigEndian.Uint32(tfhd[:4]) != uint32(len(tfhd)) || string(tfhd[4:8]) != "tfhd" ||
+			binary.BigEndian.Uint32(tfhd[8:12]) != 0x020000 {
+			return 0, fmt.Errorf("invalid tfhd box")
 		}
 
-		track := findInitTrack(init.Tracks, int(tfhd.TrackID))
+		trackID := int(binary.BigEndian.Uint32(tfhd[12:16]))
+		track := findInitTrack(init.Tracks, trackID)
 		if track == nil {
-			return 0, fmt.Errorf("invalid track ID: %v", tfhd.TrackID)
+			return 0, fmt.Errorf("invalid track ID: %v", trackID)
 		}
 
-		// parse tfdt
+		// moof -> traf -> tfdt (version 1)
 
-		_, err = io.ReadFull(r, buf)
+		_, err = io.ReadFull(r, tfdt[:])
 		if err != nil {
 			return 0, err
 		}
 
-		if !bytes.Equal(buf[4:], []byte{'t', 'f', 'd', 't'}) {
-			return 0, fmt.Errorf("tfdt box not found")
+		if binary.BigEndian.Uint32(tfdt[:4]) != uint32(len(tfdt)) || string(tfdt[4:8]) != "tfdt" ||
+			binary.BigEndian.Uint32(tfdt[8:12]) != 0x01000000 {
+			return 0, fmt.Errorf("invalid tfdt box")
 		}
 
-		tfdtSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
+		elapsed := int64(binary.BigEndian.Uint64(tfdt[12:20]))
 
-		buf2 = make([]byte, tfdtSize-8)
+		// moof -> traf -> trun
 
-		_, err = io.ReadFull(r, buf2)
+		_, err = io.ReadFull(r, trun[:])
 		if err != nil {
 			return 0, err
 		}
 
-		var tfdt amp4.Tfdt
-		_, err = amp4.Unmarshal(bytes.NewReader(buf2), uint64(len(buf2)), &tfdt, amp4.Context{})
-		if err != nil {
-			return 0, fmt.Errorf("invalid tfdt box: %w", err)
-		}
-
-		// parse trun
-
-		_, err = io.ReadFull(r, buf)
-		if err != nil {
-			return 0, err
-		}
-
-		if !bytes.Equal(buf[4:], []byte{'t', 'r', 'u', 'n'}) {
+		if string(trun[4:8]) != "trun" {
 			return 0, fmt.Errorf("trun box not found")
 		}
 
-		trunSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
-
-		buf2 = make([]byte, trunSize-8)
-
-		_, err = io.ReadFull(r, buf2)
-		if err != nil {
-			return 0, err
+		entriesSize := trafSize - fixedSize
+		if int64(binary.BigEndian.Uint32(trun[:4])) != int64(len(trun))+entriesSize {
+			return 0, fmt.Errorf("invalid trun box size")
 		}
 
-		var trun amp4.Trun
-		_, err = amp4.Unmarshal(bytes.NewReader(buf2), uint64(len(buf2)), &trun, amp4.Context{})
-		if err != nil {
-			return 0, fmt.Errorf("invalid trun box: %w", err)
+		flags := binary.BigEndian.Uint32(trun[8:12]) & 0xffffff
+		if trun[8] != 1 || flags&^trunOptionalFlags != trunRequiredFlags {
+			return 0, fmt.Errorf("unsupported trun version or flags")
 		}
 
-		elapsed := int64(tfdt.BaseMediaDecodeTimeV1)
-
-		for _, entry := range trun.Entries {
-			elapsed += int64(entry.SampleDuration)
+		entrySize := 8
+		if flags&trunSampleFlagsPresent != 0 {
+			entrySize += 4
+		}
+		if flags&trunPTSOffsetPresent != 0 {
+			entrySize += 4
 		}
 
-		elapsedGo := durationMp4ToGo(elapsed, track.TimeScale)
-
-		if elapsedGo > maxElapsed {
-			maxElapsed = elapsedGo
+		entryCount := int64(binary.BigEndian.Uint32(trun[12:16]))
+		if entryCount*int64(entrySize) != entriesSize {
+			return 0, fmt.Errorf("invalid trun sample count: %d", entryCount)
 		}
+
+		dataOffset := int64(int32(binary.BigEndian.Uint32(trun[16:20])))
+		if dataOffset < lastValidMoofSize+8 || dataOffset > mdatEndOffset {
+			return 0, fmt.Errorf("trun data offset is outside mdat")
+		}
+
+		sampleBytesRemaining := mdatEndOffset - dataOffset
+		var entry [16]byte
+
+		for range entryCount {
+			_, err = io.ReadFull(r, entry[:entrySize])
+			if err != nil {
+				return 0, err
+			}
+
+			sampleSize := int64(binary.BigEndian.Uint32(entry[4:8]))
+			if sampleSize > sampleBytesRemaining {
+				return 0, fmt.Errorf("trun samples extend past mdat")
+			}
+			sampleBytesRemaining -= sampleSize
+
+			elapsed += int64(binary.BigEndian.Uint32(entry[:4]))
+		}
+
+		maxElapsed = max(maxElapsed, durationMp4ToGo(elapsed, track.TimeScale))
 	}
 
 	return maxElapsed, nil
 }
 
 // SegmentFMP4ReadHeaderAndDuration reads the header and duration of a recording segment in fMP4 format.
-func SegmentFMP4ReadHeaderAndDuration(fpath string) (*fmp4.Init, time.Duration, error) {
+func SegmentFMP4ReadHeaderAndDuration(
+	ctx context.Context,
+	fpath string,
+) (*fmp4.Init, time.Duration, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+
 	f, err := os.Open(fpath)
 	if err != nil {
 		return nil, 0, err
@@ -356,7 +437,7 @@ func SegmentFMP4ReadHeaderAndDuration(fpath string) (*fmp4.Init, time.Duration, 
 	// if duration is not present in the header, compute it
 	// by parsing each part
 	if duration == 0 {
-		duration, err = segmentFMP4ReadDurationFromParts(f, init)
+		duration, err = segmentFMP4ReadDurationFromParts(ctx, f, init)
 		if err != nil {
 			return nil, 0, err
 		}

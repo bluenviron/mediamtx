@@ -4,7 +4,6 @@ package rtsp
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"net/url"
 	"sync"
 	"time"
@@ -27,7 +26,6 @@ type Dest struct {
 	Stream            *stream.Stream
 	Dest              string
 	DestFingerprint   string
-	DestHeaders       map[string]string
 	ReadTimeout       conf.Duration
 	WriteTimeout      conf.Duration
 	UDPMaxPayloadSize int
@@ -110,11 +108,6 @@ func (d *Dest) Run(ctx context.Context) error {
 		},
 		OnResponse: func(res *base.Response) {
 			d.Log(logger.Debug, "[s->c] %v", res)
-		},
-		OnHTTPRequest: func(req *http.Request) {
-			for key, value := range d.DestHeaders {
-				req.Header.Set(key, value)
-			}
 		},
 		OnTransportSwitch: func(err error) {
 			d.Log(logger.Warn, err.Error())

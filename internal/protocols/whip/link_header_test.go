@@ -124,6 +124,8 @@ func TestLinkHeaderUnmarshalInvalid(t *testing.T) {
 			var lh whip.LinkHeader
 			err := lh.Unmarshal(ca.enc)
 			require.Error(t, err)
+			require.NotContains(t, err.Error(), "mypwd")
+			require.NotContains(t, err.Error(), "myuser")
 		})
 	}
 }

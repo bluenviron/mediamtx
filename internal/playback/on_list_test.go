@@ -1,4 +1,4 @@
-package playback
+package playback_test
 
 import (
 	"bytes"
@@ -19,6 +19,7 @@ import (
 
 	"github.com/bluenviron/mediamtx/internal/auth"
 	"github.com/bluenviron/mediamtx/internal/conf"
+	"github.com/bluenviron/mediamtx/internal/playback"
 	"github.com/bluenviron/mediamtx/internal/test"
 )
 
@@ -57,7 +58,7 @@ func TestOnList(t *testing.T) {
 
 			checked := false
 
-			s := &Server{
+			s := &playback.Server{
 				Address:      "127.0.0.1:9996",
 				ReadTimeout:  conf.Duration(10 * time.Second),
 				WriteTimeout: conf.Duration(10 * time.Second),
@@ -255,7 +256,7 @@ func writeDuration(f io.ReadWriteSeeker, d time.Duration) error {
 }
 
 func TestOnListInvalidPath(t *testing.T) {
-	s := &Server{
+	s := &playback.Server{
 		Address:      "127.0.0.1:9996",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
@@ -319,7 +320,7 @@ func TestOnListCachedDuration(t *testing.T) {
 		require.NoError(t, err)
 	}()
 
-	s := &Server{
+	s := &playback.Server{
 		Address:      "127.0.0.1:9996",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
@@ -379,7 +380,7 @@ func TestOnListXForwardedProto(t *testing.T) {
 	err = json.Unmarshal([]byte(`["127.0.0.0/8"]`), &trustedProxies)
 	require.NoError(t, err)
 
-	s := &Server{
+	s := &playback.Server{
 		Address:        "127.0.0.1:9996",
 		ReadTimeout:    conf.Duration(10 * time.Second),
 		WriteTimeout:   conf.Duration(10 * time.Second),
@@ -428,4 +429,129 @@ func TestOnListXForwardedProto(t *testing.T) {
 				url.QueryEscape(time.Date(2008, 11, 7, 11, 22, 0, 500000000, time.Local).Format(time.RFC3339Nano)),
 		},
 	}, out)
+}
+
+func TestOnListIncompleteSegment(t *testing.T) {
+	dir := t.TempDir()
+	pathDir := filepath.Join(dir, "mypath")
+	require.NoError(t, os.Mkdir(pathDir, 0o755))
+
+	completePath := filepath.Join(pathDir, "2008-11-07_11-22-00-000000.mp4")
+	test.WriteRecordingSegment(t, completePath, 2*time.Second, false)
+	complete, err := os.ReadFile(completePath)
+	require.NoError(t, err)
+	boxes, err := amp4.ExtractBoxes(bytes.NewReader(complete), nil, []amp4.BoxPath{
+		{amp4.BoxTypeFtyp()},
+		{amp4.BoxTypeMoov()},
+		{amp4.BoxTypeMoov(), amp4.BoxTypeMvhd()},
+		{amp4.BoxTypeMdat()},
+	})
+	require.NoError(t, err)
+	require.Len(t, boxes, 5)
+	ftyp, moov, mvhd, firstMdat := boxes[0], boxes[1], boxes[2], boxes[3]
+
+	s := &playback.Server{
+		Address:      "127.0.0.1:9996",
+		ReadTimeout:  conf.Duration(10 * time.Second),
+		WriteTimeout: conf.Duration(10 * time.Second),
+		PathConfs: map[string]*conf.Path{
+			"mypath": {
+				Name:         "mypath",
+				RecordPath:   filepath.Join(dir, "%path/%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			},
+		},
+		AuthManager: test.NilAuthManager,
+		Parent:      test.NilLogger,
+	}
+	require.NoError(t, s.Initialize())
+	defer s.Close()
+
+	incompletePath := filepath.Join(pathDir, "2008-11-07_11-23-00-000000.mp4")
+	client := &http.Client{Timeout: 5 * time.Second}
+	for _, ca := range []struct {
+		name string
+		size uint64
+	}{
+		{"empty segment", 0},
+		{"partial ftyp header", ftyp.Offset + ftyp.HeaderSize - 1},
+		{"partial moov header", moov.Offset + moov.HeaderSize - 1},
+		{"partial mvhd payload", mvhd.Offset + mvhd.Size - 1},
+		{"partial moov payload after mvhd", moov.Offset + moov.Size - 1},
+		{"partial first fragment", firstMdat.Offset + firstMdat.Size - 1},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			require.NoError(t, os.WriteFile(incompletePath, complete[:ca.size], 0o644))
+
+			t.Run("with complete segment", func(t *testing.T) {
+				res, requestErr := client.Get("http://127.0.0.1:9996/list?path=mypath")
+				require.NoError(t, requestErr)
+				defer res.Body.Close()
+				require.Equal(t, http.StatusOK, res.StatusCode)
+
+				var entries []struct {
+					Start    time.Time `json:"start"`
+					Duration float64   `json:"duration"`
+				}
+				require.NoError(t, json.NewDecoder(res.Body).Decode(&entries))
+				require.Len(t, entries, 1)
+				require.True(t, entries[0].Start.Equal(time.Date(2008, 11, 7, 11, 22, 0, 0, time.Local)))
+				require.Equal(t, float64(2), entries[0].Duration)
+			})
+
+			t.Run("only incomplete segment", func(t *testing.T) {
+				start := time.Date(2008, 11, 7, 11, 23, 0, 0, time.Local)
+				res, requestErr := client.Get("http://127.0.0.1:9996/list?path=mypath&start=" +
+					url.QueryEscape(start.Format(time.RFC3339)))
+				require.NoError(t, requestErr)
+				defer res.Body.Close()
+				require.Equal(t, http.StatusNotFound, res.StatusCode)
+			})
+		})
+	}
+}
+
+func TestOnListSegmentLookupStatus(t *testing.T) {
+	dir := t.TempDir()
+	blocked := filepath.Join(dir, "file")
+	require.NoError(t, os.WriteFile(blocked, nil, 0o644))
+
+	s := &playback.Server{
+		Address:      "127.0.0.1:9996",
+		ReadTimeout:  conf.Duration(10 * time.Second),
+		WriteTimeout: conf.Duration(10 * time.Second),
+		PathConfs: map[string]*conf.Path{
+			"missing": {
+				Name:         "missing",
+				RecordPath:   filepath.Join(dir, "%path", "%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			},
+			"blocked": {
+				Name:         "blocked",
+				RecordPath:   filepath.Join(blocked, "%path", "%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			},
+		},
+		AuthManager: test.NilAuthManager,
+		Parent:      test.NilLogger,
+	}
+	require.NoError(t, s.Initialize())
+	defer s.Close()
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	for _, ca := range []struct {
+		path   string
+		status int
+	}{
+		{"missing", http.StatusNotFound},
+		{"blocked", http.StatusInternalServerError},
+	} {
+		t.Run(ca.path, func(t *testing.T) {
+			query := url.Values{"path": {ca.path}}
+			res, err := client.Get("http://127.0.0.1:9996/list?" + query.Encode())
+			require.NoError(t, err)
+			defer res.Body.Close()
+			require.Equal(t, ca.status, res.StatusCode)
+		})
+	}
 }

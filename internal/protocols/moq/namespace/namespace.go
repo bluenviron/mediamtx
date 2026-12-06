@@ -8,12 +8,16 @@ import (
 )
 
 const (
-	// spec: draft-17/18/19, section 2.4.1
+	// spec:
+	// - draft-16/17/18/19/20, section 2.4.1
+	// - draft-21/22, section 8.7
 	maxFieldCount = 32
 )
 
 // Namespace is a MOQ track namespace.
-// spec: draft-17/18/19, section 2.4.1
+// spec:
+// - draft-16/17/18/19/20, section 2.4.1
+// - draft-21/22, section 8.7
 type Namespace []string
 
 // Unmarshal deserializes a namespace from a buffer.

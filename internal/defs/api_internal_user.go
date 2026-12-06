@@ -10,8 +10,8 @@ import (
 type APIInternalUser struct {
 	ID          uuid.UUID                         `json:"id"`
 	Pos         int                               `json:"pos"`
-	User        conf.Credential                   `json:"user"`
-	Pass        conf.Credential                   `json:"pass"`
+	User        conf.HashableCredential           `json:"user"`
+	Pass        conf.HashableCredential           `json:"pass"`
 	IPs         conf.IPNetworks                   `json:"ips"`
 	Permissions []conf.AuthInternalUserPermission `json:"permissions"`
 }

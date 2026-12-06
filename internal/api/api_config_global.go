@@ -11,7 +11,7 @@ import (
 )
 
 func (a *API) onConfigGlobalGet(ctx *gin.Context) {
-	c := conf.Redact(a.Parent.APIConfigSnapshot())
+	c := a.Parent.APIConfigRedactedSnapshot()
 
 	ctx.JSON(http.StatusOK, c.Global())
 }
@@ -24,7 +24,7 @@ func (a *API) onConfigGlobalPatch(ctx *gin.Context) {
 		return
 	}
 
-	err = a.Parent.APIConfigGlobalPatch(a.ctx, c)
+	err = a.Parent.APIConfigGlobalPatch(ctx.Request.Context(), c)
 	if err != nil {
 		a.writeConfigWriteError(ctx, err)
 		return

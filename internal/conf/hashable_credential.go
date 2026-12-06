@@ -26,43 +26,43 @@ func sha256Base64(in string) string {
 	return base64.StdEncoding.EncodeToString(h.Sum(nil))
 }
 
-// Credential is a parameter that is used as username or password.
-type Credential string
+// HashableCredential is a username or password that can be stored as plaintext or as a hash.
+type HashableCredential string
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (d *Credential) UnmarshalJSON(b []byte) error {
+func (d *HashableCredential) UnmarshalJSON(b []byte) error {
 	var in string
 	if err := jsonwrapper.Unmarshal(b, &in); err != nil {
 		return err
 	}
 
-	*d = Credential(in)
+	*d = HashableCredential(in)
 
 	return d.validate()
 }
 
 // UnmarshalEnv implements env.Unmarshaler.
-func (d *Credential) UnmarshalEnv(_ string, v string) error {
+func (d *HashableCredential) UnmarshalEnv(_ string, v string) error {
 	return d.UnmarshalJSON([]byte(`"` + v + `"`))
 }
 
 // IsSha256 returns true if the credential is a sha256 hash.
-func (d Credential) IsSha256() bool {
+func (d HashableCredential) IsSha256() bool {
 	return strings.HasPrefix(string(d), "sha256:")
 }
 
 // IsArgon2 returns true if the credential is an argon2 hash.
-func (d Credential) IsArgon2() bool {
+func (d HashableCredential) IsArgon2() bool {
 	return strings.HasPrefix(string(d), "argon2:")
 }
 
 // IsHashed returns true if the credential is a sha256 or argon2 hash.
-func (d Credential) IsHashed() bool {
+func (d HashableCredential) IsHashed() bool {
 	return d.IsSha256() || d.IsArgon2()
 }
 
 // Check returns true if the given value matches the credential.
-func (d Credential) Check(guess string) bool {
+func (d HashableCredential) Check(guess string) bool {
 	if d.IsSha256() {
 		return subtle.ConstantTimeCompare([]byte(string(d)[len("sha256:"):]), []byte(sha256Base64(guess))) == 1
 	}
@@ -81,7 +81,7 @@ func (d Credential) Check(guess string) bool {
 	return true
 }
 
-func (d Credential) validate() error {
+func (d HashableCredential) validate() error {
 	if d != "" {
 		switch {
 		case d.IsSha256():

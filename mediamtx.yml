@@ -105,12 +105,9 @@ authHTTPAddress:
 # If the HTTP authentication URL has a self-signed or invalid certificate,
 # you can provide the fingerprint of the certificate in order to
 # validate it anyway. It can be obtained by running:
-# openssl s_client -connect auth_http_domain:443 </dev/null 2>/dev/null | sed -n '/BEGIN/,/END/p' > server.crt
-# openssl x509 -in server.crt -noout -fingerprint -sha256 | cut -d "=" -f2 | tr -d ':'
+# openssl s_client -connect auth_http_domain:443 </dev/null 2>/dev/null \
+#   | openssl x509 -noout -fingerprint -sha256 | cut -d '=' -f 2 | tr -d ':'
 authHTTPFingerprint:
-# Actions to exclude from HTTP-based authentication.
-# Format is the same as the one of user permissions.
-authHTTPExclude: []
 
 # JWT-based authentication.
 # Users have to log in through an external identity server and obtain a JWT.
@@ -131,14 +128,11 @@ authJWTJWKS:
 # If the JWKS URL has a self-signed or invalid certificate,
 # you can provide the fingerprint of the certificate in order to
 # validate it anyway. It can be obtained by running:
-# openssl s_client -connect jwt_jwks_domain:443 </dev/null 2>/dev/null | sed -n '/BEGIN/,/END/p' > server.crt
-# openssl x509 -in server.crt -noout -fingerprint -sha256 | cut -d "=" -f2 | tr -d ':'
+# openssl s_client -connect jwt_jwks_domain:443 </dev/null 2>/dev/null \
+#   | openssl x509 -noout -fingerprint -sha256 | cut -d '=' -f 2 | tr -d ':'
 authJWTJWKSFingerprint:
 # name of the claim that contains permissions.
 authJWTClaimKey: mediamtx_permissions
-# Actions to exclude from JWT-based authentication.
-# Format is the same as the one of user permissions.
-authJWTExclude: []
 # Expected issuer (iss) claim in the JWT. Leave empty to skip validation.
 authJWTIssuer:
 # Expected audience (aud) claim in the JWT. Leave empty to skip validation.
@@ -160,9 +154,6 @@ apiEncryption: false
 apiServerKey: server.key
 # Path to the server certificate.
 apiServerCert: server.crt
-# Allowed CORS origins.
-# Supports wildcards: ['http://*.example.com']
-apiAllowOrigins: []
 # IPs or CIDRs of proxies placed before the HTTP server.
 # These proxies can use the X-Forwarded-For header to set the real IP of clients,
 # and the X-Forwarded-Proto header to set the original protocol.
@@ -184,9 +175,6 @@ metricsEncryption: false
 metricsServerKey: server.key
 # Path to the server certificate.
 metricsServerCert: server.crt
-# Allowed CORS origins.
-# Supports wildcards: ['http://*.example.com']
-metricsAllowOrigins: []
 # IPs or CIDRs of proxies placed before the HTTP server.
 # These proxies can use the X-Forwarded-For header to set the real IP of clients,
 # and the X-Forwarded-Proto header to set the original protocol.
@@ -208,9 +196,6 @@ pprofEncryption: false
 pprofServerKey: server.key
 # Path to the server certificate.
 pprofServerCert: server.crt
-# Allowed CORS origins.
-# Supports wildcards: ['http://*.example.com']
-pprofAllowOrigins: []
 # IPs or CIDRs of proxies placed before the HTTP server.
 # These proxies can use the X-Forwarded-For header to set the real IP of clients,
 # and the X-Forwarded-Proto header to set the original protocol.
@@ -490,8 +475,8 @@ pathDefaults:
   # * rtsps+ws://user:pass@host:port/path -> the stream is pulled from another RTSP server / camera, with secure WebSocket tunneling
   # * rtmp://user:pass@host:port/path#streamKey -> the stream is pulled from another RTMP server / camera
   # * rtmps://user:pass@host:port/path#streamKey -> the stream is pulled from another RTMP server / camera with RTMPS
-  # * http://user:pass@host:port/stream.m3u8 -> the stream is pulled from another HLS server / camera
-  # * https://user:pass@host:port/stream.m3u8 -> the stream is pulled from another HLS server / camera with HTTPS
+  # * hls://user:pass@host:port/stream.m3u8 -> the stream is pulled from another HLS server / camera
+  # * hlss://user:pass@host:port/stream.m3u8 -> the stream is pulled from another HLS server / camera with HTTPS
   # * udp+mpegts://ip:port -> the stream is pulled from MPEG-TS over UDP, by listening on the specified address
   # * unix+mpegts://socketPath -> the stream is pulled from MPEG-TS over a Unix socket
   # * udp+rtp://ip:port -> the stream is pulled from RTP over UDP, by listening on the specified address
@@ -507,9 +492,7 @@ pathDefaults:
   source: publisher
   # If the source is a URL, and the source TLS certificate is self-signed
   # or invalid, you can provide the fingerprint of the certificate in order to
-  # validate it anyway. It can be obtained by running:
-  # openssl s_client -connect source_ip:source_port </dev/null 2>/dev/null | sed -n '/BEGIN/,/END/p' > server.crt
-  # openssl x509 -in server.crt -noout -fingerprint -sha256 | cut -d "=" -f2 | tr -d ':'
+  # validate it anyway. Take a look at the documentation to get it.
   sourceFingerprint:
   # If the source is a URL, it will be pulled only when at least
   # one reader is connected, saving bandwidth.
@@ -569,16 +552,15 @@ pathDefaults:
     # - dest:
     #   # If the destination TLS certificate is self-signed
     #   # or invalid, you can provide the fingerprint of the certificate in order to
-    #   # validate it anyway. It can be obtained by running:
-    #   # openssl s_client -connect dest_ip:dest_port </dev/null 2>/dev/null | sed -n '/BEGIN/,/END/p' > server.crt
-    #   # openssl x509 -in server.crt -noout -fingerprint -sha256 | cut -d "=" -f2 | tr -d ':'
+    #   # validate it anyway. For TLS over TCP, run:
+    #   # openssl s_client -connect dest_host:dest_port </dev/null 2>/dev/null \
+    #   #   | openssl x509 -noout -fingerprint -sha256 | cut -d '=' -f 2 | tr -d ':'
+    #   # For Media-over-QUIC, see the QUIC command in the MoQ forwarding guide.
     #   destFingerprint:
     #   # Transport protocol used when forwarding with Media-over-QUIC. available values are "quic", "webtransport".
     #   moqTransport: quic
     #   # Token to insert in the Authorization: Bearer header when using WHIP.
     #   whipBearerToken: ""
-    #   # HTTP headers to send when opening the WebSocket of rtsp+ws and rtsps+ws destinations.
-    #   destHeaders: {}
 
   ###############################################
   # Default path settings -> Record

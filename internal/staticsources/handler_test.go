@@ -58,10 +58,10 @@ func TestResolveSource(t *testing.T) {
 		},
 		{
 			name:     "hls protocol",
-			source:   "http://$G1/$G2?$MTX_QUERY",
+			source:   "hls://$G1/$G2?$MTX_QUERY",
 			matches:  []string{"example.com_stream", "example.com", "stream"},
 			query:    "format=m3u8",
-			expected: "http://example.com/stream?format=m3u8",
+			expected: "hls://example.com/stream?format=m3u8",
 		},
 		{
 			name:     "empty query string",

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -26,6 +27,15 @@ func internalUserIndex(ids []uuid.UUID, id uuid.UUID) int {
 		}
 	}
 	return -1
+}
+
+func cloneIPNetworks(networks []conf.IPNetwork) []conf.IPNetwork {
+	cloned := slices.Clone(networks)
+	for i := range cloned {
+		cloned[i].IP = slices.Clone(cloned[i].IP)
+		cloned[i].Mask = slices.Clone(cloned[i].Mask)
+	}
+	return cloned
 }
 
 type configGlobalPatchReq struct {
@@ -80,6 +90,10 @@ func (p *Core) apiConfigSnapshot() *conf.Conf {
 }
 
 func (p *Core) doAPIConfigGlobalPatch(in conf.OptionalGlobal) (*conf.Conf, error) {
+	if err := restoreRedactedGlobalValues(in.Values, p.conf); err != nil {
+		return nil, err
+	}
+
 	newConf := p.conf.Clone()
 
 	err := newConf.PatchGlobal(&in)
@@ -92,6 +106,8 @@ func (p *Core) doAPIConfigGlobalPatch(in conf.OptionalGlobal) (*conf.Conf, error
 }
 
 func (p *Core) doAPIConfigPathDefaultsPatch(in conf.OptionalPath) (*conf.Conf, error) {
+	restoreRedactedPathValues(in.Values, &p.conf.PathDefaults)
+
 	newConf := p.conf.Clone()
 
 	err := newConf.PatchPathDefaults(&in)
@@ -116,6 +132,10 @@ func (p *Core) doAPIConfigPathAdd(name string, in conf.OptionalPath) (*conf.Conf
 }
 
 func (p *Core) doAPIConfigPathPatch(name string, in conf.OptionalPath) (*conf.Conf, error) {
+	if old, ok := p.conf.Paths[name]; ok {
+		restoreRedactedPathValues(in.Values, old)
+	}
+
 	newConf := p.conf.Clone()
 
 	err := newConf.PatchPath(name, &in)
@@ -128,6 +148,10 @@ func (p *Core) doAPIConfigPathPatch(name string, in conf.OptionalPath) (*conf.Co
 }
 
 func (p *Core) doAPIConfigPathReplace(name string, in conf.OptionalPath) (*conf.Conf, error) {
+	if old, ok := p.conf.Paths[name]; ok {
+		restoreRedactedPathValues(in.Values, old)
+	}
+
 	newConf := p.conf.Clone()
 
 	err := newConf.ReplacePath(name, &in)
@@ -151,9 +175,15 @@ func (p *Core) doAPIConfigPathDelete(name string) (*conf.Conf, error) {
 	return newConf, nil
 }
 
-// APIConfigSnapshot implements apiParent.
-func (p *Core) APIConfigSnapshot() *conf.Conf {
+// APIConfigUnredactedSnapshot implements apiParent.
+func (p *Core) APIConfigUnredactedSnapshot() *conf.Conf {
 	return p.apiConfigSnapshot()
+}
+
+// APIConfigRedactedSnapshot implements apiParent.
+// Only the fields served by the configuration endpoints are redacted.
+func (p *Core) APIConfigRedactedSnapshot() *conf.Conf {
+	return redactConfig(p.apiConfigSnapshot())
 }
 
 // APIConfigGlobalPatch implements apiParent.
@@ -237,25 +267,22 @@ func (p *Core) APIConfigPathsDelete(reqCtx context.Context, name string) error {
 // APIConfigInternalUsersSnapshot implements apiParent.
 func (p *Core) APIConfigInternalUsersSnapshot() ([]defs.APIInternalUser, error) {
 	p.confMutex.RLock()
-	currentConf := p.conf
-	currentIDs := p.internalUserIDs
+	c, ids := p.conf, p.internalUserIDs
 	p.confMutex.RUnlock()
 
-	if currentConf.HasDeprecatedCredentials {
+	if c.HasDeprecatedCredentials {
 		return nil, conf.ErrAuthInternalUserDeprecatedCredentials
 	}
 
-	redacted := conf.Redact(currentConf)
-
-	items := make([]defs.APIInternalUser, len(redacted.AuthInternalUsers))
-	for i, user := range redacted.AuthInternalUsers {
+	items := make([]defs.APIInternalUser, len(c.AuthInternalUsers))
+	for i, user := range c.AuthInternalUsers {
 		items[i] = defs.APIInternalUser{
-			ID:          currentIDs[i],
+			ID:          ids[i],
 			Pos:         i + 1,
 			User:        user.User,
-			Pass:        user.Pass,
-			IPs:         user.IPs,
-			Permissions: user.Permissions,
+			Pass:        redactSecretCredential(user.Pass),
+			IPs:         cloneIPNetworks(user.IPs),
+			Permissions: slices.Clone(user.Permissions),
 		}
 	}
 	return items, nil
@@ -285,6 +312,11 @@ func (p *Core) doAPIConfigInternalUserPatch(req configInternalUserReq) (*conf.Co
 		return nil, nil, uuid.Nil, conf.ErrAuthInternalUserNotFound
 	}
 
+	if req.optional.Pass != nil {
+		pass := restoreSecret(*req.optional.Pass, p.conf.AuthInternalUsers[index].Pass)
+		req.optional.Pass = &pass
+	}
+
 	err := newConf.PatchInternalUser(index, &req.optional)
 	if err != nil {
 		return nil, nil, uuid.Nil, err
@@ -301,6 +333,8 @@ func (p *Core) doAPIConfigInternalUserReplace(req configInternalUserReq) (*conf.
 	if index < 0 {
 		return nil, nil, uuid.Nil, conf.ErrAuthInternalUserNotFound
 	}
+
+	req.user.Pass = restoreSecret(req.user.Pass, p.conf.AuthInternalUsers[index].Pass)
 
 	err := newConf.ReplaceInternalUser(index, &req.user)
 	if err != nil {

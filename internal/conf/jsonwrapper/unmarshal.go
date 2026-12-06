@@ -34,13 +34,17 @@ func needsCustomDecode(t reflect.Type) bool {
 	return t.Kind() == reflect.Struct || t.Kind() == reflect.Slice
 }
 
+func jsonFieldPath(path string, key string) string {
+	if path == "" {
+		return key
+	}
+	return path + "." + key
+}
+
 func checkForUnknownFields(rawMap map[string]json.RawMessage, known map[string]int, path string) error {
 	for k := range rawMap {
 		if _, ok := known[k]; !ok {
-			if path != "" {
-				return fmt.Errorf("json: unknown field %q", path+"."+k)
-			}
-			return fmt.Errorf("json: unknown field %q", k)
+			return fmt.Errorf("json: unknown field %q", jsonFieldPath(path, k))
 		}
 	}
 	return nil
@@ -92,12 +96,7 @@ func decode(v reflect.Value, raw json.RawMessage, path string) error {
 				continue
 			}
 
-			fieldPath := key
-			if path != "" {
-				fieldPath = path + "." + key
-			}
-
-			err = decode(v.Field(fieldIdx), rawVal, fieldPath)
+			err = decode(v.Field(fieldIdx), rawVal, jsonFieldPath(path, key))
 			if err != nil {
 				return err
 			}

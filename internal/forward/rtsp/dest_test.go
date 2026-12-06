@@ -87,7 +87,7 @@ func testDest(t *testing.T, scheme string) {
 	strm := &stream.Stream{
 		OrigDesc:          desc,
 		WriteQueueSize:    512,
-		RTPMaxPayloadSize: 1450,
+		UDPMaxPayloadSize: 1462,
 		Parent:            test.NilLogger,
 	}
 	require.NoError(t, strm.Initialize())
@@ -104,7 +104,6 @@ func testDest(t *testing.T, scheme string) {
 	dest := &rtsp.Dest{
 		Stream:       strm,
 		Dest:         scheme + "://" + ln.Addr().String() + "/stream?key=value",
-		DestHeaders:  map[string]string{"X-Custom": "myvalue"},
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
 		Parent:       test.NilLogger,
@@ -130,7 +129,6 @@ func testDest(t *testing.T, scheme string) {
 		require.Equal(t, gortsplib.TunnelWebSocket, handler.conn.Transport().Tunnel)
 		received := ln.received()
 		require.Contains(t, received, "GET /stream?key=value HTTP/1.1\r\n")
-		require.Contains(t, received, "X-Custom: myvalue\r\n")
 	}
 
 	strm.WaitForReaders()
@@ -199,7 +197,7 @@ func TestDestServerDisconnect(t *testing.T) {
 	strm := &stream.Stream{
 		OrigDesc:          desc,
 		WriteQueueSize:    512,
-		RTPMaxPayloadSize: 1450,
+		UDPMaxPayloadSize: 1462,
 		Parent:            test.NilLogger,
 	}
 	require.NoError(t, strm.Initialize())
@@ -256,7 +254,7 @@ func TestDestCancelWhileStarting(t *testing.T) {
 	strm := &stream.Stream{
 		OrigDesc:          desc,
 		WriteQueueSize:    512,
-		RTPMaxPayloadSize: 1450,
+		UDPMaxPayloadSize: 1462,
 		Parent:            test.NilLogger,
 	}
 	require.NoError(t, strm.Initialize())

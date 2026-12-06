@@ -67,7 +67,7 @@ func TestServerPublishExpiration(t *testing.T) {
 			strm := &stream.Stream{
 				OrigDesc:          req.Desc,
 				WriteQueueSize:    512,
-				RTPMaxPayloadSize: 1450,
+				UDPMaxPayloadSize: 1462,
 				Parent:            test.NilLogger,
 			}
 			require.NoError(t, strm.Initialize())
@@ -171,7 +171,7 @@ func TestServerPublish(t *testing.T) {
 							strm = &stream.Stream{
 								OrigDesc:          req.Desc,
 								WriteQueueSize:    512,
-								RTPMaxPayloadSize: 1450,
+								UDPMaxPayloadSize: 1462,
 								Parent:            test.NilLogger,
 							}
 							err2 := strm.Initialize()
@@ -356,7 +356,7 @@ func TestServerPublishMPEGTS(t *testing.T) {
 			require.True(t, req.AccessRequest.SkipAuth)
 			require.False(t, req.UseRTPPackets)
 			require.True(t, req.ReplaceNTP)
-			require.Same(t, pathConf, req.ConfToCompare)
+			require.Same(t, pathConf, req.ConfToMatch)
 			require.Equal(t, &description.Session{Medias: []*description.Media{{
 				Type: description.MediaTypeVideo,
 				Formats: []format.Format{&format.H264{
@@ -368,7 +368,7 @@ func TestServerPublishMPEGTS(t *testing.T) {
 			strm = &stream.Stream{
 				OrigDesc:          req.Desc,
 				WriteQueueSize:    512,
-				RTPMaxPayloadSize: 1450,
+				UDPMaxPayloadSize: 1462,
 				Parent:            test.NilLogger,
 			}
 			err := strm.Initialize()
@@ -486,7 +486,7 @@ func TestServerRead(t *testing.T) {
 			strm := &stream.Stream{
 				OrigDesc:          desc,
 				WriteQueueSize:    512,
-				RTPMaxPayloadSize: 1450,
+				UDPMaxPayloadSize: 1462,
 				Parent:            test.NilLogger,
 			}
 			err := strm.Initialize()
@@ -607,8 +607,8 @@ func TestServerRead(t *testing.T) {
 						0x18, 0x00, 0x19, 0x67, 0x42, 0xc0, 0x28, 0xd9,
 						0x00, 0x78, 0x02, 0x27, 0xe5, 0x84, 0x00, 0x00,
 						0x03, 0x00, 0x04, 0x00, 0x00, 0x03, 0x00, 0xf0,
-						0x3c, 0x60, 0xc9, 0x20, 0x00, 0x04, 0x08, 0x06,
-						0x07, 0x08, 0x00, 0x04, 0x05, 0x02, 0x03, 0x04,
+						0x3c, 0x60, 0xc9, 0x20, 0x00, 0x04, 0x68, 0xce,
+						0x3c, 0x80, 0x00, 0x04, 0x05, 0x02, 0x03, 0x04,
 					},
 				}, p)
 				close(recv)
@@ -669,7 +669,7 @@ func TestServerRedirect(t *testing.T) {
 			strm := &stream.Stream{
 				OrigDesc:          desc,
 				WriteQueueSize:    512,
-				RTPMaxPayloadSize: 1450,
+				UDPMaxPayloadSize: 1462,
 				Parent:            test.NilLogger,
 			}
 			err := strm.Initialize()
@@ -859,5 +859,79 @@ func TestServerAPISessionsKickConcurrent(t *testing.T) {
 		require.Empty(t, list.Items)
 		require.ErrorIs(t, s.APISessionsKick(id), rtsp.ErrSessionNotFound)
 		source.Close()
+	}
+}
+
+type dummyPathWithReaderRemoved struct {
+	dummyPath
+	readerRemoved chan struct{}
+}
+
+func (p *dummyPathWithReaderRemoved) RemoveReader(_ defs.PathRemoveReaderReq) {
+	close(p.readerRemoved)
+}
+
+func TestServerReadSetupRejected(t *testing.T) {
+	desc := &description.Session{Medias: []*description.Media{test.MediaH264}}
+
+	strm := &stream.Stream{
+		OrigDesc:          desc,
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1462,
+		Parent:            test.NilLogger,
+	}
+	err := strm.Initialize()
+	require.NoError(t, err)
+	defer strm.Close()
+
+	pa := &dummyPathWithReaderRemoved{readerRemoved: make(chan struct{})}
+
+	pathManager := &test.PathManager{
+		AddReaderImpl: func(_ defs.PathAddReaderReq) (*defs.PathAddReaderRes, error) {
+			return &defs.PathAddReaderRes{
+				Path:    pa,
+				AuthRes: &auth.Result{},
+				Stream:  strm,
+			}, nil
+		},
+	}
+
+	s := &rtsp.Server{
+		Address:        "127.0.0.1:8557",
+		AuthMethods:    []rtspauth.Method{rtspauth.MethodBasic},
+		ReadTimeout:    conf.Duration(10 * time.Second),
+		WriteTimeout:   conf.Duration(10 * time.Second),
+		WriteQueueSize: 512,
+		Transports:     conf.RTSPTransports{gortsplib.ProtocolTCP: {}},
+		PathManager:    pathManager,
+		Parent:         test.NilLogger,
+	}
+	err = s.Initialize()
+	require.NoError(t, err)
+	defer s.Close()
+
+	nconn, err := net.Dial("tcp", "127.0.0.1:8557")
+	require.NoError(t, err)
+	defer nconn.Close()
+
+	// the path is valid, so the reader is added,
+	// but the track doesn't exist, so the request is rejected.
+	_, err = nconn.Write([]byte("SETUP rtsp://127.0.0.1:8557/teststream/trackID=99 RTSP/1.0\r\n" +
+		"CSeq: 1\r\n" +
+		"Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n" +
+		"\r\n"))
+	require.NoError(t, err)
+
+	var res base.Response
+	err = res.Unmarshal(bufio.NewReader(nconn))
+	require.NoError(t, err)
+	require.Equal(t, base.StatusBadRequest, res.StatusCode)
+
+	nconn.Close()
+
+	select {
+	case <-pa.readerRemoved:
+	case <-time.After(5 * time.Second):
+		t.Fatal("reader was not removed from the path")
 	}
 }

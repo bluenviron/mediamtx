@@ -33,8 +33,8 @@ func emptyTimer() *time.Timer {
 
 type pathParent interface {
 	logger.Writer
-	setPathReady(*path)
-	setPathNotReady(*path)
+	setPathAvailable(*path)
+	setPathNotAvailable(*path)
 	closePathIfIdle(*path)
 	removePath(*path)
 	AddReader(req defs.PathAddReaderReq) (*defs.PathAddReaderRes, error)
@@ -120,7 +120,7 @@ type path struct {
 	udpReadBufferSize  uint
 	udpWriteBufferSize uint
 	udpMaxPayloadSize  int
-	rtpMaxPayloadSize  int
+	rtspEncryption     conf.Encryption
 	supportsIPv6       bool
 	conf               *conf.Path
 	name               string
@@ -130,8 +130,8 @@ type path struct {
 	parent             pathParent
 
 	// accessed by pathManager only
-	ready    bool
-	confName string
+	available bool
+	confName  string
 
 	ctx                            context.Context
 	ctxCancel                      func()
@@ -262,8 +262,8 @@ func (pa *path) run() {
 			WriteQueueSize:     pa.writeQueueSize,
 			UDPReadBufferSize:  pa.udpReadBufferSize,
 			UDPWriteBufferSize: pa.udpWriteBufferSize,
-			RTPMaxPayloadSize:  pa.rtpMaxPayloadSize,
 			UDPMaxPayloadSize:  pa.udpMaxPayloadSize,
+			RTSPEncryption:     pa.rtspEncryption,
 			SupportsIPv6:       pa.supportsIPv6,
 			Matches:            pa.matches,
 			PathManager:        pa.parent,
@@ -775,6 +775,7 @@ func (pa *path) doAPIPathsGet(req pathAPIPathsGetReq) {
 				v := pa.onlineTime
 				return &v
 			}(),
+			Recording: pa.recorder != nil,
 			Source: func() *defs.APIPathSource {
 				if pa.source == nil {
 					return nil
@@ -963,20 +964,22 @@ func (pa *path) setAvailable(
 	desc *description.Session,
 	replaceNTP bool,
 ) error {
-	pa.stream = &stream.Stream{
+	strm := &stream.Stream{
 		OrigDesc:              desc,
 		AlwaysAvailable:       pa.conf.AlwaysAvailable,
 		AlwaysAvailableTracks: pa.conf.AlwaysAvailableTracks,
 		AlwaysAvailableFile:   pa.conf.AlwaysAvailableFile,
 		WriteQueueSize:        pa.writeQueueSize,
-		RTPMaxPayloadSize:     pa.rtpMaxPayloadSize,
+		UDPMaxPayloadSize:     pa.udpMaxPayloadSize,
+		RTSPEncryption:        pa.rtspEncryption,
 		ReplaceNTP:            replaceNTP,
 		Parent:                pa,
 	}
-	err := pa.stream.Initialize()
+	err := strm.Initialize()
 	if err != nil {
 		return err
 	}
+	pa.stream = strm
 
 	pa.availableTime = time.Now()
 
@@ -1010,7 +1013,7 @@ func (pa *path) setAvailable(
 		pa.Log(logger.Info, "stream is available and online, %s", defs.MediasInfo(pa.stream.OrigDesc.Medias))
 	}
 
-	pa.parent.setPathReady(pa)
+	pa.parent.setPathAvailable(pa)
 
 	return nil
 }
@@ -1030,7 +1033,7 @@ func (pa *path) consumeOnHoldRequests() {
 }
 
 func (pa *path) setNotAvailable() {
-	pa.parent.setPathNotReady(pa)
+	pa.parent.setPathNotAvailable(pa)
 	pa.setOffline()
 
 	for r := range pa.readers {

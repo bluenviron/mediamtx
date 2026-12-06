@@ -291,6 +291,7 @@ func TestServerIndexRedirectNoXSS(t *testing.T) {
 		{"double slash", "//double/slash", "/double/slash/"},
 		{"protocol-relative open redirect", "//evil.com", "/evil.com/"},
 		{"backslash bypass", "/%5Cevil.com", "/evil.com/"},
+		{"tab bypass", "/%09/evil.com", "/evil.com/"},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
 			pathManager := &test.PathManager{
@@ -421,7 +422,7 @@ func TestServerPublishExpiration(t *testing.T) {
 			strm := &stream.Stream{
 				OrigDesc:          req.Desc,
 				WriteQueueSize:    512,
-				RTPMaxPayloadSize: 1450,
+				UDPMaxPayloadSize: 1462,
 				Parent:            test.NilLogger,
 			}
 			require.NoError(t, strm.Initialize())
@@ -516,7 +517,7 @@ func TestServerPublish(t *testing.T) {
 			strm = &stream.Stream{
 				OrigDesc:          req.Desc,
 				WriteQueueSize:    512,
-				RTPMaxPayloadSize: 1450,
+				UDPMaxPayloadSize: 1462,
 				Parent:            test.NilLogger,
 			}
 			err := strm.Initialize()
@@ -712,8 +713,8 @@ func TestServerRead(t *testing.T) {
 				0x18, 0x00, 0x19, 0x67, 0x42, 0xc0, 0x28, 0xd9,
 				0x00, 0x78, 0x02, 0x27, 0xe5, 0x84, 0x00, 0x00,
 				0x03, 0x00, 0x04, 0x00, 0x00, 0x03, 0x00, 0xf0,
-				0x3c, 0x60, 0xc9, 0x20, 0x00, 0x04, 0x08, 0x06,
-				0x07, 0x08, 0x00, 0x02, 0x05, 0x01,
+				0x3c, 0x60, 0xc9, 0x20, 0x00, 0x04, 0x68, 0xce,
+				0x3c, 0x80, 0x00, 0x02, 0x05, 0x01,
 			},
 		},
 		{
@@ -802,7 +803,7 @@ func TestServerRead(t *testing.T) {
 			strm := &stream.Stream{
 				OrigDesc:          desc,
 				WriteQueueSize:    512,
-				RTPMaxPayloadSize: 1450,
+				UDPMaxPayloadSize: 1462,
 				Parent:            test.NilLogger,
 			}
 			err := strm.Initialize()
@@ -1086,7 +1087,7 @@ func TestServerICERestart(t *testing.T) {
 			strm = &stream.Stream{
 				OrigDesc:          req.Desc,
 				WriteQueueSize:    512,
-				RTPMaxPayloadSize: 1450,
+				UDPMaxPayloadSize: 1462,
 				Parent:            test.NilLogger,
 			}
 			err := strm.Initialize()

@@ -374,14 +374,6 @@ func goTypeToOpenAPI(rt reflect.Type) (openAPIProperty, error) {
 
 		return openAPIProperty{Type: "array", Items: &items}, nil
 
-	case rt.Kind() == reflect.Map && rt.Key().Kind() == reflect.String:
-		values, err := goTypeToOpenAPI(rt.Elem())
-		if err != nil {
-			return openAPIProperty{}, err
-		}
-
-		return openAPIProperty{Type: "object", AdditionalProperties: &values}, nil
-
 	default:
 		return openAPIProperty{}, fmt.Errorf("unhandled type: %s", rt.String())
 	}
@@ -588,8 +580,7 @@ func generateStructSchema(rt reflect.Type, descriptions map[string]string) (open
 		name, _, _ := strings.Cut(jsonTag, ",")
 		deprecated := field.Tag.Get("deprecated") == "true"
 
-		if name == "" || name == "-" || name == "pathDefaults" || name == "paths" ||
-			(strings.Contains(jsonTag, ",omitempty") && !deprecated) {
+		if name == "" || name == "-" || name == "pathDefaults" || name == "paths" {
 			continue
 		}
 

@@ -1,14 +1,16 @@
 package moq
 
 import (
+	"context"
+
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/reorderer"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/subgroup"
 )
 
 type inboundTrack struct {
-	onSubGroup      func(sg *subgroup.SubGroup) error
+	onSubGroup      func(h subgroup.Header, objs subgroup.Objects) error
 	orchestrator    *reorderer.Orchestrator
-	addInboundBytes func(objects []subgroup.Object)
+	addInboundBytes func(objects subgroup.Objects)
 
 	reorderer *reorderer.Reorderer
 }
@@ -20,20 +22,8 @@ func (t *inboundTrack) initialize() {
 	t.reorderer.Initialize()
 }
 
-func (t *inboundTrack) push(sg *subgroup.SubGroup) error {
-	t.addInboundBytes(sg.Objects)
+func (t *inboundTrack) push(_ context.Context, h subgroup.Header, objs subgroup.Objects) error {
+	t.addInboundBytes(objs)
 
-	sgs, err := t.reorderer.Push(sg)
-	if err != nil {
-		return err
-	}
-
-	for _, sg := range sgs {
-		err = t.onSubGroup(sg)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return t.reorderer.Push(h, objs, t.onSubGroup)
 }
