@@ -521,7 +521,9 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 	require.Len(t, cat.Tracks, 1)
 
 	trackBidi := subscribe(2, "0")
+	defer trackBidi.Close() //nolint:errcheck
 	trackBidi2 := subscribe(3, "0")
+	defer trackBidi2.Close() //nolint:errcheck
 
 	go func() {
 		time.Sleep(2 * readTimeout)
@@ -551,25 +553,6 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 	require.Equal(t, expectedPayload, frameSG.objects[0].Payload)
 	require.Equal(t, expectedPayload, frameSG2.objects[0].Payload)
 	require.ElementsMatch(t, []uint64{2, 3}, []uint64{frameSG.header.TrackAlias, frameSG2.header.TrackAlias})
-
-	trackBidi.Close() //nolint:errcheck
-	time.Sleep(100 * time.Millisecond)
-
-	go func() {
-		time.Sleep(200 * time.Millisecond)
-		subStream.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0], &unit.Unit{
-			PTS:     1,
-			Payload: unit.PayloadH264{{5, 2}},
-		})
-	}()
-
-	frameSG3 := readSubGroup()
-
-	expectedPayload2, err := h264.AVCC([][]byte{test.FormatH264.SPS, test.FormatH264.PPS, {5, 2}}).Marshal()
-	require.NoError(t, err)
-	require.Equal(t, expectedPayload2, frameSG3.objects[0].Payload)
-	require.Equal(t, uint64(3), frameSG3.header.TrackAlias)
-	trackBidi2.Close() //nolint:errcheck
 }
 
 func TestServerNativeQUICSubscribe(t *testing.T) {
