@@ -408,6 +408,10 @@ func (s *session) runBidiStream(
 	wstream.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
 	msg, err := wstream.ReadMessage()
 	if err != nil {
+		var unknownErr controlmessage.UnknownMessageTypeError
+		if errors.As(err, &unknownErr) && isRequest(unknownErr.Type, s.conn.Version) {
+			return s.refuseRequest(wstream, unknownErr)
+		}
 		return err
 	}
 	wstream.SetReadDeadline(time.Time{}) //nolint:errcheck
@@ -437,6 +441,43 @@ func (s *session) getPathNameAndQuery() (string, string) {
 	defer s.mutex.Unlock()
 
 	return s.pathName, s.query
+}
+
+// isRequest reports whether a message type starts a request stream.
+// spec:
+// * draft-16/17, section 9 (message types 0x06, 0x0D, 0x11, 0x16)
+// * draft-18 to draft-22, section 9 (message types 0x06, 0x0D, 0x16, 0x50, 0x51)
+func isRequest(typ uint64, versio version.Version) bool {
+	switch typ {
+	case 0x06, 0x0D, 0x16: // PUBLISH_NAMESPACE, TRACK_STATUS, FETCH
+		return true
+
+	case 0x11: // SUBSCRIBE_NAMESPACE
+		return versio <= version.Draft17
+
+	case 0x50, 0x51: // SUBSCRIBE_NAMESPACE, SUBSCRIBE_TRACKS
+		return versio >= version.Draft18
+	}
+
+	return false
+}
+
+// refuseRequest answers a request that is valid but not supported,
+// keeping the session open.
+// spec: draft-22, section 1.6
+func (s *session) refuseRequest(wstream *conn.ControlStream, err error) error {
+	s.Log(logger.Debug, "refusing request: %v", err)
+
+	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
+	writeErr := wstream.WriteMessage(&controlmessage.RequestError{
+		Code:   controlmessage.RequestErrorCodeNotSupported,
+		Reason: "not supported",
+	})
+	if writeErr != nil {
+		return writeErr
+	}
+
+	return wstream.Close()
 }
 
 func (s *session) rejectRequest(wstream *conn.ControlStream, code controlmessage.RequestErrorCode, err error) error {
