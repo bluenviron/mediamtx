@@ -158,7 +158,11 @@ func TestAPIPathsList(t *testing.T) {
 		require.NoError(t, err)
 
 		var out pathList
-		httpRequest(t, hc, http.MethodGet, "http://localhost:9997/v3/paths/list", nil, &out)
+		require.Eventually(t, func() bool {
+			out = pathList{}
+			httpRequest(t, hc, http.MethodGet, "http://localhost:9997/v3/paths/list", nil, &out)
+			return len(out.Items) == 1 && out.Items[0].InboundBytes != 0
+		}, 5*time.Second, 50*time.Millisecond)
 		require.Equal(t, pathList{
 			ItemCount: 1,
 			PageCount: 1,
