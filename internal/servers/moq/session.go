@@ -420,7 +420,7 @@ func (s *session) runBidiStream(
 			return s.onSubscribeCatalog(errGroupCtx, errGroup, wstream, m)
 		}
 
-		return s.onSubscribeTrack(errGroupCtx, wstream, m)
+		return s.onSubscribeTrack(errGroupCtx, errGroup, wstream, m)
 
 	case *controlmessage.Publish:
 		if isCatalogTrack(m.TrackName) {
@@ -569,6 +569,7 @@ func (s *session) onSubscribeCatalog(
 
 func (s *session) onSubscribeTrack(
 	errGroupCtx context.Context,
+	errGroup *errgroup.Group,
 	wstream *conn.ControlStream,
 	m *controlmessage.Subscribe,
 ) error {
@@ -644,18 +645,14 @@ func (s *session) onSubscribeTrack(
 		return err
 	}
 
-	streamClosed := make(chan struct{})
-	go func() {
+	errGroup.Go(func() error {
 		wstream.Drain() //nolint:errcheck
-		close(streamClosed)
-	}()
+		return fmt.Errorf("SUBSCRIBE track stream closed")
+	})
 
 	select {
 	case err = <-r.Error():
 		return err
-
-	case <-streamClosed:
-		return nil
 
 	case <-errGroupCtx.Done():
 		return fmt.Errorf("terminated")
