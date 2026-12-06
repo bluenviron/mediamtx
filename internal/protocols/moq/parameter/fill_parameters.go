@@ -10,6 +10,10 @@ import (
 const typeFillParameters = 0x23
 
 // FillParameters requests a fill fetch stream, which the live server does not support.
+// spec:
+// - draft-20, section 10.2.15
+// - draft-21, section 9.20.16
+// - draft-22, section 9.20.15
 type FillParameters struct {
 	Value []byte
 }
