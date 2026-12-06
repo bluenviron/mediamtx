@@ -1243,6 +1243,208 @@ func TestOnGetRecordingPartLayout(t *testing.T) {
 	}
 }
 
+func TestOnGetIncompleteSegmentHeader(t *testing.T) {
+	dir := t.TempDir()
+	pathDir := filepath.Join(dir, "mypath")
+	require.NoError(t, os.Mkdir(pathDir, 0o755))
+
+	fixturePath := filepath.Join(dir, "fixture.mp4")
+	test.WriteRecordingSegment(t, fixturePath, 2*time.Second, false)
+	complete, err := os.ReadFile(fixturePath)
+	require.NoError(t, err)
+	moovs, err := amp4.ExtractBox(bytes.NewReader(complete), nil, amp4.BoxPath{amp4.BoxTypeMoov()})
+	require.NoError(t, err)
+	require.Len(t, moovs, 1)
+	incomplete := complete[:moovs[0].Offset+moovs[0].Size-1]
+
+	s := &playback.Server{
+		Address:      "127.0.0.1:9996",
+		ReadTimeout:  conf.Duration(5 * time.Second),
+		WriteTimeout: conf.Duration(5 * time.Second),
+		PathConfs: map[string]*conf.Path{
+			"mypath": {
+				Name:         "mypath",
+				RecordPath:   filepath.Join(dir, "%path/%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			},
+		},
+		AuthManager: test.NilAuthManager,
+		Parent:      test.NilLogger,
+	}
+	require.NoError(t, s.Initialize())
+	t.Cleanup(s.Close)
+
+	start := time.Date(2008, 11, 7, 11, 22, 0, 0, time.Local)
+	segmentNames := []string{
+		"2008-11-07_11-22-00-000000.mp4",
+		"2008-11-07_11-22-02-000000.mp4",
+		"2008-11-07_11-22-03-000000.mp4",
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+
+	for _, format := range []string{"fmp4", "mp4"} {
+		for _, ca := range []struct {
+			name     string
+			segments [][]byte
+			status   int
+			baseTime uint64
+		}{
+			{"no readable headers", [][]byte{nil, incomplete}, http.StatusNotFound, 0},
+			{"skip leading incomplete headers", [][]byte{nil, incomplete, complete}, http.StatusOK, 3 * 90000},
+			{"stop at later incomplete header", [][]byte{complete, incomplete, complete}, http.StatusOK, 0},
+			{"reject malformed header", [][]byte{[]byte("bad-data"), complete}, http.StatusInternalServerError, 0},
+		} {
+			t.Run(format+"/"+ca.name, func(t *testing.T) {
+				for i, data := range ca.segments {
+					fpath := filepath.Join(pathDir, segmentNames[i])
+					require.NoError(t, os.WriteFile(fpath, data, 0o644))
+					t.Cleanup(func() { require.NoError(t, os.Remove(fpath)) })
+				}
+
+				query := url.Values{
+					"path":     {"mypath"},
+					"start":    {start.Format(time.RFC3339)},
+					"duration": {"5"},
+					"format":   {format},
+				}
+				res, requestErr := client.Get("http://127.0.0.1:9996/get?" + query.Encode())
+				require.NoError(t, requestErr)
+				defer res.Body.Close()
+				body, readErr := io.ReadAll(res.Body)
+				require.NoError(t, readErr)
+				require.Equal(t, ca.status, res.StatusCode, "%s", body)
+				if ca.status != http.StatusOK {
+					return
+				}
+
+				if format == "fmp4" {
+					var parts fmp4.Parts
+					require.NoError(t, parts.Unmarshal(body))
+					require.Len(t, parts, 2)
+					require.Equal(t, ca.baseTime, parts[0].Tracks[0].BaseTime)
+				} else {
+					var presentation pmp4.Presentation
+					require.NoError(t, presentation.Unmarshal(bytes.NewReader(body)))
+					require.Len(t, presentation.Tracks, 1)
+					require.Len(t, presentation.Tracks[0].Samples, 2)
+					require.Equal(t, int32(ca.baseTime), presentation.Tracks[0].TimeOffset)
+				}
+			})
+		}
+	}
+}
+
+func writeLargeSegment(t *testing.T, fpath string, samples int, sampleSize int) {
+	t.Helper()
+
+	init := fmp4.Init{
+		Tracks: []*fmp4.InitTrack{{
+			ID:        1,
+			TimeScale: 90000,
+			Codec: &mcodecs.H264{
+				SPS: test.FormatH264.SPS,
+				PPS: test.FormatH264.PPS,
+			},
+		}},
+	}
+
+	var buf1 seekablebuffer.Buffer
+	err := init.Marshal(&buf1)
+	require.NoError(t, err)
+
+	partSamples := make([]*fmp4.Sample, samples)
+	for i := range partSamples {
+		partSamples[i] = &fmp4.Sample{
+			Duration: 90000,
+			Payload:  make([]byte, sampleSize),
+		}
+	}
+
+	var buf2 seekablebuffer.Buffer
+	parts := fmp4.Parts{{
+		Tracks: []*fmp4.PartTrack{{
+			ID:      1,
+			Samples: partSamples,
+		}},
+	}}
+	err = parts.Marshal(&buf2)
+	require.NoError(t, err)
+
+	err = os.WriteFile(fpath, append(buf1.Bytes(), buf2.Bytes()...), 0o644)
+	require.NoError(t, err)
+}
+
+func readGetResponse(t *testing.T, u *url.URL, pauseAfterFirstRead time.Duration) int {
+	t.Helper()
+
+	conn, err := net.Dial("tcp", u.Host)
+	require.NoError(t, err)
+	defer conn.Close()
+
+	err = conn.SetDeadline(time.Now().Add(20 * time.Second))
+	require.NoError(t, err)
+
+	_, err = conn.Write([]byte("GET " + u.RequestURI() + " HTTP/1.1\r\nHost: " + u.Host + "\r\nConnection: close\r\n\r\n"))
+	require.NoError(t, err)
+
+	first := make([]byte, 1024)
+	n, err := conn.Read(first)
+	require.NoError(t, err)
+	total := n
+
+	time.Sleep(pauseAfterFirstRead)
+
+	rest, err := io.Copy(io.Discard, conn)
+	require.NoError(t, err)
+
+	return total + int(rest)
+}
+
+func TestOnGetReaderPausingLongerThanWriteTimeout(t *testing.T) {
+	dir, err := os.MkdirTemp("", "mediamtx-playback")
+	require.NoError(t, err)
+	defer os.RemoveAll(dir)
+
+	err = os.Mkdir(filepath.Join(dir, "mypath"), 0o755)
+	require.NoError(t, err)
+
+	// large enough to fill the socket buffers of server and client
+	writeLargeSegment(t, filepath.Join(dir, "mypath", "2008-11-07_11-23-01-500000.mp4"), 40, 512*1024)
+
+	s := &playback.Server{
+		Address:      "127.0.0.1:9996",
+		ReadTimeout:  conf.Duration(10 * time.Second),
+		WriteTimeout: conf.Duration(500 * time.Millisecond),
+		PathConfs: map[string]*conf.Path{
+			"mypath": {
+				Name:         "mypath",
+				RecordPath:   filepath.Join(dir, "%path/%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			},
+		},
+		AuthManager: test.NilAuthManager,
+		Parent:      test.NilLogger,
+	}
+	err = s.Initialize()
+	require.NoError(t, err)
+	defer s.Close()
+
+	u, err := url.Parse("http://127.0.0.1:9996/get")
+	require.NoError(t, err)
+
+	v := url.Values{}
+	v.Set("path", "mypath")
+	v.Set("start", time.Date(2008, 11, 7, 11, 23, 1, 500000000, time.Local).Format(time.RFC3339Nano))
+	v.Set("duration", "40")
+	v.Set("format", "fmp4")
+	u.RawQuery = v.Encode()
+
+	expected := readGetResponse(t, u, 0)
+	require.Greater(t, expected, 20*1024*1024)
+
+	require.Equal(t, expected, readGetResponse(t, u, 2*time.Second))
+}
+
 func writeOnGetBenchmarkSegment(b *testing.B, fpath string, partCount int) {
 	b.Helper()
 

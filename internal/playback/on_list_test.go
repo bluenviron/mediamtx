@@ -431,22 +431,24 @@ func TestOnListXForwardedProto(t *testing.T) {
 	}, out)
 }
 
-func TestOnListIncompleteFirstFragment(t *testing.T) {
+func TestOnListIncompleteSegment(t *testing.T) {
 	dir := t.TempDir()
 	pathDir := filepath.Join(dir, "mypath")
 	require.NoError(t, os.Mkdir(pathDir, 0o755))
 
-	test.WriteRecordingSegment(t, filepath.Join(pathDir, "2008-11-07_11-22-00-000000.mp4"), 2*time.Second, false)
-	incompletePath := filepath.Join(pathDir, "2008-11-07_11-23-00-000000.mp4")
-	test.WriteRecordingSegment(t, incompletePath, 2*time.Second, false)
-
-	f, err := os.Open(incompletePath)
+	completePath := filepath.Join(pathDir, "2008-11-07_11-22-00-000000.mp4")
+	test.WriteRecordingSegment(t, completePath, 2*time.Second, false)
+	complete, err := os.ReadFile(completePath)
 	require.NoError(t, err)
-	mdats, err := amp4.ExtractBox(f, nil, amp4.BoxPath{amp4.BoxTypeMdat()})
-	f.Close()
+	boxes, err := amp4.ExtractBoxes(bytes.NewReader(complete), nil, []amp4.BoxPath{
+		{amp4.BoxTypeFtyp()},
+		{amp4.BoxTypeMoov()},
+		{amp4.BoxTypeMoov(), amp4.BoxTypeMvhd()},
+		{amp4.BoxTypeMdat()},
+	})
 	require.NoError(t, err)
-	require.Len(t, mdats, 2)
-	require.NoError(t, os.Truncate(incompletePath, int64(mdats[0].Offset+mdats[0].Size)-1))
+	require.Len(t, boxes, 5)
+	ftyp, moov, mvhd, firstMdat := boxes[0], boxes[1], boxes[2], boxes[3]
 
 	s := &playback.Server{
 		Address:      "127.0.0.1:9996",
@@ -465,30 +467,48 @@ func TestOnListIncompleteFirstFragment(t *testing.T) {
 	require.NoError(t, s.Initialize())
 	defer s.Close()
 
-	t.Run("with complete segment", func(t *testing.T) {
-		res, requestErr := http.Get("http://127.0.0.1:9996/list?path=mypath")
-		require.NoError(t, requestErr)
-		defer res.Body.Close()
-		require.Equal(t, http.StatusOK, res.StatusCode)
+	incompletePath := filepath.Join(pathDir, "2008-11-07_11-23-00-000000.mp4")
+	client := &http.Client{Timeout: 5 * time.Second}
+	for _, ca := range []struct {
+		name string
+		size uint64
+	}{
+		{"empty segment", 0},
+		{"partial ftyp header", ftyp.Offset + ftyp.HeaderSize - 1},
+		{"partial moov header", moov.Offset + moov.HeaderSize - 1},
+		{"partial mvhd payload", mvhd.Offset + mvhd.Size - 1},
+		{"partial moov payload after mvhd", moov.Offset + moov.Size - 1},
+		{"partial first fragment", firstMdat.Offset + firstMdat.Size - 1},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			require.NoError(t, os.WriteFile(incompletePath, complete[:ca.size], 0o644))
 
-		var entries []struct {
-			Start    time.Time `json:"start"`
-			Duration float64   `json:"duration"`
-		}
-		require.NoError(t, json.NewDecoder(res.Body).Decode(&entries))
-		require.Len(t, entries, 1)
-		require.True(t, entries[0].Start.Equal(time.Date(2008, 11, 7, 11, 22, 0, 0, time.Local)))
-		require.Equal(t, float64(2), entries[0].Duration)
-	})
+			t.Run("with complete segment", func(t *testing.T) {
+				res, requestErr := client.Get("http://127.0.0.1:9996/list?path=mypath")
+				require.NoError(t, requestErr)
+				defer res.Body.Close()
+				require.Equal(t, http.StatusOK, res.StatusCode)
 
-	t.Run("only incomplete segment", func(t *testing.T) {
-		start := time.Date(2008, 11, 7, 11, 23, 0, 0, time.Local)
-		res, requestErr := http.Get("http://127.0.0.1:9996/list?path=mypath&start=" +
-			url.QueryEscape(start.Format(time.RFC3339)))
-		require.NoError(t, requestErr)
-		defer res.Body.Close()
-		require.Equal(t, http.StatusNotFound, res.StatusCode)
-	})
+				var entries []struct {
+					Start    time.Time `json:"start"`
+					Duration float64   `json:"duration"`
+				}
+				require.NoError(t, json.NewDecoder(res.Body).Decode(&entries))
+				require.Len(t, entries, 1)
+				require.True(t, entries[0].Start.Equal(time.Date(2008, 11, 7, 11, 22, 0, 0, time.Local)))
+				require.Equal(t, float64(2), entries[0].Duration)
+			})
+
+			t.Run("only incomplete segment", func(t *testing.T) {
+				start := time.Date(2008, 11, 7, 11, 23, 0, 0, time.Local)
+				res, requestErr := client.Get("http://127.0.0.1:9996/list?path=mypath&start=" +
+					url.QueryEscape(start.Format(time.RFC3339)))
+				require.NoError(t, requestErr)
+				defer res.Body.Close()
+				require.Equal(t, http.StatusNotFound, res.StatusCode)
+			})
+		})
+	}
 }
 
 func TestOnListSegmentLookupStatus(t *testing.T) {

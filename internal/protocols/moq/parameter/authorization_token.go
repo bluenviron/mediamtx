@@ -11,21 +11,28 @@ const typeAuthorizationToken = 0x03
 
 // AuthorizationTokenAliasType is a value of Alias Type.
 // spec:
-// * draft-17, section 9.3.2
-// * draft-18/19, section 10.2.2
+// - draft-16, section 9.2.2.1
+// - draft-17, section 9.3.2
+// - draft-18/19/20, section 10.2.2
+// - draft-21/22, section 8.9
 type AuthorizationTokenAliasType uint64
 
 // spec:
-// * draft-17, section 9.3.2
-// * draft-18/19, section 10.2.2
+// - draft-16, section 9.2.2.1
+// - draft-17, section 9.3.2
+// - draft-18/19/20, section 10.2.2
+// - draft-21/22, section 8.9
 const (
 	AuthorizationTokenAliasTypeUseValue AuthorizationTokenAliasType = 0x03
 )
 
 // AuthorizationToken is the AUTHORIZATION_TOKEN parameter.
 // spec:
-// * draft-17, section 9.3.2
-// * draft-18/19, section 10.2.2
+// - draft-16, section 9.2.2.1
+// - draft-17, section 9.3.2
+// - draft-18/19/20, section 10.2.2
+// - draft-21, section 9.20.3
+// - draft-22, section 9.20.2
 type AuthorizationToken struct {
 	AliasType  AuthorizationTokenAliasType
 	TokenType  uint64

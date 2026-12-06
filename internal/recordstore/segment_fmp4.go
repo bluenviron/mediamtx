@@ -35,11 +35,15 @@ func findInitTrack(tracks []*fmp4.InitTrack, id int) *fmp4.InitTrack {
 
 // SegmentFMP4ReadHeader reads the header of a recording segment in fMP4 format.
 func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
-	// check and skip ftyp
+	// ftyp
 
 	buf := make([]byte, 8)
 	_, err := io.ReadFull(r, buf)
 	if err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, 0, ErrNoCompleteFragments
+		}
+
 		return nil, 0, err
 	}
 
@@ -54,10 +58,14 @@ func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 		return nil, 0, err
 	}
 
-	// check moov
+	// moov
 
 	_, err = io.ReadFull(r, buf)
 	if err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, 0, ErrNoCompleteFragments
+		}
+
 		return nil, 0, err
 	}
 
@@ -67,24 +75,26 @@ func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 
 	moovSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
 
-	// skip moov header
-
 	_, err = r.Seek(8, io.SeekCurrent)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	// read mvhd
+	// moov -> mvhd
 
 	var mvhd amp4.Mvhd
 	_, err = amp4.Unmarshal(r, uint64(moovSize-8), &mvhd, amp4.Context{})
 	if err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, 0, ErrNoCompleteFragments
+		}
+
 		return nil, 0, err
 	}
 
 	d := time.Duration(mvhd.DurationV0) * time.Second / time.Duration(mvhd.Timescale)
 
-	// read ftyp and moov
+	// pass ftyp and moov to fmp4.Init
 
 	_, err = r.Seek(0, io.SeekStart)
 	if err != nil {
@@ -95,10 +105,12 @@ func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 
 	_, err = io.ReadFull(r, buf)
 	if err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, 0, ErrNoCompleteFragments
+		}
+
 		return nil, 0, err
 	}
-
-	// pass ftyp and moov to fmp4.Init
 
 	var init fmp4.Init
 	err = init.Unmarshal(bytes.NewReader(buf))
@@ -248,14 +260,15 @@ func segmentFMP4ReadDurationFromParts(
 	}
 
 	if lastValidMoofPos < 0 {
-		switch {
-		case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-			return 0, ErrNoCompleteFragments
-		case err != nil:
+		if err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				return 0, ErrNoCompleteFragments
+			}
+
 			return 0, err
-		default:
-			return 0, fmt.Errorf("no moof boxes found")
 		}
+
+		return 0, fmt.Errorf("no moof boxes found")
 	}
 
 	// open last moof

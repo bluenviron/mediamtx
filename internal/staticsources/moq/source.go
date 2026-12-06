@@ -2,6 +2,7 @@
 package moq
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -99,7 +100,12 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 	if err = client.Initialize(params.Context); err != nil {
 		return err
 	}
-	defer client.Close() //nolint:errcheck
+	defer client.Close()
+
+	clientErr := make(chan error, 1)
+	go func() {
+		clientErr <- client.Wait()
+	}()
 
 	s.mutex.Lock()
 	s.client = client
@@ -115,16 +121,18 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 	}()
 
 	catalogObjs := make(chan subgroup.Objects, 1)
-	err = client.Subscribe(params.Context, "catalog", func(_ subgroup.Header, objs subgroup.Objects) error {
-		s.addInboundBytes(objs)
+	err = client.Subscribe(
+		params.Context, "catalog",
+		func(ctx context.Context, _ subgroup.Header, objs subgroup.Objects) error {
+			s.addInboundBytes(objs)
 
-		select {
-		case catalogObjs <- objs:
-			return nil
-		case <-params.Context.Done():
-			return params.Context.Err()
-		}
-	})
+			select {
+			case catalogObjs <- objs:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
 	if err != nil {
 		return err
 	}
@@ -132,7 +140,7 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 	var objs subgroup.Objects
 	select {
 	case objs = <-catalogObjs:
-	case err = <-client.Errors():
+	case err = <-clientErr:
 		return err
 	case <-params.Context.Done():
 		return nil
@@ -186,7 +194,7 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 
 	for {
 		select {
-		case err = <-client.Errors():
+		case err = <-clientErr:
 			return err
 
 		case <-params.ReloadConf:

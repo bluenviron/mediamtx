@@ -372,6 +372,8 @@ components:
           type: string
         authHTTPExclude:
           type: array
+          nullable: true
+          deprecated: true
           items:
             $ref: "#/components/schemas/AuthInternalUserPermission"
         authHTTPFingerprint:
@@ -386,6 +388,8 @@ components:
           type: string
         authJWTExclude:
           type: array
+          nullable: true
+          deprecated: true
           items:
             $ref: "#/components/schemas/AuthInternalUserPermission"
         authJWTInHTTPQuery:

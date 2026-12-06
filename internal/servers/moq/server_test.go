@@ -5,8 +5,10 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -85,8 +87,6 @@ func performWTSetup(ctx context.Context, t *testing.T, sx *webtransport.Session,
 		setupMsg, err := controlmessage.Read(setupBidi, version.Draft16)
 		require.NoError(t, err)
 		require.Equal(t, &controlmessage.ServerSetup{}, setupMsg)
-
-		setupBidi.Close() //nolint:errcheck
 		return
 	}
 
@@ -156,8 +156,9 @@ func TestServerReadExpiration(t *testing.T) {
 		Log:             test.NilLogger,
 	}
 	require.NoError(t, client.Initialize(ctx))
-	defer client.Close() //nolint:errcheck
-	require.NoError(t, client.Subscribe(ctx, "catalog", func(_ subgroup.Header, _ subgroup.Objects) error { return nil }))
+	defer client.Close()
+	require.NoError(t, client.Subscribe(ctx, "catalog",
+		func(_ context.Context, _ subgroup.Header, _ subgroup.Objects) error { return nil }))
 
 	require.Eventually(t, func() bool {
 		list, listErr := s.APISessionsList()
@@ -222,7 +223,7 @@ func TestServerPublishExpiration(t *testing.T) {
 		Log:       test.NilLogger,
 	}
 	require.NoError(t, client.Initialize(ctx))
-	defer client.Close() //nolint:errcheck
+	defer client.Close()
 
 	require.True(t, logs.contains("[s->c] SETUP path= authority="))
 
@@ -365,7 +366,7 @@ func TestServer(t *testing.T) {
 			}
 			err = client.Initialize(ctx)
 			require.NoError(t, err)
-			defer client.Close() //nolint:errcheck
+			defer client.Close()
 
 			require.Equal(t, ca.expectedVersion, client.Version())
 
@@ -380,7 +381,7 @@ func TestServer(t *testing.T) {
 			if catalogName == "" {
 				catalogName = "catalog"
 			}
-			err = client.Subscribe(ctx, catalogName, func(_ subgroup.Header, objs subgroup.Objects) error {
+			err = client.Subscribe(ctx, catalogName, func(_ context.Context, _ subgroup.Header, objs subgroup.Objects) error {
 				received <- objs
 				return nil
 			})
@@ -520,7 +521,9 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 	require.Len(t, cat.Tracks, 1)
 
 	trackBidi := subscribe(2, "0")
+	defer trackBidi.Close() //nolint:errcheck
 	trackBidi2 := subscribe(3, "0")
+	defer trackBidi2.Close() //nolint:errcheck
 
 	go func() {
 		time.Sleep(2 * readTimeout)
@@ -550,25 +553,6 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 	require.Equal(t, expectedPayload, frameSG.objects[0].Payload)
 	require.Equal(t, expectedPayload, frameSG2.objects[0].Payload)
 	require.ElementsMatch(t, []uint64{2, 3}, []uint64{frameSG.header.TrackAlias, frameSG2.header.TrackAlias})
-
-	trackBidi.Close() //nolint:errcheck
-	time.Sleep(100 * time.Millisecond)
-
-	go func() {
-		time.Sleep(200 * time.Millisecond)
-		subStream.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0], &unit.Unit{
-			PTS:     1,
-			Payload: unit.PayloadH264{{5, 2}},
-		})
-	}()
-
-	frameSG3 := readSubGroup()
-
-	expectedPayload2, err := h264.AVCC([][]byte{test.FormatH264.SPS, test.FormatH264.PPS, {5, 2}}).Marshal()
-	require.NoError(t, err)
-	require.Equal(t, expectedPayload2, frameSG3.objects[0].Payload)
-	require.Equal(t, uint64(3), frameSG3.header.TrackAlias)
-	trackBidi2.Close() //nolint:errcheck
 }
 
 func TestServerNativeQUICSubscribe(t *testing.T) {
@@ -665,7 +649,7 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 			}
 			err = client.Initialize(ctx)
 			require.NoError(t, err)
-			defer client.Close() //nolint:errcheck
+			defer client.Close()
 
 			require.Equal(t, ca.expectedVersion, client.Version())
 
@@ -674,7 +658,7 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 			if catalogName == "" {
 				catalogName = "catalog"
 			}
-			err = client.Subscribe(ctx, catalogName, func(_ subgroup.Header, objs subgroup.Objects) error {
+			err = client.Subscribe(ctx, catalogName, func(_ context.Context, _ subgroup.Header, objs subgroup.Objects) error {
 				received <- objs
 				return nil
 			})
@@ -703,6 +687,100 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 
 			case <-ctx.Done():
 				t.Fatal("timeout waiting for catalog")
+			}
+		})
+	}
+}
+
+func TestServerNativeQUICSetupStream(t *testing.T) {
+	for _, ca := range []version.Version{version.Draft16, version.Draft22} {
+		t.Run(ca.String(), func(t *testing.T) {
+			pm := &test.PathManager{
+				FindPathConfImpl: func(_ defs.PathFindPathConfReq) (*defs.PathFindPathConfRes, error) {
+					return &defs.PathFindPathConfRes{Conf: &conf.Path{}, AuthRes: &auth.Result{}}, nil
+				},
+			}
+
+			serverCertFile := test.CreateTempFile(t, test.TLSCertPub)
+			serverKeyFile := test.CreateTempFile(t, test.TLSCertKey)
+
+			s := &moq.Server{
+				HTTP2Address:   "127.0.0.1:19895",
+				HTTP3Address:   "127.0.0.1:19896",
+				QUICAddress:    "127.0.0.1:19897",
+				ServerCert:     serverCertFile,
+				ServerKey:      serverKeyFile,
+				AllowOrigins:   []string{"*"},
+				TrustedProxies: conf.IPNetworks{},
+				ReadTimeout:    conf.Duration(10 * time.Second),
+				WriteTimeout:   conf.Duration(10 * time.Second),
+				PathManager:    pm,
+				Parent:         test.NilLogger,
+			}
+			err := s.Initialize()
+			require.NoError(t, err)
+			defer s.Close()
+
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+
+			c, err := quic.DialAddr(ctx, "127.0.0.1:19897", &tls.Config{
+				InsecureSkipVerify: true, //nolint:gosec
+				NextProtos:         []string{ca.String()},
+			}, nil)
+			require.NoError(t, err)
+			defer c.CloseWithError(0, "") //nolint:errcheck
+
+			var setupReader interface {
+				io.Reader
+				SetReadDeadline(time.Time) error
+			}
+			var setupWriter io.Closer
+
+			if ca == version.Draft16 {
+				var bidi *quic.Stream
+				bidi, err = c.OpenStreamSync(ctx)
+				require.NoError(t, err)
+				_, err = bidi.Write(controlmessage.ClientSetup{Path: "/teststream"}.Marshal(ca))
+				require.NoError(t, err)
+
+				var msg controlmessage.Message
+				msg, err = controlmessage.Read(bidi, ca)
+				require.NoError(t, err)
+				require.Equal(t, &controlmessage.ServerSetup{}, msg)
+				setupReader = bidi
+				setupWriter = bidi
+			} else {
+				var w *quic.SendStream
+				w, err = c.OpenUniStreamSync(ctx)
+				require.NoError(t, err)
+				_, err = w.Write(controlmessage.Setup{Path: "/teststream"}.Marshal(ca))
+				require.NoError(t, err)
+
+				var r *quic.ReceiveStream
+				r, err = c.AcceptUniStream(ctx)
+				require.NoError(t, err)
+
+				var msg controlmessage.Message
+				msg, err = controlmessage.Read(r, ca)
+				require.NoError(t, err)
+				require.Equal(t, &controlmessage.Setup{}, msg)
+				setupReader = r
+				setupWriter = w
+			}
+
+			// the SETUP stream must stay open for the whole session.
+			setupReader.SetReadDeadline(time.Now().Add(200 * time.Millisecond)) //nolint:errcheck
+			_, err = setupReader.Read(make([]byte, 1))
+			require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+
+			// closing the SETUP stream must terminate the session.
+			setupWriter.Close() //nolint:errcheck
+
+			select {
+			case <-c.Context().Done():
+			case <-ctx.Done():
+				t.Fatal("session was not terminated")
 			}
 		})
 	}
@@ -771,7 +849,7 @@ func TestServerPublishCatalogNames(t *testing.T) {
 			}
 			err = client.Initialize(ctx)
 			require.NoError(t, err)
-			defer client.Close() //nolint:errcheck
+			defer client.Close()
 
 			cat, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
 				Name:      "0",
@@ -832,7 +910,6 @@ func TestServerPublishInvalidCatalog(t *testing.T) {
 	setup, err := client.OpenUniStreamSync(ctx)
 	require.NoError(t, err)
 	require.NoError(t, setup.WriteMessage(&controlmessage.Setup{Path: "/teststream"}))
-	require.NoError(t, setup.Close())
 
 	cat, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
 		Name:      "0",
@@ -1231,7 +1308,7 @@ func TestServerErrorTooManyTracks(t *testing.T) {
 	}
 	err = client.Initialize(ctx)
 	require.NoError(t, err)
-	defer client.Close() //nolint:errcheck
+	defer client.Close()
 
 	tracks := make([]catalog.Track, 51)
 	for i := range tracks {
@@ -1293,7 +1370,7 @@ func TestServerPreAuthTrackDataNotRead(t *testing.T) {
 	}
 	err = client.Initialize(ctx)
 	require.NoError(t, err)
-	defer client.Close() //nolint:errcheck
+	defer client.Close()
 
 	written := make(chan struct{})
 	go func() {

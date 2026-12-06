@@ -74,6 +74,77 @@ var casesRequestForLog = []struct {
 			"\r\n" +
 			"(body of 22 bytes)",
 	},
+	{
+		name: "link_repeated_headers_and_combined_links",
+		header: http.Header{"Link": {
+			`<stun:stun.example>; rel="ice-server"`,
+			`<turn:relay.example>; rel="ice-server"; username="relay-user"; credential="relay-password"; ` +
+				`credential-type="password", <turns:relay.example>; USERNAME = second-user ; Credential=second-password`,
+		}},
+		expected: "POST /test HTTP/1.1\r\n" +
+			"Host: localhost\r\n" +
+			"Link: <stun:stun.example>; rel=\"ice-server\"\r\n" +
+			`Link: <turn:relay.example>; rel="ice-server"; username="<redacted>"; credential="<redacted>"; ` +
+			`credential-type="password", <turns:relay.example>; USERNAME = <redacted> ; Credential=<redacted>` + "\r\n\r\n",
+	},
+	{
+		name: "link_escaped_quotes_and_delimiters",
+		header: http.Header{"link": {
+			`<https://example.test/?p=1;username=public>; title="hello; credential=public";` +
+				` username="name\"with,;delimiters"; credential="pass\\word"; rel="ice-server"`,
+		}},
+		expected: "POST /test HTTP/1.1\r\n" +
+			"Host: localhost\r\n" +
+			`link: <https://example.test/?p=1;username=public>; title="hello; credential=public";` +
+			` username="<redacted>"; credential="<redacted>"; rel="ice-server"` + "\r\n\r\n",
+	},
+	{
+		name: "link_unterminated_credential",
+		header: http.Header{"Link": {
+			`<turn:relay.example>; rel="ice-server"; credential="relay-password`,
+		}},
+		expected: "POST /test HTTP/1.1\r\n" +
+			"Host: localhost\r\n" +
+			"Link: <redacted>\r\n\r\n",
+	},
+	{
+		name: "link_unterminated_quote_before_credentials",
+		header: http.Header{"Link": {
+			`<stun:stun.example>; title="oops, <turn:relay.example>; rel="ice-server"; ` +
+				`username=relay-user; credential=relay-password`,
+		}},
+		expected: "POST /test HTTP/1.1\r\n" +
+			"Host: localhost\r\n" +
+			"Link: <redacted>\r\n\r\n",
+	},
+	{
+		name: "link_unterminated_uri_before_credentials",
+		header: http.Header{"Link": {
+			`<stun:stun.example; rel="ice-server", turn:relay.example; username=relay-user; ` +
+				`credential=relay-password`,
+		}},
+		expected: "POST /test HTTP/1.1\r\n" +
+			"Host: localhost\r\n" +
+			"Link: <redacted>\r\n\r\n",
+	},
+	{
+		name: "link_unescaped_quote_in_credential",
+		header: http.Header{"Link": {
+			`<turn:relay.example>; rel="ice-server"; username="relay-user"; credential="first"second"`,
+		}},
+		expected: "POST /test HTTP/1.1\r\n" +
+			"Host: localhost\r\n" +
+			"Link: <redacted>\r\n\r\n",
+	},
+	{
+		name: "link_text_after_credential_quote",
+		header: http.Header{"Link": {
+			`<turn:relay.example>; rel="ice-server"; credential="first"second; rel="x"`,
+		}},
+		expected: "POST /test HTTP/1.1\r\n" +
+			"Host: localhost\r\n" +
+			"Link: <redacted>\r\n\r\n",
+	},
 }
 
 func TestRequestForLog(t *testing.T) {
@@ -82,37 +153,14 @@ func TestRequestForLog(t *testing.T) {
 			req, err := http.NewRequest(http.MethodPost, "http://localhost/test", strings.NewReader(ca.body))
 			require.NoError(t, err)
 
-			req.Header = ca.header
+			req.Header = ca.header.Clone()
 
 			require.Equal(t, ca.expected, httpp.RequestForLog(req))
+			require.Equal(t, ca.header, req.Header)
 
 			body, err := io.ReadAll(req.Body)
 			require.NoError(t, err)
 			require.Equal(t, ca.body, string(body))
-		})
-	}
-}
-
-func BenchmarkRequestForLog(b *testing.B) {
-	for _, ca := range casesRequestForLog {
-		b.Run(ca.name, func(b *testing.B) {
-			req, err := http.NewRequest(http.MethodPost, "http://localhost/test", strings.NewReader(ca.body))
-			if err != nil {
-				b.Fatal(err)
-			}
-
-			req.Header = ca.header
-
-			b.ResetTimer()
-
-			for i := 0; i < b.N; i++ {
-				req.Body, err = req.GetBody()
-				if err != nil {
-					b.Fatal(err)
-				}
-
-				_ = httpp.RequestForLog(req)
-			}
 		})
 	}
 }

@@ -9,6 +9,10 @@ import (
 const typeIncludeProperties = 0x35
 
 // IncludeProperties controls whether Track Properties appear in the response.
+// spec:
+// - draft-20, section 10.2.21
+// - draft-21, section 9.20.22
+// - draft-22, section 9.20.21
 type IncludeProperties struct {
 	Value bool
 }

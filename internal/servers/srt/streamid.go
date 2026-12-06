@@ -24,6 +24,9 @@ func (s *streamID) unmarshal(raw string) error {
 	// standard syntax
 	// https://github.com/Haivision/srt/blob/master/docs/features/access-control.md
 	if strings.HasPrefix(raw, "#!::") {
+		var mode *streamIDMode
+		var hasBMDUUID bool
+
 		for kv := range strings.SplitSeq(raw[len("#!::"):], ",") {
 			kv2 := strings.SplitN(kv, "=", 2)
 			if len(kv2) != 2 {
@@ -49,15 +52,28 @@ func (s *streamID) unmarshal(raw string) error {
 			case "m":
 				switch value {
 				case "request":
-					s.mode = streamIDModeRead
+					mode = new(streamIDModeRead)
 
 				case "publish":
-					s.mode = streamIDModePublish
+					mode = new(streamIDModePublish)
 
 				default:
 					return fmt.Errorf("unsupported mode '%s'", value)
 				}
+
+			case "bmd_uuid":
+				hasBMDUUID = true
 			}
+		}
+
+		if mode != nil {
+			s.mode = *mode
+		} else if hasBMDUUID {
+			s.mode = streamIDModePublish
+		}
+
+		if hasBMDUUID && s.path == "" {
+			s.path, s.user = s.user, ""
 		}
 	} else {
 		parts := strings.Split(raw, ":")
