@@ -206,7 +206,6 @@ func (s *testMoqServer) runSession(c *conn.Conn) {
 		if err != nil {
 			return err
 		}
-		defer setupWriter.Close() //nolint:errcheck
 
 		return setupWriter.WriteMessage(&controlmessage.Setup{})
 	})

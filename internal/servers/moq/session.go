@@ -239,7 +239,6 @@ func (s *session) runSetupWriter() error {
 	if err != nil {
 		return err
 	}
-	defer wstream.Close() //nolint:errcheck
 
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
 	return wstream.WriteMessage(&controlmessage.Setup{})
@@ -303,7 +302,9 @@ func (s *session) onUniMessage(stream *conn.IncomingUniStream) error {
 			return err
 		}
 
-		return stream.Drain()
+		stream.Drain() //nolint:errcheck
+
+		return fmt.Errorf("SETUP stream closed")
 
 	default:
 		return fmt.Errorf("unsupported stream type: %T", msg)
@@ -394,8 +395,9 @@ func (s *session) runBidiStream(
 				return err
 			}
 
-			wstream.Close() //nolint:errcheck
-			return wstream.Drain()
+			wstream.Drain() //nolint:errcheck
+
+			return fmt.Errorf("SETUP stream closed")
 		}
 	}
 

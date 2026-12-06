@@ -5,8 +5,10 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -85,8 +87,6 @@ func performWTSetup(ctx context.Context, t *testing.T, sx *webtransport.Session,
 		setupMsg, err := controlmessage.Read(setupBidi, version.Draft16)
 		require.NoError(t, err)
 		require.Equal(t, &controlmessage.ServerSetup{}, setupMsg)
-
-		setupBidi.Close() //nolint:errcheck
 		return
 	}
 
@@ -708,6 +708,100 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 	}
 }
 
+func TestServerNativeQUICSetupStream(t *testing.T) {
+	for _, ca := range []version.Version{version.Draft16, version.Draft22} {
+		t.Run(ca.String(), func(t *testing.T) {
+			pm := &test.PathManager{
+				FindPathConfImpl: func(_ defs.PathFindPathConfReq) (*defs.PathFindPathConfRes, error) {
+					return &defs.PathFindPathConfRes{Conf: &conf.Path{}, AuthRes: &auth.Result{}}, nil
+				},
+			}
+
+			serverCertFile := test.CreateTempFile(t, test.TLSCertPub)
+			serverKeyFile := test.CreateTempFile(t, test.TLSCertKey)
+
+			s := &moq.Server{
+				HTTP2Address:   "127.0.0.1:19895",
+				HTTP3Address:   "127.0.0.1:19896",
+				QUICAddress:    "127.0.0.1:19897",
+				ServerCert:     serverCertFile,
+				ServerKey:      serverKeyFile,
+				AllowOrigins:   []string{"*"},
+				TrustedProxies: conf.IPNetworks{},
+				ReadTimeout:    conf.Duration(10 * time.Second),
+				WriteTimeout:   conf.Duration(10 * time.Second),
+				PathManager:    pm,
+				Parent:         test.NilLogger,
+			}
+			err := s.Initialize()
+			require.NoError(t, err)
+			defer s.Close()
+
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+
+			c, err := quic.DialAddr(ctx, "127.0.0.1:19897", &tls.Config{
+				InsecureSkipVerify: true, //nolint:gosec
+				NextProtos:         []string{ca.String()},
+			}, nil)
+			require.NoError(t, err)
+			defer c.CloseWithError(0, "") //nolint:errcheck
+
+			var setupReader interface {
+				io.Reader
+				SetReadDeadline(time.Time) error
+			}
+			var setupWriter io.Closer
+
+			if ca == version.Draft16 {
+				var bidi *quic.Stream
+				bidi, err = c.OpenStreamSync(ctx)
+				require.NoError(t, err)
+				_, err = bidi.Write(controlmessage.ClientSetup{Path: "/teststream"}.Marshal(ca))
+				require.NoError(t, err)
+
+				var msg controlmessage.Message
+				msg, err = controlmessage.Read(bidi, ca)
+				require.NoError(t, err)
+				require.Equal(t, &controlmessage.ServerSetup{}, msg)
+				setupReader = bidi
+				setupWriter = bidi
+			} else {
+				var w *quic.SendStream
+				w, err = c.OpenUniStreamSync(ctx)
+				require.NoError(t, err)
+				_, err = w.Write(controlmessage.Setup{Path: "/teststream"}.Marshal(ca))
+				require.NoError(t, err)
+
+				var r *quic.ReceiveStream
+				r, err = c.AcceptUniStream(ctx)
+				require.NoError(t, err)
+
+				var msg controlmessage.Message
+				msg, err = controlmessage.Read(r, ca)
+				require.NoError(t, err)
+				require.Equal(t, &controlmessage.Setup{}, msg)
+				setupReader = r
+				setupWriter = w
+			}
+
+			// the SETUP stream must stay open for the whole session.
+			setupReader.SetReadDeadline(time.Now().Add(200 * time.Millisecond)) //nolint:errcheck
+			_, err = setupReader.Read(make([]byte, 1))
+			require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+
+			// closing the SETUP stream must terminate the session.
+			setupWriter.Close() //nolint:errcheck
+
+			select {
+			case <-c.Context().Done():
+			case <-ctx.Done():
+				t.Fatal("session was not terminated")
+			}
+		})
+	}
+}
+
 func TestServerPublishCatalogNames(t *testing.T) {
 	for _, catalogName := range []string{"catalog", ".catalog"} {
 		t.Run(catalogName, func(t *testing.T) {
@@ -832,7 +926,6 @@ func TestServerPublishInvalidCatalog(t *testing.T) {
 	setup, err := client.OpenUniStreamSync(ctx)
 	require.NoError(t, err)
 	require.NoError(t, setup.WriteMessage(&controlmessage.Setup{Path: "/teststream"}))
-	require.NoError(t, setup.Close())
 
 	cat, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
 		Name:      "0",
