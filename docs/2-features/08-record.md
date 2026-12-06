@@ -43,6 +43,9 @@ pathDefaults:
   # Delete segments after this timespan.
   # Set to 0s to disable automatic deletion.
   recordDeleteAfter: 1d
+  # Types of tracks to record.
+  # Available values are "video", "audio" and "application".
+  recordTracks: [video, audio, application]
 ```
 
 All available recording parameters are listed in the [configuration file](../6-references/1-configuration-file.md).
