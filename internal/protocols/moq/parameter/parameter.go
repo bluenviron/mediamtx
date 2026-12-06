@@ -54,6 +54,9 @@ func (p *Parameters) Unmarshal(count int, buf []byte, version version.Version) (
 		case typeIncludeProperties:
 			param = &IncludeProperties{}
 
+		case typeLargestObject:
+			param = &LargestObject{}
+
 		default:
 			return 0, fmt.Errorf("unsupported parameter type: %d", currentType)
 		}
@@ -72,14 +75,14 @@ func (p *Parameters) Unmarshal(count int, buf []byte, version version.Version) (
 }
 
 // MarshalSize returns the size of marshaled parameters.
-func (p Parameters) MarshalSize() int {
+func (p Parameters) MarshalSize(versio version.Version) int {
 	n := 0
 	var prevType uint64
 
 	for _, param := range p {
 		t := param.paramType()
 		delta := t - prevType
-		n += varint.Varint(delta).MarshalSize() + param.marshalSize(version.Draft20)
+		n += varint.Varint(delta).MarshalSize() + param.marshalSize(versio)
 		prevType = t
 	}
 

@@ -4,6 +4,8 @@ package varint
 import (
 	"fmt"
 	"io"
+
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
 
 // Varint is a variable-length integer.
@@ -242,4 +244,102 @@ func (v Varint) Marshal() []byte {
 	buf := make([]byte, v.MarshalSize())
 	v.MarshalTo(buf)
 	return buf
+}
+
+// UnmarshalVersion decodes a Varint with the encoding of the given version.
+// spec:
+// * draft-16, section 1.4 (RFC 9000, section 16)
+// * draft-17, section 1.4.1 (no 7-byte form)
+// * draft-18 and later: same as Unmarshal
+func (v *Varint) UnmarshalVersion(buf []byte, versio version.Version) (int, error) {
+	switch versio {
+	case version.Draft16:
+		return v.unmarshalQUIC(buf)
+
+	case version.Draft17:
+		// 7-byte prefixes are not defined in draft-17.
+		if len(buf) != 0 && buf[0]&0xFE == 0xFC {
+			return 0, fmt.Errorf("unsupported varint prefix: 0x%02X", buf[0])
+		}
+	}
+
+	return v.Unmarshal(buf)
+}
+
+// MarshalSizeVersion returns the number of bytes required to marshal the Varint
+// with the encoding of the given version.
+func (v Varint) MarshalSizeVersion(versio version.Version) int {
+	switch versio {
+	case version.Draft16:
+		switch {
+		case v < 1<<6:
+			return 1
+		case v < 1<<14:
+			return 2
+		case v < 1<<30:
+			return 4
+		default:
+			return 8
+		}
+
+	case version.Draft17:
+		if v >= 1<<42 && v < 1<<49 {
+			return 8
+		}
+	}
+
+	return v.MarshalSize()
+}
+
+// MarshalToVersion encodes the Varint to a buffer with the encoding of the given version.
+// In draft-16, values must be lower than 2^62, and higher bits are discarded.
+func (v Varint) MarshalToVersion(buf []byte, versio version.Version) int {
+	switch versio {
+	case version.Draft16:
+		size := v.MarshalSizeVersion(versio)
+		for i := range size {
+			buf[i] = byte(v >> (8 * (size - 1 - i)))
+		}
+		switch size {
+		case 1:
+			buf[0] &= 0x3F
+		case 2:
+			buf[0] = buf[0]&0x3F | 0x40
+		case 4:
+			buf[0] = buf[0]&0x3F | 0x80
+		default:
+			buf[0] = buf[0]&0x3F | 0xC0
+		}
+		return size
+
+	case version.Draft17:
+		// draft-17 has no 7-byte form, use the 8-byte one.
+		if v >= 1<<42 && v < 1<<49 {
+			buf[0] = 0xFE
+			for i := 1; i < 8; i++ {
+				buf[i] = byte(v >> (8 * (7 - i)))
+			}
+			return 8
+		}
+	}
+
+	return v.MarshalTo(buf)
+}
+
+func (v *Varint) unmarshalQUIC(buf []byte) (int, error) {
+	if len(buf) == 0 {
+		return 0, fmt.Errorf("not enough bytes")
+	}
+
+	size := 1 << (buf[0] >> 6)
+	if len(buf) < size {
+		return 0, fmt.Errorf("not enough bytes")
+	}
+
+	*v = Varint(buf[0] & 0x3F)
+	for i := 1; i < size; i++ {
+		*v = *v<<8 | Varint(buf[i])
+	}
+
+	return size, nil
 }
