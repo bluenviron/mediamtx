@@ -139,6 +139,33 @@ authJWTIssuer:
 authJWTAudience:
 
 ###############################################
+# Global settings -> Web UI
+
+# Enable the embedded Web UI server. Requires api, pprof and playback to be enabled.
+# HTTPS is always required.
+ui: false
+# Address of the TCP/HTTPS listener, with a fixed port. When MoQ is enabled,
+# the same address is used for the UDP/HTTP3 listener serving WebTransport at /moq.
+uiAddress: :8050
+# Paths to the TLS private key and certificate. With the default pair,
+# a self-signed certificate and key are generated if the files are missing.
+uiServerKey: auto.key
+uiServerCert: auto.crt
+# Protocol used by the UI to show live streams: moq, hls or webrtc.
+uiLiveProtocol: moq
+# MediaMTX host shown by the UI in RTSP, RTMP and SRT instructions. The ports
+# are taken from rtspAddress, rtmpAddress and srtAddress.
+# When empty, the host used to open the UI is shown.
+uiHost: ""
+# Views shown by the UI in the Streams menu group, as a list of
+# { name, paths }, where paths are exact path names. The name "all" is reserved.
+# Example:
+# uiViews:
+#   - name: Lobby
+#     paths: [cam1, cam2]
+uiViews: []
+
+###############################################
 # Global settings -> Control API
 
 # Enable the control API server, which allows to control the server.

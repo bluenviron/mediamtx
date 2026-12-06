@@ -68,6 +68,11 @@ func isOriginAllowed(origin string, allowOrigins []string) bool {
 	return false
 }
 
+// WithOrigins applies an HTTP feature's cross-origin policy to its handler.
+func WithOrigins(h http.Handler, allowOrigins []string) http.Handler {
+	return &handlerOrigin{h: h, allowOrigins: allowOrigins}
+}
+
 // Protect from unauthorized cross-origin requests:
 // - add Access-Control-Allow-Origin header to both preflight requests and actual requests.
 // - in case of browser requests that do not use preflight (like POST from a form), check the Origin.

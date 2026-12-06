@@ -365,6 +365,11 @@ func (s *Server) Log(level logger.Level, format string, args ...any) {
 	s.Parent.Log(level, "[WebRTC] "+format, args...)
 }
 
+// HTTPHandler returns the HTTP handler for a mounted listener.
+func (s *Server) HTTPHandler() http.Handler {
+	return s.httpServer.inner.HTTPHandler()
+}
+
 // Close closes the server.
 func (s *Server) Close() {
 	s.Log(logger.Info, "closing")

@@ -1653,6 +1653,41 @@ func TestAlwaysAvailableFileErrorMagicBytes(t *testing.T) {
 	require.EqualError(t, err, "invalid 'alwaysAvailableFile': file is not MP4, magic bytes are [69 70 71 72]")
 }
 
+func TestUIDependencies(t *testing.T) {
+	for _, ca := range []struct {
+		name   string
+		config string
+		valid  bool
+	}{
+		{"UI disabled", "ui: false\n", true},
+		{"all missing", "ui: true\n", false},
+		{"API missing", "ui: true\npprof: true\nplayback: true\n", false},
+		{"PPROF missing", "ui: true\napi: true\nplayback: true\n", false},
+		{"playback missing", "ui: true\napi: true\npprof: true\n", false},
+		{"all enabled", "ui: true\napi: true\npprof: true\nplayback: true\n", true},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			_, _, err := conf.Load(createTempFile(t, []byte(ca.config)), nil, nil)
+			if ca.valid {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, "'ui' requires 'api', 'pprof' and 'playback' to be enabled")
+			}
+		})
+	}
+}
+
+func resetDevelopmentSettings(dev *conf.Conf, defaults *conf.Conf) {
+	dev.AuthInternalUsers = defaults.AuthInternalUsers
+	dev.UI = defaults.UI
+	dev.API = defaults.API
+	dev.PPROF = defaults.PPROF
+	dev.Playback = defaults.Playback
+	dev.HLSAlwaysRemux = defaults.HLSAlwaysRemux
+	dev.PathDefaults.RecordPath = defaults.PathDefaults.RecordPath
+	dev.PathDefaults.RecordDeleteAfter = defaults.PathDefaults.RecordDeleteAfter
+}
+
 func TestDefaultConfFile(t *testing.T) {
 	func() {
 		conf1, confPath1, err := conf.Load("../../mediamtx.yml", nil, nil)
@@ -1665,6 +1700,7 @@ func TestDefaultConfFile(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "", confPath2)
 
+		resetDevelopmentSettings(conf1, conf2)
 		require.Equal(t, conf1, conf2)
 	}()
 

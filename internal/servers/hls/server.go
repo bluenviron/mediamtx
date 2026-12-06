@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
 	"sort"
 	"sync"
@@ -150,6 +151,11 @@ func (s *Server) Initialize() error {
 // Log implements logger.Writer.
 func (s *Server) Log(level logger.Level, format string, args ...any) {
 	s.Parent.Log(level, "[HLS] "+format, args...)
+}
+
+// HTTPHandler returns the HTTP handler for a mounted listener.
+func (s *Server) HTTPHandler() http.Handler {
+	return s.httpServer.inner.HTTPHandler()
 }
 
 // Close closes the server.

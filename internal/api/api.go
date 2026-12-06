@@ -289,6 +289,11 @@ func (a *API) Initialize() error {
 	return nil
 }
 
+// HTTPHandler returns the HTTP handler for a mounted listener.
+func (a *API) HTTPHandler() http.Handler {
+	return a.httpServer.HTTPHandler()
+}
+
 // Close closes the API.
 func (a *API) Close() {
 	a.Log(logger.Info, "closing")

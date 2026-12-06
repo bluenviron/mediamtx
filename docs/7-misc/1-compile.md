@@ -15,6 +15,20 @@
 
    This will produce the `mediamtx` binary.
 
+## Embed the Web UI
+
+You can build MediaMTX without the Web UI assets or any Node.js tooling. To include the [Web UI](../2-features/04-configuration.md#web-ui), build its assets from a separate `mediamtx-ui` checkout before compiling the Go binary. With Node.js and pnpm installed, run these commands from the MediaMTX checkout, assuming `mediamtx-ui` is in a sibling directory:
+
+```sh
+(cd ../mediamtx-ui && pnpm install --frozen-lockfile && pnpm build)
+mkdir -p internal/ui/build
+cp -R ../mediamtx-ui/build/. internal/ui/build/
+go generate ./...
+CGO_ENABLED=0 go build .
+```
+
+If rebuilding, clear any previously staged frontend output before copying the new build. Copy the entire contents of the frontend `build/` directory, including `index.html` and the asset subdirectories. The Go build embeds them in the binary; copying files next to an already-built binary will not add the Web UI.
+
 ## Custom libcamera
 
 If you need to use a custom or external libcamera to interact with some Raspberry Pi Camera models that require it, additional steps are required:
