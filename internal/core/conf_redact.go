@@ -95,6 +95,7 @@ func redactConfig(c *conf.Conf) *conf.Conf {
 
 	for i := range c.AuthInternalUsers {
 		c.AuthInternalUsers[i].Pass = redactSecretCredential(c.AuthInternalUsers[i].Pass)
+		c.AuthInternalUsers[i].SRTPassphrase = redactSecretString(c.AuthInternalUsers[i].SRTPassphrase)
 	}
 
 	c.HLSCDNSecret = redactSecretString(c.HLSCDNSecret)
@@ -210,25 +211,31 @@ func restoreRedactedPathValues(values any, old *conf.Path) {
 	}
 }
 
-func restoreGlobalUserPasswords(values reflect.Value, oldUsers []conf.AuthInternalUser) error {
+func restoreGlobalUserSecrets(values reflect.Value, oldUsers []conf.AuthInternalUser) error {
 	usersField := values.FieldByName("AuthInternalUsers")
 	if !usersField.IsNil() {
 		users := usersField.Elem().Interface().([]conf.AuthInternalUser)
-		passwords := make(map[conf.HashableCredential][]conf.HashableCredential)
+		oldByUser := make(map[conf.HashableCredential][]conf.AuthInternalUser)
 		for _, user := range oldUsers {
-			passwords[user.User] = append(passwords[user.User], user.Pass)
+			oldByUser[user.User] = append(oldByUser[user.User], user)
 		}
 
 		for i := range users {
-			oldPasswords := passwords[users[i].User]
+			old := oldByUser[users[i].User]
 			if users[i].Pass == conf.RedactedCredential {
-				if len(oldPasswords) == 0 {
+				if len(old) == 0 {
 					return fmt.Errorf("cannot keep redacted password for user %q: user not found", users[i].User)
 				}
-				users[i].Pass = oldPasswords[0]
+				users[i].Pass = old[0].Pass
 			}
-			if len(oldPasswords) != 0 {
-				passwords[users[i].User] = oldPasswords[1:]
+			if users[i].SRTPassphrase == conf.RedactedCredential {
+				if len(old) == 0 {
+					return fmt.Errorf("cannot keep redacted SRT passphrase for user %q: user not found", users[i].User)
+				}
+				users[i].SRTPassphrase = old[0].SRTPassphrase
+			}
+			if len(old) != 0 {
+				oldByUser[users[i].User] = old[1:]
 			}
 		}
 	}
@@ -240,7 +247,7 @@ func restoreGlobalUserPasswords(values reflect.Value, oldUsers []conf.AuthIntern
 func restoreRedactedGlobalValues(values any, old *conf.Conf) error {
 	rv := reflect.ValueOf(values).Elem()
 
-	if err := restoreGlobalUserPasswords(rv, old.AuthInternalUsers); err != nil {
+	if err := restoreGlobalUserSecrets(rv, old.AuthInternalUsers); err != nil {
 		return err
 	}
 
