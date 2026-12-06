@@ -24,7 +24,7 @@ func (a *API) onConfigGlobalPatch(ctx *gin.Context) {
 		return
 	}
 
-	err = a.Parent.APIConfigGlobalPatch(a.ctx, c)
+	err = a.Parent.APIConfigGlobalPatch(ctx.Request.Context(), c)
 	if err != nil {
 		a.writeConfigWriteError(ctx, err)
 		return

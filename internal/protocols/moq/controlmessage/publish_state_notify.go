@@ -11,6 +11,9 @@ import (
 const typePublishStateNotify varint.Varint = 0x22
 
 // PublishStateNotify is a unilateral publisher notification in drafts 20 and later.
+// spec:
+// - draft-20, section 10.10
+// - draft-21/22, section 9.10
 type PublishStateNotify struct {
 	Parameters parameter.Parameters
 }

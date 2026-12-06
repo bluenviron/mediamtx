@@ -23,9 +23,86 @@ var headersToRedact = map[string]struct{}{
 	"X-Auth-Token":        {},
 }
 
-type replayBody struct {
-	io.Reader
-	io.Closer
+func linkClosingQuote(s string, start int) (int, bool) {
+	for i := start; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '"':
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func linkFieldEnd(s string) (int, bool) {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '<':
+			end := strings.IndexByte(s[i+1:], '>')
+			if end < 0 {
+				return 0, false
+			}
+			i += end + 1
+		case '"':
+			end, ok := linkClosingQuote(s, i+1)
+			if !ok {
+				return 0, false
+			}
+			i = end
+		case ';', ',':
+			return i, true
+		}
+	}
+	return len(s), true
+}
+
+func linkParameterForLog(param string) (string, bool) {
+	name, value, ok := strings.Cut(param, "=")
+	name = strings.Trim(name, " \t")
+	if !ok || (!strings.EqualFold(name, "username") && !strings.EqualFold(name, "credential")) {
+		return param, true
+	}
+
+	value = strings.TrimLeft(value, " \t")
+	start := len(param) - len(value)
+	if strings.HasPrefix(value, `"`) {
+		var end int
+		end, ok = linkClosingQuote(value, 1)
+		if !ok || strings.Trim(value[end+1:], " \t") != "" {
+			return "", false
+		}
+		return param[:start+1] + redactedCredential + value[end:], true
+	}
+
+	end := len(strings.TrimRight(value, " \t"))
+	return param[:start] + redactedCredential + value[end:], true
+}
+
+func linkForLog(value string) string {
+	var out strings.Builder
+	isParameter := false
+	for value != "" {
+		end, ok := linkFieldEnd(value)
+		if !ok {
+			return redactedCredential
+		}
+		field := value[:end]
+		if isParameter {
+			field, ok = linkParameterForLog(field)
+			if !ok {
+				return redactedCredential
+			}
+		}
+		out.WriteString(field)
+		if end == len(value) {
+			break
+		}
+		out.WriteByte(value[end])
+		isParameter = value[end] == ';'
+		value = value[end+1:]
+	}
+	return out.String()
 }
 
 func valueOrDefault(value, def string) string {
@@ -49,6 +126,8 @@ func headerForLog(h http.Header) string {
 		for _, v := range h[k] {
 			if _, ok := headersToRedact[k]; ok {
 				v = redactedCredential
+			} else if strings.EqualFold(k, "Link") {
+				v = linkForLog(v)
 			}
 			fmt.Fprintf(&b, "%s: %s\r\n", k, v)
 		}
@@ -117,4 +196,9 @@ func RequestForLog(req *http.Request) string {
 	b.Write(capped)
 
 	return b.String()
+}
+
+type replayBody struct {
+	io.Reader
+	io.Closer
 }

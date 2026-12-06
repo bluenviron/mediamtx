@@ -11,8 +11,10 @@ const typeRequestOk varint.Varint = 0x07
 
 // RequestOk is the REQUEST_OK control message.
 // spec:
-// * draft-17, section 9.6
-// * draft-18/19, section 10.5
+// - draft-16, section 9.7
+// - draft-17, section 9.6
+// - draft-18/19/20, section 10.5
+// - draft-21/22, section 9.3
 type RequestOk struct {
 	Parameters      parameter.Parameters
 	TrackProperties property.Properties

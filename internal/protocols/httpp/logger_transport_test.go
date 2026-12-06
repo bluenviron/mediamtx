@@ -27,11 +27,13 @@ func (l *testLogger) Log(_ logger.Level, format string, args ...any) {
 }
 
 func TestLoggerTransport(t *testing.T) {
+	const link = `<turn:relay.example>; rel="ice-server"; username="relay-user"; credential="relay-password"`
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		require.NoError(t, err)
 		require.Equal(t, "offer", string(body))
 		w.Header().Set("Content-Type", "application/sdp")
+		w.Header().Set("Link", link)
 		w.Header().Set("Set-Cookie", "secret")
 		w.WriteHeader(http.StatusCreated)
 		w.Write([]byte("answer")) //nolint:errcheck
@@ -53,6 +55,7 @@ func TestLoggerTransport(t *testing.T) {
 	body, err := io.ReadAll(res.Body)
 	require.NoError(t, err)
 	require.Equal(t, "answer", string(body))
+	require.Equal(t, link, res.Header.Get("Link"))
 
 	require.Len(t, l.lines, 2)
 	require.Contains(t, l.lines[0], "[c->s] POST /test HTTP/1.1")
@@ -61,6 +64,10 @@ func TestLoggerTransport(t *testing.T) {
 	require.Contains(t, l.lines[0], "offer")
 	require.Contains(t, l.lines[1], "[s->c] HTTP/1.1 201 Created")
 	require.Contains(t, l.lines[1], "Set-Cookie: <redacted>")
+	require.Contains(t, l.lines[1],
+		`Link: <turn:relay.example>; rel="ice-server"; username="<redacted>"; credential="<redacted>"`)
+	require.NotContains(t, l.lines[1], "relay-user")
+	require.NotContains(t, l.lines[1], "relay-password")
 	require.Contains(t, l.lines[1], "answer")
 }
 

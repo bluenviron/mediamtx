@@ -47,7 +47,7 @@ class MediaMTXMoQReader {
 
   static #NAMESPACE = "stream";
   static #VIDEO_REQUEST_ID = BigInt(10);
-  static #AUDIO_REQUEST_ID = BigInt(11);
+  static #AUDIO_REQUEST_ID = BigInt(12);
 
   static #MAX_VIDEO_REORDERED_SUBGROUPS = 30;
   static #MAX_VIDEO_FRAMES_IN_DECODER = 10;

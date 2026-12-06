@@ -9,7 +9,10 @@ import (
 )
 
 // Varint is a variable-length integer.
-// spec: draft-17/18/19, section 1.4.1
+// spec:
+// - draft-16, section 1.4
+// - draft-17/18/19/20, section 1.4.1
+// - draft-21/22, section 8.1
 type Varint uint64
 
 // Read reads a Varint from a Reader.
@@ -81,7 +84,7 @@ func (v *Varint) Read(r io.Reader) error {
 	return nil
 }
 
-// Unmarshal decodes a Varinat from a buffer.
+// Unmarshal decodes a Varint from a buffer.
 func (v *Varint) Unmarshal(buf []byte) (int, error) {
 	if len(buf) == 0 {
 		return 0, fmt.Errorf("not enough bytes")

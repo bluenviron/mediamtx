@@ -10,6 +10,10 @@ import (
 const typeLocationFilter = 0x21
 
 // LocationFilter selects objects by location in drafts 20 and later.
+// spec:
+// - draft-20, section 10.2.9
+// - draft-21, section 9.20.10
+// - draft-22, section 9.20.9
 type LocationFilter struct {
 	Type   uint64
 	Fields []uint64

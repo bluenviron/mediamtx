@@ -13,8 +13,10 @@ const typeSubscribeOk varint.Varint = 0x04
 
 // SubscribeOk is the SUBSCRIBE_OK control message.
 // spec:
-// * draft-17, section 9.9
-// * draft-18/19, section 10.8
+// - draft-16, section 9.10
+// - draft-17, section 9.9
+// - draft-18/19/20, section 10.8
+// - draft-21/22, section 9.7
 type SubscribeOk struct {
 	TrackAlias      uint64
 	Parameters      parameter.Parameters

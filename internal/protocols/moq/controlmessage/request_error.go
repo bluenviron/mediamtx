@@ -10,12 +10,20 @@ import (
 const typeRequestError varint.Varint = 0x05
 
 // RequestErrorCode is a code of REQUEST_ERROR.
+// spec:
+// - draft-16, section 13.4.2
+// - draft-17, section 14.5.2
+// - draft-18, section 15.10.2
+// - draft-19/20, section 15.11.2
+// - draft-21/22, section 16.11.2
 type RequestErrorCode uint64
 
 // spec:
-// * draft-17, section 14.5.2
-// * draft-18, section 15.10.2
-// * draft-19, section 15.11.2
+// - draft-16, section 13.4.2
+// - draft-17, section 14.5.2
+// - draft-18, section 15.10.2
+// - draft-19/20, section 15.11.2
+// - draft-21/22, section 16.11.2
 const (
 	RequestErrorCodeUnauthorized RequestErrorCode = 0x01
 	RequestErrorCodeNotSupported RequestErrorCode = 0x03
@@ -25,8 +33,10 @@ const (
 
 // RequestError is the REQUEST_ERROR control message.
 // spec:
-// * draft-17, section 9.7
-// * draft-18/19, section 10.6.2
+// - draft-16, section 9.8
+// - draft-17, section 9.7
+// - draft-18/19/20, section 10.6.2
+// - draft-21/22, section 9.4.2
 type RequestError struct {
 	Code   RequestErrorCode
 	Reason string

@@ -14,8 +14,11 @@ const typePublish varint.Varint = 0x1d
 
 // Publish is the PUBLISH control message.
 // spec:
-// * draft-17, section 9.11
-// * draft-18/19, section 10.10
+// - draft-16, section 9.13
+// - draft-17, section 9.11
+// - draft-18/19, section 10.10
+// - draft-20, section 10.11
+// - draft-21/22, section 9.8
 type Publish struct {
 	RequestID       uint64
 	Namespace       namespace.Namespace

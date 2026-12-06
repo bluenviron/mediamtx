@@ -24,7 +24,7 @@ func (a *API) onConfigPathDefaultsPatch(ctx *gin.Context) {
 		return
 	}
 
-	err = a.Parent.APIConfigPathDefaultsPatch(a.ctx, p)
+	err = a.Parent.APIConfigPathDefaultsPatch(ctx.Request.Context(), p)
 	if err != nil {
 		a.writeConfigWriteError(ctx, err)
 		return
