@@ -318,7 +318,7 @@ func TestClientSetupFirst(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	require.NoError(t, client.Initialize(ctx))
-	defer client.Close() //nolint:errcheck
+	defer client.Close()
 }
 
 func TestClientSetupReadTimeout(t *testing.T) {
@@ -359,7 +359,7 @@ func TestClientSetupReadTimeout(t *testing.T) {
 
 	select {
 	case err = <-result:
-		defer client.Close() //nolint:errcheck
+		defer client.Close()
 		require.NoError(t, ctx.Err())
 		require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 	case <-ctx.Done():
@@ -431,7 +431,7 @@ func TestClientSetupStream(t *testing.T) {
 			}
 
 			require.NoError(t, <-result)
-			defer client.Close() //nolint:errcheck
+			defer client.Close()
 
 			// the SETUP stream must stay open for the whole session.
 			setupReader.SetReadDeadline(time.Now().Add(200 * time.Millisecond)) //nolint:errcheck
@@ -441,8 +441,11 @@ func TestClientSetupStream(t *testing.T) {
 			// closing the SETUP stream must terminate the session.
 			setupWriter.Close() //nolint:errcheck
 
+			waitErr := make(chan error, 1)
+			go func() { waitErr <- client.Wait() }()
+
 			select {
-			case err = <-client.Errors():
+			case err = <-waitErr:
 				require.EqualError(t, err, "SETUP stream closed")
 			case <-ctx.Done():
 				t.Fatal("client did not terminate")
@@ -469,15 +472,17 @@ func TestClientProtocols(t *testing.T) {
 	}
 	err = client.Initialize(context.Background())
 	require.NoError(t, err)
-	defer client.Close() //nolint:errcheck
+	defer client.Close()
 
 	require.Equal(t, version.Draft18, client.Version())
 
 	received := make(chan struct{}, 1)
-	err = client.Subscribe(context.Background(), "test", func(_ subgroup.Header, _ subgroup.Objects) error {
-		received <- struct{}{}
-		return nil
-	})
+	err = client.Subscribe(
+		context.Background(), "test",
+		func(_ context.Context, _ subgroup.Header, _ subgroup.Objects) error {
+			received <- struct{}{}
+			return nil
+		})
 	require.NoError(t, err)
 
 	select {
@@ -495,7 +500,7 @@ func TestClientSubscribe(t *testing.T) {
 	}()
 
 	client := newClient(t, server)
-	defer client.Close() //nolint:errcheck
+	defer client.Close()
 
 	type receivedSubGroup struct {
 		header  subgroup.Header
@@ -503,10 +508,12 @@ func TestClientSubscribe(t *testing.T) {
 	}
 
 	received := make(chan receivedSubGroup, 1)
-	err := client.Subscribe(context.Background(), "test", func(h subgroup.Header, objs subgroup.Objects) error {
-		received <- receivedSubGroup{header: h, objects: objs}
-		return nil
-	})
+	err := client.Subscribe(
+		context.Background(), "test",
+		func(_ context.Context, h subgroup.Header, objs subgroup.Objects) error {
+			received <- receivedSubGroup{header: h, objects: objs}
+			return nil
+		})
 	require.NoError(t, err)
 
 	select {
@@ -561,7 +568,7 @@ func TestClientControlMessageLogs(t *testing.T) {
 				Log:       logs,
 			}
 			require.NoError(t, client.Initialize(context.Background()))
-			defer client.Close() //nolint:errcheck
+			defer client.Close()
 
 			if ca.publish {
 				require.NoError(t, client.Publish(context.Background(), "test", 7, nil))
@@ -572,9 +579,11 @@ func TestClientControlMessageLogs(t *testing.T) {
 					t.Fatal("timeout waiting for published subgroup")
 				}
 			} else {
-				require.NoError(t, client.Subscribe(context.Background(), "test", func(subgroup.Header, subgroup.Objects) error {
-					return nil
-				}))
+				require.NoError(t, client.Subscribe(
+					context.Background(), "test",
+					func(context.Context, subgroup.Header, subgroup.Objects) error {
+						return nil
+					}))
 			}
 
 			require.Equal(t, ca.messages, logs.entries)
@@ -590,15 +599,18 @@ func TestClientSubscribeUnknownTrackAlias(t *testing.T) {
 	}()
 
 	client := newClient(t, server)
-	defer client.Close() //nolint:errcheck
+	defer client.Close()
 
-	err := client.Subscribe(context.Background(), "test", func(subgroup.Header, subgroup.Objects) error {
+	err := client.Subscribe(context.Background(), "test", func(context.Context, subgroup.Header, subgroup.Objects) error {
 		return nil
 	})
 	require.NoError(t, err)
 
+	waitErr := make(chan error, 1)
+	go func() { waitErr <- client.Wait() }()
+
 	select {
-	case err = <-client.Errors():
+	case err = <-waitErr:
 		require.EqualError(t, err, "received subgroup with unknown track alias: 8")
 
 	case <-time.After(5 * time.Second):
@@ -620,7 +632,7 @@ func TestClientWriteSubGroupTimeout(t *testing.T) {
 		Log:          test.NilLogger,
 	}
 	require.NoError(t, client.Initialize(t.Context()))
-	defer client.Close() //nolint:errcheck
+	defer client.Close()
 
 	stopServer := time.AfterFunc(5*time.Second, server.Close)
 	defer stopServer.Stop()
@@ -638,7 +650,7 @@ func TestClientPublish(t *testing.T) {
 	}()
 
 	client := newClient(t, server)
-	defer client.Close() //nolint:errcheck
+	defer client.Close()
 
 	ts := property.Timestamp(123)
 	err := client.Publish(context.Background(), "test", 7, property.Properties{&ts})
@@ -712,7 +724,7 @@ func TestClientRequestIDs(t *testing.T) {
 	for _, expected := range []uint64{0, 2, 4} {
 		subscribed := make(chan error, 1)
 		go func() {
-			subscribed <- client.Subscribe(ctx, "test", func(subgroup.Header, subgroup.Objects) error {
+			subscribed <- client.Subscribe(ctx, "test", func(context.Context, subgroup.Header, subgroup.Objects) error {
 				return nil
 			})
 		}()

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/webtransport-go"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/logger"
@@ -179,87 +181,23 @@ type Client struct {
 	conn            *conn.Conn
 	nextRequestID   uint64
 	acceptorStarted bool
+	ctx             context.Context
+	ctxCancel       context.CancelFunc
+	errGroup        *errgroup.Group
+	errGroupCtx     context.Context
 
-	tracksMutex  sync.RWMutex
-	tracks       map[uint64]func(h subgroup.Header, objs subgroup.Objects) error
-	err          chan error
-	acceptorDone chan struct{}
-	setupDone    chan struct{}
-}
-
-func (c *Client) performSetup(ctx context.Context, path string) error {
-	if c.conn.Version == version.Draft16 {
-		bidiStream, err := c.conn.OpenStreamSync(ctx)
-		if err != nil {
-			return err
-		}
-
-		bidiStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
-		err = bidiStream.WriteMessage(&controlmessage.ClientSetup{Path: path})
-		if err != nil {
-			return err
-		}
-
-		bidiStream.SetReadDeadline(time.Now().Add(c.ReadTimeout)) //nolint:errcheck
-		msg, err := bidiStream.ReadMessage()
-		if err != nil {
-			return err
-		}
-
-		if _, ok := msg.(*controlmessage.ServerSetup); !ok {
-			return fmt.Errorf("unexpected setup response: %T", msg)
-		}
-
-		bidiStream.SetReadDeadline(time.Time{}) //nolint:errcheck
-		go c.runSetupReader(bidiStream.Drain)
-		return nil
-	}
-
-	clientStream, err := c.conn.OpenUniStreamSync(ctx)
-	if err != nil {
-		return err
-	}
-
-	payload := controlmessage.Setup{}
-	if path != "" {
-		payload.Path = path
-	}
-
-	clientStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
-	err = clientStream.WriteMessage(&payload)
-	if err != nil {
-		return err
-	}
-
-	serverStream, err := c.conn.AcceptUniStream(ctx)
-	if err != nil {
-		return err
-	}
-
-	serverStream.SetReadDeadline(time.Now().Add(c.ReadTimeout)) //nolint:errcheck
-	msg, err := serverStream.ReadMessage()
-	if err != nil {
-		return err
-	}
-	if _, ok := msg.(*controlmessage.Setup); !ok {
-		return fmt.Errorf("unexpected setup response: %T", msg)
-	}
-
-	serverStream.SetReadDeadline(time.Time{}) //nolint:errcheck
-	go c.runSetupReader(serverStream.Drain)
-	return nil
-}
-
-func (c *Client) runSetupReader(drain func() error) {
-	defer close(c.setupDone)
-
-	drain() //nolint:errcheck
-	c.sendError(fmt.Errorf("SETUP stream closed"))
+	tracksMutex sync.RWMutex
+	tracks      map[uint64]func(ctx context.Context, h subgroup.Header, objs subgroup.Objects) error
 }
 
 // RemoteAddr returns the remote address of the connection.
 func (c *Client) RemoteAddr() net.Addr {
 	return c.conn.RemoteAddr()
+}
+
+// Wait waits until a fatal error occurs.
+func (c *Client) Wait() error {
+	return c.errGroup.Wait()
 }
 
 // Initialize initializes the Client.
@@ -308,11 +246,12 @@ func (c *Client) Initialize(ctx context.Context) error {
 		}
 	}
 
-	c.err = make(chan error, 1)
-	c.setupDone = make(chan struct{})
+	c.ctx, c.ctxCancel = context.WithCancel(context.Background())
+	c.errGroup, c.errGroupCtx = errgroup.WithContext(c.ctx)
 
 	err := c.performSetup(ctx, expectedSetupPath(transport, c.URL))
 	if err != nil {
+		c.ctxCancel()
 		c.conn.CloseWithError(0, "")
 		c.conn = nil
 		return err
@@ -320,24 +259,93 @@ func (c *Client) Initialize(ctx context.Context) error {
 
 	// clients use even request IDs, starting at 0.
 	c.nextRequestID = 0
-	c.tracks = make(map[uint64]func(h subgroup.Header, objs subgroup.Objects) error)
-	c.acceptorDone = make(chan struct{})
+	c.tracks = make(map[uint64]func(ctx context.Context, h subgroup.Header, objs subgroup.Objects) error)
+
+	c.errGroup.Go(func() error {
+		<-c.errGroupCtx.Done()
+		c.conn.CloseWithError(0, "")
+		return errors.New("terminated")
+	})
 
 	return nil
 }
 
-// Close closes the Client.
-func (c *Client) Close() error {
-	if c.conn != nil {
-		c.conn.CloseWithError(0, "")
-		<-c.setupDone
+// Close closes the Client and waits for it to return.
+// This can be called only after Initialize() succeeds.
+func (c *Client) Close() {
+	c.ctxCancel()
+	c.Wait() //nolint:errcheck
+}
+
+func (c *Client) performSetup(ctx context.Context, path string) error {
+	if c.conn.Version == version.Draft16 {
+		bidiStream, err := c.conn.OpenStreamSync(ctx)
+		if err != nil {
+			return err
+		}
+
+		bidiStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
+		err = bidiStream.WriteMessage(&controlmessage.ClientSetup{Path: path})
+		if err != nil {
+			return err
+		}
+
+		bidiStream.SetReadDeadline(time.Now().Add(c.ReadTimeout)) //nolint:errcheck
+		msg, err := bidiStream.ReadMessage()
+		if err != nil {
+			return err
+		}
+
+		if _, ok := msg.(*controlmessage.ServerSetup); !ok {
+			return fmt.Errorf("unexpected setup response: %T", msg)
+		}
+
+		// keep the SETUP stream open
+		c.errGroup.Go(func() error {
+			bidiStream.SetReadDeadline(time.Time{}) //nolint:errcheck
+			bidiStream.Drain()                      //nolint:errcheck
+			return fmt.Errorf("SETUP stream closed")
+		})
+
+		return nil
 	}
 
-	if c.acceptorStarted {
-		<-c.acceptorDone
+	clientStream, err := c.conn.OpenUniStreamSync(ctx)
+	if err != nil {
+		return err
 	}
 
-	c.conn = nil
+	payload := controlmessage.Setup{}
+	if path != "" {
+		payload.Path = path
+	}
+
+	clientStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
+	err = clientStream.WriteMessage(&payload)
+	if err != nil {
+		return err
+	}
+
+	serverStream, err := c.conn.AcceptUniStream(ctx)
+	if err != nil {
+		return err
+	}
+
+	serverStream.SetReadDeadline(time.Now().Add(c.ReadTimeout)) //nolint:errcheck
+	msg, err := serverStream.ReadMessage()
+	if err != nil {
+		return err
+	}
+	if _, ok := msg.(*controlmessage.Setup); !ok {
+		return fmt.Errorf("unexpected setup response: %T", msg)
+	}
+
+	// keep the SETUP stream open
+	c.errGroup.Go(func() error {
+		serverStream.SetReadDeadline(time.Time{}) //nolint:errcheck
+		serverStream.Drain()                      //nolint:errcheck
+		return fmt.Errorf("SETUP stream closed")
+	})
 
 	return nil
 }
@@ -347,31 +355,24 @@ func (c *Client) Version() version.Version {
 	return c.conn.Version
 }
 
-func (c *Client) runUniStreamAcceptor() {
-	defer close(c.acceptorDone)
-
-	var wg sync.WaitGroup
-	defer wg.Wait()
-
+func (c *Client) runUniStreamAcceptor() error {
 	for {
 		uni, err := c.conn.AcceptUniStream(context.Background())
 		if err != nil {
-			c.sendError(err)
-			return
+			return err
 		}
 
-		wg.Go(func() {
-			c.handleUniStream(uni)
+		c.errGroup.Go(func() error {
+			return c.handleUniStream(uni)
 		})
 	}
 }
 
-func (c *Client) handleUniStream(uni *conn.IncomingUniStream) {
+func (c *Client) handleUniStream(uni *conn.IncomingUniStream) error {
 	uni.SetReadDeadline(time.Now().Add(c.ReadTimeout)) //nolint:errcheck
 	h, err := uni.ReadSubGroupHeader()
 	if err != nil {
-		c.sendError(err)
-		return
+		return err
 	}
 
 	c.tracksMutex.RLock()
@@ -379,44 +380,27 @@ func (c *Client) handleUniStream(uni *conn.IncomingUniStream) {
 	c.tracksMutex.RUnlock()
 
 	if onSubGroup == nil {
-		c.sendError(fmt.Errorf("received subgroup with unknown track alias: %d", h.TrackAlias))
-		return
+		return fmt.Errorf("received subgroup with unknown track alias: %d", h.TrackAlias)
 	}
 
 	objs, err := uni.ReadSubGroupObjects(h)
 	if err != nil {
-		c.sendError(err)
-		return
+		return err
 	}
 
-	err = onSubGroup(h, objs)
+	err = onSubGroup(c.errGroupCtx, h, objs)
 	if err != nil {
-		c.sendError(err)
+		return err
 	}
-}
 
-func (c *Client) sendError(err error) {
-	select {
-	case c.err <- err:
-	default:
-	}
-}
-
-// Wait waits until a fatal error occurs.
-func (c *Client) Wait() error {
-	return <-c.err
-}
-
-// Errors returns fatal client errors.
-func (c *Client) Errors() <-chan error {
-	return c.err
+	return nil
 }
 
 // Subscribe sends a SUBSCRIBE request.
 func (c *Client) Subscribe(
 	ctx context.Context,
 	trackName string,
-	onSubGroup func(h subgroup.Header, objs subgroup.Objects) error,
+	onSubGroup func(ctx context.Context, h subgroup.Header, objs subgroup.Objects) error,
 ) error {
 	requestID := c.nextRequestID
 	c.nextRequestID += 2
@@ -458,12 +442,19 @@ func (c *Client) Subscribe(
 		c.tracks[msg.TrackAlias] = onSubGroup
 		if !c.acceptorStarted {
 			c.acceptorStarted = true
-			go c.runUniStreamAcceptor()
+
+			c.errGroup.Go(func() error {
+				return c.runUniStreamAcceptor()
+			})
 		}
 
-		// Keep the control stream open for the request lifetime.
-		bidi.SetReadDeadline(time.Time{}) //nolint:errcheck
-		go bidi.Drain()                   //nolint:errcheck
+		// Keep the control stream open
+		c.errGroup.Go(func() error {
+			bidi.SetReadDeadline(time.Time{}) //nolint:errcheck
+			bidi.Drain()                      //nolint:errcheck
+			return nil
+		})
+
 		return nil
 
 	case *controlmessage.RequestError:
@@ -519,9 +510,13 @@ func (c *Client) Publish(
 
 	switch msg := msg.(type) {
 	case *controlmessage.PublishOk, *controlmessage.RequestOk:
-		// Keep the control stream open for the request lifetime.
-		bidi.SetReadDeadline(time.Time{}) //nolint:errcheck
-		go bidi.Drain()                   //nolint:errcheck
+		// Keep the control stream open
+		c.errGroup.Go(func() error {
+			bidi.SetReadDeadline(time.Time{}) //nolint:errcheck
+			bidi.Drain()                      //nolint:errcheck
+			return nil
+		})
+
 		return nil
 
 	case *controlmessage.RequestError:

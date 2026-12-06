@@ -1,6 +1,8 @@
 package moq
 
 import (
+	"context"
+
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/reorderer"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/subgroup"
 )
@@ -20,7 +22,7 @@ func (t *inboundTrack) initialize() {
 	t.reorderer.Initialize()
 }
 
-func (t *inboundTrack) push(h subgroup.Header, objs subgroup.Objects) error {
+func (t *inboundTrack) push(_ context.Context, h subgroup.Header, objs subgroup.Objects) error {
 	t.addInboundBytes(objs)
 
 	return t.reorderer.Push(h, objs, t.onSubGroup)
