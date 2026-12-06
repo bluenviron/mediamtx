@@ -18,7 +18,7 @@ const typePublish varint.Varint = 0x1d
 // - draft-17, section 9.11
 // - draft-18/19, section 10.10
 // - draft-20, section 10.11
-// - draft-21/22, section 9.8
+// - draft-21/22/23, section 9.8
 type Publish struct {
 	RequestID       uint64
 	Namespace       namespace.Namespace
@@ -28,14 +28,14 @@ type Publish struct {
 	TrackProperties property.Properties
 }
 
-func (*Publish) isMessage() {}
+func (Publish) messageType() varint.Varint { return typePublish }
 
 func (m Publish) String() string {
 	return fmt.Sprintf("PUBLISH requestID=%d namespace=%s trackName=%s trackAlias=%d",
 		m.RequestID, m.Namespace, m.TrackName, m.TrackAlias)
 }
 
-func (m *Publish) unmarshal(buf []byte, version version.Version) error {
+func (m *Publish) unmarshal(buf []byte, versio version.Version) error {
 	var requestID varint.Varint
 	n, err := requestID.Unmarshal(buf)
 	if err != nil {
@@ -58,7 +58,7 @@ func (m *Publish) unmarshal(buf []byte, version version.Version) error {
 	}
 	buf = buf[n:]
 
-	if uint64(len(buf)) < uint64(tnLen) {
+	if uint64(len(buf)) < uint64(tnLen) || (versio >= version.Draft23 && tnLen == 0) {
 		return fmt.Errorf("invalid track name length: %d", tnLen)
 	}
 
@@ -74,14 +74,7 @@ func (m *Publish) unmarshal(buf []byte, version version.Version) error {
 
 	m.TrackAlias = uint64(trackAlias)
 
-	var paramCount varint.Varint
-	n, err = paramCount.Unmarshal(buf)
-	if err != nil {
-		return err
-	}
-	buf = buf[n:]
-
-	consumed, err := m.Parameters.Unmarshal(int(paramCount), buf, version)
+	consumed, err := unmarshalParameters(&m.Parameters, buf, versio)
 	if err != nil {
 		return err
 	}
@@ -90,44 +83,28 @@ func (m *Publish) unmarshal(buf []byte, version version.Version) error {
 	return m.TrackProperties.Unmarshal(buf)
 }
 
-func (m Publish) marshalSize() int {
-	payloadSize := varint.Varint(m.RequestID).MarshalSize() +
+func (m Publish) marshalBodySize(versio version.Version) int {
+	return varint.Varint(m.RequestID).MarshalSize() +
 		m.Namespace.MarshalSize() +
 		varint.Varint(len(m.TrackName)).MarshalSize() + len(m.TrackName) +
 		varint.Varint(m.TrackAlias).MarshalSize() +
 		varint.Varint(len(m.Parameters)).MarshalSize() +
-		m.Parameters.MarshalSize() +
+		m.Parameters.MarshalSize(versio) +
 		m.TrackProperties.MarshalSize()
-
-	return marshalTypeAndPayloadSizeSize(typePublish) + payloadSize
 }
 
-func (m Publish) marshalTo(buf []byte, versio version.Version) int {
-	payloadSize := varint.Varint(m.RequestID).MarshalSize() +
-		m.Namespace.MarshalSize() +
-		varint.Varint(len(m.TrackName)).MarshalSize() + len(m.TrackName) +
-		varint.Varint(m.TrackAlias).MarshalSize() +
-		varint.Varint(len(m.Parameters)).MarshalSize() +
-		m.Parameters.MarshalSize() +
-		m.TrackProperties.MarshalSize()
-
-	n := marshalTypeAndPayloadSize(typePublish, payloadSize, buf)
-
-	n += varint.Varint(m.RequestID).MarshalTo(buf[n:])
+func (m Publish) marshalBodyTo(buf []byte, versio version.Version) {
+	n := varint.Varint(m.RequestID).MarshalTo(buf)
 	n += m.Namespace.MarshalTo(buf[n:])
 	n += varint.Varint(len(m.TrackName)).MarshalTo(buf[n:])
 	n += copy(buf[n:], m.TrackName)
 	n += varint.Varint(m.TrackAlias).MarshalTo(buf[n:])
 	n += varint.Varint(len(m.Parameters)).MarshalTo(buf[n:])
 	n += m.Parameters.MarshalTo(buf[n:], versio)
-	n += m.TrackProperties.MarshalTo(buf[n:])
-
-	return n
+	m.TrackProperties.MarshalTo(buf[n:])
 }
 
 // Marshal implements Message.
 func (m Publish) Marshal(versio version.Version) []byte {
-	buf := make([]byte, m.marshalSize())
-	m.marshalTo(buf, versio)
-	return buf
+	return marshalMessage(&m, versio, m.marshalBodySize(versio))
 }

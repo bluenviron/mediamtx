@@ -149,6 +149,7 @@ components:
         - moqt-20
         - moqt-21
         - moqt-22
+        - moqt-23
 
     OKStatus:
       type: string

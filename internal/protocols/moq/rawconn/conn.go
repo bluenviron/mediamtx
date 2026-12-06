@@ -11,6 +11,7 @@ import (
 // SendStream is the send side of a QUIC or WebTransport stream.
 type SendStream interface {
 	io.WriteCloser
+	Context() context.Context
 	SetWriteDeadline(time.Time) error
 }
 

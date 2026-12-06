@@ -5,7 +5,7 @@ import "github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
 const timestampPropertyType = 0x06
 
 // Timestamp is the timestamp property.
-// spec: draft-ietf-moq-loc, section 2.3.1.1
+// spec: draft-ietf-moq-loc-02, section 2.3.1.1
 type Timestamp int64
 
 func (t *Timestamp) isProperty() {}

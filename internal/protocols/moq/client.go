@@ -310,14 +310,20 @@ func (c *Client) performSetup(ctx context.Context, path string) error {
 		return nil
 	}
 
+	if c.conn.Version >= version.Draft23 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.ReadTimeout)
+		defer cancel()
+	}
+
 	clientStream, err := c.conn.OpenUniStreamSync(ctx)
 	if err != nil {
 		return err
 	}
 
-	payload := controlmessage.Setup{}
-	if path != "" {
-		payload.Path = path
+	payload := controlmessage.Setup{Path: path}
+	if c.conn.Version >= version.Draft23 && c.conn.IsQUIC() {
+		payload.Authority = c.URL.Host
 	}
 
 	clientStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
@@ -326,18 +332,39 @@ func (c *Client) performSetup(ctx context.Context, path string) error {
 		return err
 	}
 
+	if c.conn.Version >= version.Draft23 {
+		clientStream.SetWriteDeadline(time.Time{}) //nolint:errcheck
+	}
+
 	serverStream, err := c.conn.AcceptUniStream(ctx)
 	if err != nil {
 		return err
 	}
 
-	serverStream.SetReadDeadline(time.Now().Add(c.ReadTimeout)) //nolint:errcheck
+	readDeadline := time.Now().Add(c.ReadTimeout)
+	if c.conn.Version >= version.Draft23 {
+		readDeadline, _ = ctx.Deadline()
+	}
+	serverStream.SetReadDeadline(readDeadline) //nolint:errcheck
 	msg, err := serverStream.ReadMessage()
 	if err != nil {
 		return err
 	}
-	if _, ok := msg.(*controlmessage.Setup); !ok {
+	setup, ok := msg.(*controlmessage.Setup)
+	if !ok {
 		return fmt.Errorf("unexpected setup response: %T", msg)
+	}
+
+	if c.conn.Version >= version.Draft23 {
+		if setup.Path != "" || setup.Authority != "" {
+			return fmt.Errorf("server sent PATH or AUTHORITY in SETUP")
+		}
+
+		c.errGroup.Go(func() error {
+			return serverStream.MonitorControlStream()
+		})
+
+		return nil
 	}
 
 	// keep the SETUP stream open

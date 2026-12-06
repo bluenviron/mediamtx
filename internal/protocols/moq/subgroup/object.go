@@ -18,7 +18,7 @@ const (
 // - draft-16/17, section 10.2.1.1
 // - draft-18/19/20, section 11.2.1.1
 // - draft-21, section 11.1.2
-// - draft-22, section 11.1.1
+// - draft-22/23, section 11.1.1
 const (
 	objectStatusEndOfGroup = 0x03
 	objectStatusEndOfTrack = 0x04
@@ -28,7 +28,7 @@ const (
 // spec:
 // - draft-16/17, section 10.4.2
 // - draft-18/19/20, section 11.4.2
-// - draft-21/22, section 11.3.1
+// - draft-21/22/23, section 11.3.1
 type Object struct {
 	IDDelta    uint64
 	Properties property.Properties

@@ -12,7 +12,7 @@ import (
 // - draft-16/17, section 10.2.1.2
 // - draft-18/19/20, section 11.2.1.2
 // - draft-21, section 11.1.3
-// - draft-22, section 11.1.2
+// - draft-22/23, section 11.1.2
 type Property interface {
 	isProperty()
 	propType() varint.Varint
@@ -26,7 +26,7 @@ type Property interface {
 // - draft-16/17, section 10.2.1.2
 // - draft-18/19/20, section 11.2.1.2
 // - draft-21, section 11.1.3
-// - draft-22, section 11.1.2
+// - draft-22/23, section 11.1.2
 type Properties []Property
 
 // Unmarshal decodes properties.
