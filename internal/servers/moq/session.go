@@ -562,7 +562,6 @@ func (s *session) onSubscribeCatalog(
 		return err
 	}
 
-	wstream.Close() //nolint:errcheck
 	wstream.Drain() //nolint:errcheck
 
 	return fmt.Errorf("SUBSCRIBE catalog stream closed")
@@ -644,8 +643,6 @@ func (s *session) onSubscribeTrack(
 	if err != nil {
 		return err
 	}
-
-	wstream.Close() //nolint:errcheck
 
 	streamClosed := make(chan struct{})
 	go func() {
@@ -780,8 +777,8 @@ func (s *session) onPublishCatalog(
 		return err
 	}
 
-	wstream.Close() //nolint:errcheck
 	wstream.Drain() //nolint:errcheck
+	wstream.Close() //nolint:errcheck
 
 	return fmt.Errorf("PUBLISH catalog stream closed")
 }
@@ -807,8 +804,8 @@ func (s *session) onPublishTrack(wstream *conn.ControlStream) error {
 		return err
 	}
 
-	wstream.Close() //nolint:errcheck
 	wstream.Drain() //nolint:errcheck
+	wstream.Close() //nolint:errcheck
 
 	return fmt.Errorf("PUBLISH track stream closed")
 }
