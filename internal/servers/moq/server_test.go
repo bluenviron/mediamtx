@@ -156,8 +156,9 @@ func TestServerReadExpiration(t *testing.T) {
 		Log:             test.NilLogger,
 	}
 	require.NoError(t, client.Initialize(ctx))
-	defer client.Close() //nolint:errcheck
-	require.NoError(t, client.Subscribe(ctx, "catalog", func(_ subgroup.Header, _ subgroup.Objects) error { return nil }))
+	defer client.Close()
+	require.NoError(t, client.Subscribe(ctx, "catalog",
+		func(_ context.Context, _ subgroup.Header, _ subgroup.Objects) error { return nil }))
 
 	require.Eventually(t, func() bool {
 		list, listErr := s.APISessionsList()
@@ -222,7 +223,7 @@ func TestServerPublishExpiration(t *testing.T) {
 		Log:       test.NilLogger,
 	}
 	require.NoError(t, client.Initialize(ctx))
-	defer client.Close() //nolint:errcheck
+	defer client.Close()
 
 	require.True(t, logs.contains("[s->c] SETUP path= authority="))
 
@@ -365,7 +366,7 @@ func TestServer(t *testing.T) {
 			}
 			err = client.Initialize(ctx)
 			require.NoError(t, err)
-			defer client.Close() //nolint:errcheck
+			defer client.Close()
 
 			require.Equal(t, ca.expectedVersion, client.Version())
 
@@ -380,7 +381,7 @@ func TestServer(t *testing.T) {
 			if catalogName == "" {
 				catalogName = "catalog"
 			}
-			err = client.Subscribe(ctx, catalogName, func(_ subgroup.Header, objs subgroup.Objects) error {
+			err = client.Subscribe(ctx, catalogName, func(_ context.Context, _ subgroup.Header, objs subgroup.Objects) error {
 				received <- objs
 				return nil
 			})
@@ -665,7 +666,7 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 			}
 			err = client.Initialize(ctx)
 			require.NoError(t, err)
-			defer client.Close() //nolint:errcheck
+			defer client.Close()
 
 			require.Equal(t, ca.expectedVersion, client.Version())
 
@@ -674,7 +675,7 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 			if catalogName == "" {
 				catalogName = "catalog"
 			}
-			err = client.Subscribe(ctx, catalogName, func(_ subgroup.Header, objs subgroup.Objects) error {
+			err = client.Subscribe(ctx, catalogName, func(_ context.Context, _ subgroup.Header, objs subgroup.Objects) error {
 				received <- objs
 				return nil
 			})
@@ -865,7 +866,7 @@ func TestServerPublishCatalogNames(t *testing.T) {
 			}
 			err = client.Initialize(ctx)
 			require.NoError(t, err)
-			defer client.Close() //nolint:errcheck
+			defer client.Close()
 
 			cat, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
 				Name:      "0",
@@ -1324,7 +1325,7 @@ func TestServerErrorTooManyTracks(t *testing.T) {
 	}
 	err = client.Initialize(ctx)
 	require.NoError(t, err)
-	defer client.Close() //nolint:errcheck
+	defer client.Close()
 
 	tracks := make([]catalog.Track, 51)
 	for i := range tracks {
@@ -1386,7 +1387,7 @@ func TestServerPreAuthTrackDataNotRead(t *testing.T) {
 	}
 	err = client.Initialize(ctx)
 	require.NoError(t, err)
-	defer client.Close() //nolint:errcheck
+	defer client.Close()
 
 	written := make(chan struct{})
 	go func() {
