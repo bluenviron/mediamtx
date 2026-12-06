@@ -239,7 +239,6 @@ func (s *session) runSetupWriter() error {
 	if err != nil {
 		return err
 	}
-	defer wstream.Close() //nolint:errcheck
 
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
 	return wstream.WriteMessage(&controlmessage.Setup{})
@@ -303,7 +302,9 @@ func (s *session) onUniMessage(stream *conn.IncomingUniStream) error {
 			return err
 		}
 
-		return stream.Drain()
+		stream.Drain() //nolint:errcheck
+
+		return fmt.Errorf("SETUP stream closed")
 
 	default:
 		return fmt.Errorf("unsupported stream type: %T", msg)
@@ -394,8 +395,9 @@ func (s *session) runBidiStream(
 				return err
 			}
 
-			wstream.Close() //nolint:errcheck
-			return wstream.Drain()
+			wstream.Drain() //nolint:errcheck
+
+			return fmt.Errorf("SETUP stream closed")
 		}
 	}
 
@@ -422,7 +424,7 @@ func (s *session) runBidiStream(
 			return s.onSubscribeCatalog(errGroupCtx, errGroup, wstream, m)
 		}
 
-		return s.onSubscribeTrack(errGroupCtx, wstream, m)
+		return s.onSubscribeTrack(errGroupCtx, errGroup, wstream, m)
 
 	case *controlmessage.Publish:
 		if isCatalogTrack(m.TrackName) {
@@ -601,7 +603,6 @@ func (s *session) onSubscribeCatalog(
 		return err
 	}
 
-	wstream.Close() //nolint:errcheck
 	wstream.Drain() //nolint:errcheck
 
 	return fmt.Errorf("SUBSCRIBE catalog stream closed")
@@ -609,6 +610,7 @@ func (s *session) onSubscribeCatalog(
 
 func (s *session) onSubscribeTrack(
 	errGroupCtx context.Context,
+	errGroup *errgroup.Group,
 	wstream *conn.ControlStream,
 	m *controlmessage.Subscribe,
 ) error {
@@ -684,20 +686,14 @@ func (s *session) onSubscribeTrack(
 		return err
 	}
 
-	wstream.Close() //nolint:errcheck
-
-	streamClosed := make(chan struct{})
-	go func() {
+	errGroup.Go(func() error {
 		wstream.Drain() //nolint:errcheck
-		close(streamClosed)
-	}()
+		return fmt.Errorf("SUBSCRIBE track stream closed")
+	})
 
 	select {
 	case err = <-r.Error():
 		return err
-
-	case <-streamClosed:
-		return nil
 
 	case <-errGroupCtx.Done():
 		return fmt.Errorf("terminated")
@@ -819,8 +815,8 @@ func (s *session) onPublishCatalog(
 		return err
 	}
 
-	wstream.Close() //nolint:errcheck
 	wstream.Drain() //nolint:errcheck
+	wstream.Close() //nolint:errcheck
 
 	return fmt.Errorf("PUBLISH catalog stream closed")
 }
@@ -846,8 +842,8 @@ func (s *session) onPublishTrack(wstream *conn.ControlStream) error {
 		return err
 	}
 
-	wstream.Close() //nolint:errcheck
 	wstream.Drain() //nolint:errcheck
+	wstream.Close() //nolint:errcheck
 
 	return fmt.Errorf("PUBLISH track stream closed")
 }

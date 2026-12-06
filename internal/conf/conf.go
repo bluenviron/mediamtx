@@ -292,19 +292,19 @@ type Conf struct {
 	RunOnDisconnect     string          `json:"runOnDisconnect"`
 
 	// Authentication
-	AuthMethod                AuthMethod                   `json:"authMethod"`
-	AuthInternalUsers         []AuthInternalUser           `json:"authInternalUsers"`
-	AuthHTTPAddress           string                       `json:"authHTTPAddress"`
-	ExternalAuthenticationURL *string                      `json:"externalAuthenticationURL,omitempty" deprecated:"true"`
-	AuthHTTPFingerprint       string                       `json:"authHTTPFingerprint"`
-	AuthHTTPExclude           []AuthInternalUserPermission `json:"authHTTPExclude"`
-	AuthJWTJWKS               string                       `json:"authJWTJWKS"`
-	AuthJWTJWKSFingerprint    string                       `json:"authJWTJWKSFingerprint"`
-	AuthJWTClaimKey           string                       `json:"authJWTClaimKey"`
-	AuthJWTExclude            []AuthInternalUserPermission `json:"authJWTExclude"`
-	AuthJWTInHTTPQuery        *bool                        `json:"authJWTInHTTPQuery,omitempty" deprecated:"true"`
-	AuthJWTIssuer             string                       `json:"authJWTIssuer"`
-	AuthJWTAudience           string                       `json:"authJWTAudience"`
+	AuthMethod                AuthMethod                    `json:"authMethod"`
+	AuthInternalUsers         []AuthInternalUser            `json:"authInternalUsers"`
+	AuthHTTPAddress           string                        `json:"authHTTPAddress"`
+	ExternalAuthenticationURL *string                       `json:"externalAuthenticationURL,omitempty" deprecated:"true"`
+	AuthHTTPFingerprint       string                        `json:"authHTTPFingerprint"`
+	AuthHTTPExclude           *[]AuthInternalUserPermission `json:"authHTTPExclude,omitempty" deprecated:"true"`
+	AuthJWTJWKS               string                        `json:"authJWTJWKS"`
+	AuthJWTJWKSFingerprint    string                        `json:"authJWTJWKSFingerprint"`
+	AuthJWTClaimKey           string                        `json:"authJWTClaimKey"`
+	AuthJWTExclude            *[]AuthInternalUserPermission `json:"authJWTExclude,omitempty" deprecated:"true"`
+	AuthJWTInHTTPQuery        *bool                         `json:"authJWTInHTTPQuery,omitempty" deprecated:"true"`
+	AuthJWTIssuer             string                        `json:"authJWTIssuer"`
+	AuthJWTAudience           string                        `json:"authJWTAudience"`
 
 	// Control API
 	API               bool       `json:"api"`
@@ -1133,6 +1133,14 @@ func (conf *Conf) validate(l logger.Writer) error {
 		if conf.AuthJWTClaimKey == "" {
 			return fmt.Errorf("'authJWTClaimKey' is empty")
 		}
+	}
+
+	if conf.AuthHTTPExclude != nil {
+		l.Log(logger.Warn, "parameter 'authHTTPExclude' is deprecated and will be removed in a future release")
+	}
+
+	if conf.AuthJWTExclude != nil {
+		l.Log(logger.Warn, "parameter 'authJWTExclude' is deprecated and will be removed in a future release")
 	}
 
 	if conf.AuthJWTInHTTPQuery != nil {

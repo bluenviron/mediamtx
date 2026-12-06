@@ -10,6 +10,10 @@ import (
 )
 
 // Message is a control message.
+// spec:
+// - draft-16/17, section 9
+// - draft-18/19/20, section 10
+// - draft-21/22, section 9
 type Message interface {
 	// Marshal encodes the message to bytes.
 	Marshal(versio version.Version) []byte
