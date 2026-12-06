@@ -1,7 +1,6 @@
 package api //nolint:revive
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/bluenviron/mediacommon/v2/pkg/limitedreader"
@@ -65,9 +64,9 @@ func (a *API) onConfigInternalUsersAdd(ctx *gin.Context) {
 		return
 	}
 
-	id, err := a.Parent.APIConfigInternalUsersAdd(a.ctx, u)
+	id, err := a.Parent.APIConfigInternalUsersAdd(ctx.Request.Context(), u)
 	if err != nil {
-		a.writeError(ctx, http.StatusBadRequest, err)
+		a.writeConfigWriteError(ctx, err)
 		return
 	}
 
@@ -88,13 +87,9 @@ func (a *API) onConfigInternalUsersPatch(ctx *gin.Context) {
 		return
 	}
 
-	err = a.Parent.APIConfigInternalUsersPatch(a.ctx, id, u)
+	err = a.Parent.APIConfigInternalUsersPatch(ctx.Request.Context(), id, u)
 	if err != nil {
-		if errors.Is(err, conf.ErrAuthInternalUserNotFound) {
-			a.writeError(ctx, http.StatusNotFound, err)
-		} else {
-			a.writeError(ctx, http.StatusBadRequest, err)
-		}
+		a.writeConfigWriteError(ctx, err)
 		return
 	}
 
@@ -115,13 +110,9 @@ func (a *API) onConfigInternalUsersReplace(ctx *gin.Context) {
 		return
 	}
 
-	err = a.Parent.APIConfigInternalUsersReplace(a.ctx, id, u)
+	err = a.Parent.APIConfigInternalUsersReplace(ctx.Request.Context(), id, u)
 	if err != nil {
-		if errors.Is(err, conf.ErrAuthInternalUserNotFound) {
-			a.writeError(ctx, http.StatusNotFound, err)
-		} else {
-			a.writeError(ctx, http.StatusBadRequest, err)
-		}
+		a.writeConfigWriteError(ctx, err)
 		return
 	}
 
@@ -135,13 +126,9 @@ func (a *API) onConfigInternalUsersDelete(ctx *gin.Context) {
 		return
 	}
 
-	err = a.Parent.APIConfigInternalUsersDelete(a.ctx, id)
+	err = a.Parent.APIConfigInternalUsersDelete(ctx.Request.Context(), id)
 	if err != nil {
-		if errors.Is(err, conf.ErrAuthInternalUserNotFound) {
-			a.writeError(ctx, http.StatusNotFound, err)
-		} else {
-			a.writeError(ctx, http.StatusBadRequest, err)
-		}
+		a.writeConfigWriteError(ctx, err)
 		return
 	}
 
