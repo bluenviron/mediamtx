@@ -9,36 +9,40 @@ import (
 
 const typeAuthorizationToken = 0x03
 
-// AuthorizationTokenAliasType is a value of Alias Type.
+// AuthorizationTokenAliasType specifies how the token uses aliases.
 // spec:
-// * draft-17, section 9.3.2
-// * draft-18/19, section 10.2.2
+// - draft-16, section 9.2.2.1
+// - draft-17, section 9.3.2
+// - draft-18/19/20, section 10.2.2
+// - draft-21/22/23, section 8.9
 type AuthorizationTokenAliasType uint64
 
-// spec:
-// * draft-17, section 9.3.2
-// * draft-18/19, section 10.2.2
-const (
-	AuthorizationTokenAliasTypeUseValue AuthorizationTokenAliasType = 0x03
-)
+// AuthorizationTokenAliasTypeUseValue carries a token type and value without an alias.
+const AuthorizationTokenAliasTypeUseValue AuthorizationTokenAliasType = 0x03
 
 // AuthorizationToken is the AUTHORIZATION_TOKEN parameter.
 // spec:
-// * draft-17, section 9.3.2
-// * draft-18/19, section 10.2.2
+// - draft-16, section 9.2.2.1
+// - draft-17, section 9.3.2
+// - draft-18/19/20, section 10.2.2
+// - draft-21, section 9.20.3
+// - draft-22, section 9.20.2
+// - draft-23, section 9.19.2
 type AuthorizationToken struct {
 	AliasType  AuthorizationTokenAliasType
 	TokenType  uint64
 	TokenValue []byte
 }
 
-func (*AuthorizationToken) isParameter() {}
-
 func (*AuthorizationToken) paramType() uint64 {
 	return typeAuthorizationToken
 }
 
-func (t *AuthorizationToken) unmarshal(buf []byte, _ version.Version) (int, error) {
+func (t *AuthorizationToken) unmarshal(buf []byte, versio version.Version) (int, error) {
+	if versio < version.Draft16 {
+		return 0, fmt.Errorf("unsupported parameter type for %s", versio)
+	}
+
 	var le varint.Varint
 	n1, err := le.Unmarshal(buf)
 	if err != nil {

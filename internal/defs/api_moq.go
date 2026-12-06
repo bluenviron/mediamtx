@@ -35,6 +35,7 @@ const (
 	APIMoQVersionDraft20 APIMoQVersion = "moqt-20"
 	APIMoQVersionDraft21 APIMoQVersion = "moqt-21"
 	APIMoQVersionDraft22 APIMoQVersion = "moqt-22"
+	APIMoQVersionDraft23 APIMoQVersion = "moqt-23"
 )
 
 // APIMoQSessionTransport is the underlying transport of a MoQ session.

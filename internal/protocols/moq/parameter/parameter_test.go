@@ -55,22 +55,90 @@ func TestUnmarshal(t *testing.T) {
 func TestMarshal(t *testing.T) {
 	for _, ca := range cases {
 		t.Run(ca.name, func(t *testing.T) {
-			buf := make([]byte, ca.dec.MarshalSize())
+			buf := make([]byte, ca.dec.MarshalSize(version.Draft19))
 			ca.dec.MarshalTo(buf, version.Draft19)
 			require.Equal(t, ca.enc, buf)
 		})
 	}
 }
 
+func TestUnmarshalMinimumVersion(t *testing.T) {
+	for _, ca := range []struct {
+		name       string
+		minVersion version.Version
+		encoded    []byte
+		decoded    parameter.Parameter
+	}{
+		{
+			name:       "authorization token",
+			minVersion: version.Draft16,
+			encoded:    []byte{0x03, 0x03, 0x03, 0x01, 't'},
+			decoded: &parameter.AuthorizationToken{
+				AliasType:  parameter.AuthorizationTokenAliasTypeUseValue,
+				TokenType:  1,
+				TokenValue: []byte{'t'},
+			},
+		},
+		{
+			name:       "location filter",
+			minVersion: version.Draft19,
+			encoded:    []byte{0x21, 0x02, 0x00, 0x00},
+			decoded:    &parameter.LocationFilter{Fields: []uint64{0, 0}},
+		},
+		{
+			name:       "fill parameters",
+			minVersion: version.Draft20,
+			encoded:    []byte{0x23, 0x02, 0x0a, 0x05},
+			decoded:    &parameter.FillParameters{Value: []byte{0x0a, 0x05}},
+		},
+		{
+			name:       "include properties",
+			minVersion: version.Draft20,
+			encoded:    []byte{0x35, 0x01},
+			decoded:    &parameter.IncludeProperties{Value: true},
+		},
+		{
+			name:       "expires",
+			minVersion: version.Draft23,
+			encoded:    []byte{0x08, 0x05},
+			decoded:    &parameter.Expires{Value: 5},
+		},
+		{
+			name:       "largest object",
+			minVersion: version.Draft23,
+			encoded:    []byte{0x09, 0x02, 0x03},
+			decoded:    &parameter.LargestObject{Group: 2, Object: 3},
+		},
+		{
+			name:       "paused",
+			minVersion: version.Draft23,
+			encoded:    []byte{0x11, 0x01},
+			decoded:    &parameter.Paused{Value: true},
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			var params parameter.Parameters
+			_, err := params.Unmarshal(1, ca.encoded, ca.minVersion-1)
+			require.ErrorContains(t, err, "unsupported parameter type")
+			require.Empty(t, params)
+
+			n, err := params.Unmarshal(1, ca.encoded, ca.minVersion)
+			require.NoError(t, err)
+			require.Equal(t, len(ca.encoded), n)
+			require.Equal(t, parameter.Parameters{ca.decoded}, params)
+		})
+	}
+}
+
 func TestIncludeProperties(t *testing.T) {
-	for _, versio := range []version.Version{version.Draft19, version.Draft20, version.Draft21, version.Draft22} {
+	for _, versio := range []version.Version{version.Draft20, version.Draft21, version.Draft22, version.Draft23} {
 		var params parameter.Parameters
 		n, err := params.Unmarshal(1, []byte{0x35, 0x00}, versio)
 		require.NoError(t, err)
 		require.Equal(t, 2, n)
 		require.Equal(t, parameter.Parameters{&parameter.IncludeProperties{Value: false}}, params)
 
-		buf := make([]byte, params.MarshalSize())
+		buf := make([]byte, params.MarshalSize(versio))
 		params.MarshalTo(buf, versio)
 		require.Equal(t, []byte{0x35, 0x00}, buf)
 	}
@@ -119,7 +187,7 @@ func FuzzUnmarshal(f *testing.F) {
 			return
 		}
 
-		buf = make([]byte, params.MarshalSize())
+		buf = make([]byte, params.MarshalSize(version.Draft19))
 		params.MarshalTo(buf, version.Draft19)
 	})
 }

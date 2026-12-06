@@ -6,6 +6,10 @@ import (
 )
 
 // Objects is a list of subgroup objects.
+// spec:
+// - draft-16/17, section 10.4.2
+// - draft-18/19/20, section 11.4.2
+// - draft-21/22/23, section 11.3.1
 type Objects []Object
 
 func (os *Objects) Read(r io.Reader, h *Header) error {
