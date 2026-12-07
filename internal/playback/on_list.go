@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/bluenviron/mediamtx/internal/conf"
+	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 	"github.com/bluenviron/mediamtx/internal/recordstore"
 )
 
@@ -262,6 +263,12 @@ func (s *Server) onList(ctx *gin.Context) {
 	}
 
 	scheme := urlScheme(ctx, s.TrustedProxies, s.Encryption)
+
+	_, err = httpp.ParseURL(scheme + "://" + ctx.Request.Host)
+	if err != nil {
+		s.writeError(ctx, http.StatusBadRequest, fmt.Errorf("invalid request URL: %w", err))
+		return
+	}
 
 	for i := range entries {
 		v := url.Values{}

@@ -1330,6 +1330,37 @@ func TestConfErrors(t *testing.T) {
 				"if the password is intentionally empty, use 'user:@host'",
 		},
 		{
+			"whep source missing hostname",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    source: whep:///stream\n",
+			"'source': missing hostname",
+		},
+		{
+			"wheps source username without password",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    source: wheps://user@localhost/stream\n",
+			"'source': username was provided but password is missing; " +
+				"if the password is intentionally empty, use 'user:@host'",
+		},
+		{
+			"whip forward destination missing hostname",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    forward:\n" +
+				"    - dest: whip:///stream\n",
+			"invalid 'forward': entry 0: 'dest': missing hostname",
+		},
+		{
+			"whips forward destination password without username",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    forward:\n" +
+				"    - dest: whips://:pass@localhost/stream\n",
+			"invalid 'forward': entry 0: 'dest': password was provided but username is missing",
+		},
+		{
 			"forward destination username without password",
 			"paths:\n" +
 				"  mypath:\n" +

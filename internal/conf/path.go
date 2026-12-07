@@ -18,6 +18,7 @@ import (
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 	"github.com/bluenviron/mediamtx/internal/protocols/srt"
 )
 
@@ -84,6 +85,61 @@ func replaceURLPlaceholders(source string) string {
 	return reSourcePlaceholder.ReplaceAllString(s, "abc")
 }
 
+func checkUserInfo(user *url.Userinfo) error {
+	if user == nil {
+		return nil
+	}
+
+	// An explicitly empty password ("user:@host") is valid and is required
+	// by some legacy devices, whose password cannot be set (#395).
+	// A missing password ("user@host") or a missing username (":pass@host")
+	// is most probably a typo and is rejected.
+	pass, passSet := user.Password()
+	switch {
+	case user.Username() != "" && !passSet:
+		return fmt.Errorf("username was provided but password is missing; " +
+			"if the password is intentionally empty, use 'user:@host'")
+	case user.Username() == "" && pass != "":
+		return fmt.Errorf("password was provided but username is missing")
+	}
+
+	return nil
+}
+
+func webrtcToHTTP(source string) (string, error) {
+	for _, m := range [][2]string{
+		{"whep://", "http://"},
+		{"wheps://", "https://"},
+		{"whip://", "http://"},
+		{"whips://", "https://"},
+	} {
+		if rest, ok := strings.CutPrefix(source, m[0]); ok {
+			return m[1] + rest, nil
+		}
+	}
+
+	return "", fmt.Errorf("unsupported scheme")
+}
+
+func webrtcValidateURL(source string) (*url.URL, error) {
+	httpSource, err := webrtcToHTTP(source)
+	if err != nil {
+		return nil, err
+	}
+
+	u, err := httpp.ParseURL(httpSource)
+	if err != nil {
+		return nil, err
+	}
+
+	err = checkUserInfo(u.User)
+	if err != nil {
+		return nil, err
+	}
+
+	return u, nil
+}
+
 func validateURL(source string) (*url.URL, error) {
 	u, err := url.Parse(source)
 	if err != nil {
@@ -94,20 +150,9 @@ func validateURL(source string) (*url.URL, error) {
 		return nil, fmt.Errorf("hostname is empty")
 	}
 
-	if u.User != nil {
-		// An explicitly empty password ("user:@host") is valid and is required
-		// by some legacy devices, whose password cannot be set (#395).
-		// A missing password ("user@host") or a missing username (":pass@host")
-		// is most probably a typo and is rejected.
-		pass, passSet := u.User.Password()
-		user := u.User.Username()
-		switch {
-		case user != "" && !passSet:
-			return nil, fmt.Errorf("username was provided but password is missing; " +
-				"if the password is intentionally empty, use 'user:@host'")
-		case user == "" && pass != "":
-			return nil, fmt.Errorf("password was provided but username is missing")
-		}
+	err = checkUserInfo(u.User)
+	if err != nil {
+		return nil, err
 	}
 
 	return u, nil
@@ -137,20 +182,9 @@ func rtspValidateURL(source string, allowTunnels bool) (*base.URL, error) {
 		return nil, fmt.Errorf("not a valid URL")
 	}
 
-	if u.User != nil {
-		// An explicitly empty password ("user:@host") is valid and is required
-		// by some legacy devices, whose password cannot be set (#395).
-		// A missing password ("user@host") or a missing username (":pass@host")
-		// is most probably a typo and is rejected.
-		pass, passSet := u.User.Password()
-		user := u.User.Username()
-		switch {
-		case user != "" && !passSet:
-			return nil, fmt.Errorf("username was provided but password is missing; " +
-				"if the password is intentionally empty, use 'user:@host'")
-		case user == "" && pass != "":
-			return nil, fmt.Errorf("password was provided but username is missing")
-		}
+	err = checkUserInfo(u.User)
+	if err != nil {
+		return nil, err
 	}
 
 	return u, nil
@@ -848,7 +882,7 @@ func (pconf *Path) validateShared(conf *Conf) error {
 		}
 
 	case strings.HasPrefix(pconf.Source, "whep://"), strings.HasPrefix(pconf.Source, "wheps://"):
-		if _, err := validateURL(source); err != nil {
+		if _, err := webrtcValidateURL(source); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
 

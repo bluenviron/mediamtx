@@ -74,6 +74,20 @@ func offerAndCandidateToSDPFragment(
 	return f, nil
 }
 
+func absoluteURL(base *url.URL, relative string) (*url.URL, error) {
+	u, err := url.Parse(relative)
+	if err != nil {
+		return nil, err
+	}
+
+	// if "relative" is not a path but a full URL, pass through checks of httpp.ParseURL.
+	if u.IsAbs() {
+		return httpp.ParseURL(relative)
+	}
+
+	return base.ResolveReference(u), nil
+}
+
 // Client is a WHIP client.
 type Client struct {
 	URL                  *url.URL
@@ -175,7 +189,7 @@ func (c *Client) initializeInner(ctx context.Context) error {
 		return err
 	}
 
-	c.URL, err = c.URL.Parse(res.Location)
+	c.URL, err = absoluteURL(c.URL, res.Location)
 	if err != nil {
 		return err
 	}
