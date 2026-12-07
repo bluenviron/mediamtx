@@ -12,7 +12,7 @@ require (
 	github.com/asticode/go-astits v1.17.0
 	github.com/bluenviron/gohlslib/v2 v2.4.9
 	github.com/bluenviron/gortmplib v1.0.7
-	github.com/bluenviron/gortsplib/v5 v5.7.1
+	github.com/bluenviron/gortsplib/v5 v5.7.2-0.20261207132116-e30010866897
 	github.com/bluenviron/mediacommon/v2 v2.10.1
 	github.com/datarhei/gosrt v0.13.0
 	github.com/fsnotify/fsnotify v1.10.1
