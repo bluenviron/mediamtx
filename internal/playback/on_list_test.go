@@ -277,15 +277,18 @@ func TestOnListInvalidPath(t *testing.T) {
 	u, err := url.Parse("http://localhost:9996/list")
 	require.NoError(t, err)
 
-	v := url.Values{}
-	v.Set("path", "group/../cam1")
-	u.RawQuery = v.Encode()
+	for _, invalidPath := range []string{"group/../cam1", "group//cam1"} {
+		v := url.Values{}
+		v.Set("path", invalidPath)
+		u.RawQuery = v.Encode()
 
-	res, err := http.Get(u.String())
-	require.NoError(t, err)
-	defer res.Body.Close()
+		var res *http.Response
+		res, err = http.Get(u.String())
+		require.NoError(t, err)
+		defer res.Body.Close()
 
-	require.Equal(t, http.StatusBadRequest, res.StatusCode)
+		require.Equal(t, http.StatusBadRequest, res.StatusCode)
+	}
 }
 
 func TestOnListCachedDuration(t *testing.T) {
