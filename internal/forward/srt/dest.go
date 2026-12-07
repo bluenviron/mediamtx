@@ -14,6 +14,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/defs"
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/protocols/mpegts"
+	"github.com/bluenviron/mediamtx/internal/protocols/srt"
 	"github.com/bluenviron/mediamtx/internal/stream"
 )
 
@@ -117,7 +118,13 @@ func (d *Dest) Info() defs.ForwardDestInfo {
 // Run runs the destination.
 func (d *Dest) Run(ctx context.Context) error {
 	srtConf := srtlib.DefaultConfig()
-	address, err := srtConf.UnmarshalURL(d.Dest)
+	var u srt.URL
+	err := u.Parse(d.Dest)
+	if err != nil {
+		return err
+	}
+
+	err = srtConf.UnmarshalQuery(u.Query.Encode())
 	if err != nil {
 		return err
 	}
@@ -137,7 +144,7 @@ func (d *Dest) Run(ctx context.Context) error {
 
 	errChan := make(chan error)
 	go func() {
-		errChan <- d.runInner(ctx, address, srtConf, terminate)
+		errChan <- d.runInner(ctx, u.Host, srtConf, terminate)
 	}()
 
 	select {
