@@ -20,6 +20,7 @@ import (
 	forwardsrt "github.com/bluenviron/mediamtx/internal/forward/srt"
 	forwardwebrtc "github.com/bluenviron/mediamtx/internal/forward/webrtc"
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/protocols/srt"
 	"github.com/bluenviron/mediamtx/internal/stream"
 )
 
@@ -28,6 +29,19 @@ const retryPause = 5 * time.Second
 var errTerminated = errors.New("terminated")
 
 func destURLForLog(dest string) string {
+	if strings.HasPrefix(dest, "srt://") {
+		var u srt.URL
+		err := u.Parse(dest)
+		if err != nil {
+			return "<invalid URL>"
+		}
+
+		u.Query.Del("streamid")
+		u.Query.Del("passphrase")
+
+		return u.String()
+	}
+
 	u, err := url.Parse(dest)
 	if err != nil {
 		return "<invalid URL>"
@@ -37,16 +51,6 @@ func destURLForLog(dest string) string {
 	switch u.Scheme {
 	case "rtmp", "rtmps":
 		u.Fragment = ""
-
-	case "srt":
-		q, queryErr := url.ParseQuery(u.RawQuery)
-		if queryErr != nil {
-			u.RawQuery = ""
-		} else if q.Has("streamid") || q.Has("passphrase") {
-			q.Del("streamid")
-			q.Del("passphrase")
-			u.RawQuery = q.Encode()
-		}
 	}
 
 	return u.String()

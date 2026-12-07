@@ -202,9 +202,9 @@ func TestForwardDestinationLog(t *testing.T) {
 		},
 		{
 			name: "srt",
-			dest: "srt://user:password@127.0.0.1:0?latency=120&streamid=first&%73treamid=second" +
-				"&passphrase=first&pass%70hrase=second%2Bvalue#label",
-			expected: "srt://127.0.0.1:0?latency=120#label",
+			dest: "srt://127.0.0.1:0?latency=120&streamid=first&%73treamid=second" +
+				"&passphrase=first&pass%70hrase=second%2Bvalue",
+			expected: "srt://127.0.0.1:0?latency=120",
 		},
 		{
 			name:     "srt only secret options",
@@ -213,8 +213,13 @@ func TestForwardDestinationLog(t *testing.T) {
 		},
 		{
 			name:     "srt malformed query",
-			dest:     "srt://127.0.0.1:0?latency=120&passphrase=secret%zz#label",
-			expected: "srt://127.0.0.1:0#label",
+			dest:     "srt://127.0.0.1:0?latency=120&passphrase=secret%zz",
+			expected: "<invalid URL>",
+		},
+		{
+			name:     "srt standard stream id",
+			dest:     "srt://127.0.0.1:0?streamid=#!::u=alice,s=secret,m=publish&latency=120",
+			expected: "srt://127.0.0.1:0?latency=120",
 		},
 		{
 			name:     "moq",

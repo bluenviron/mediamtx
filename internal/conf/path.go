@@ -18,6 +18,7 @@ import (
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/protocols/srt"
 )
 
 var (
@@ -85,11 +86,13 @@ func checkRedirect(target string) error {
 	return nil
 }
 
-func validateURL(source string) (*url.URL, error) {
+func replaceURLPlaceholders(source string) string {
 	s := reSourcePlaceholderPort.ReplaceAllString(source, ":1935")
-	s = reSourcePlaceholder.ReplaceAllString(s, "abc")
+	return reSourcePlaceholder.ReplaceAllString(s, "abc")
+}
 
-	u, err := url.Parse(s)
+func validateURL(source string) (*url.URL, error) {
+	u, err := url.Parse(source)
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return nil, fmt.Errorf("not a valid URL")
 	}
@@ -111,6 +114,11 @@ func validateURL(source string) (*url.URL, error) {
 	}
 
 	return u, nil
+}
+
+func srtValidateURL(source string) error {
+	var u srt.URL
+	return u.Parse(source)
 }
 
 func checkMP4MagicBytes(f io.ReadSeeker) error {
@@ -746,6 +754,8 @@ func (pconf *Path) validateShared(conf *Conf) error {
 
 	// Source-dependent checks
 
+	source := replaceURLPlaceholders(pconf.Source)
+
 	switch {
 	case pconf.Source == "publisher":
 
@@ -755,23 +765,23 @@ func (pconf *Path) validateShared(conf *Conf) error {
 		strings.HasPrefix(pconf.Source, "rtsps+http://"),
 		strings.HasPrefix(pconf.Source, "rtsp+ws://"),
 		strings.HasPrefix(pconf.Source, "rtsps+ws://"):
-		if _, err := validateURL(pconf.Source); err != nil {
+		if _, err := validateURL(source); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
 
 	case strings.HasPrefix(pconf.Source, "rtmp://"), strings.HasPrefix(pconf.Source, "rtmps://"):
-		if _, err := validateURL(pconf.Source); err != nil {
+		if _, err := validateURL(source); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
 
 	case strings.HasPrefix(pconf.Source, "hls://"), strings.HasPrefix(pconf.Source, "hlss://"),
 		strings.HasPrefix(pconf.Source, "http://"), strings.HasPrefix(pconf.Source, "https://"):
-		if _, err := validateURL(pconf.Source); err != nil {
+		if _, err := validateURL(source); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
 
 	case strings.HasPrefix(pconf.Source, "udp://"), strings.HasPrefix(pconf.Source, "udp+mpegts://"):
-		u, err := validateURL(pconf.Source)
+		u, err := validateURL(source)
 		if err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
@@ -782,7 +792,7 @@ func (pconf *Path) validateShared(conf *Conf) error {
 	case strings.HasPrefix(pconf.Source, "unix+mpegts://"):
 
 	case strings.HasPrefix(pconf.Source, "udp+rtp://"):
-		u, err := validateURL(pconf.Source)
+		u, err := validateURL(source)
 		if err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
@@ -793,17 +803,17 @@ func (pconf *Path) validateShared(conf *Conf) error {
 	case strings.HasPrefix(pconf.Source, "unix+rtp://"):
 
 	case strings.HasPrefix(pconf.Source, "srt://"):
-		if _, err := validateURL(pconf.Source); err != nil {
+		if err := srtValidateURL(source); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
 
 	case strings.HasPrefix(pconf.Source, "moqt://"):
-		if _, err := validateURL(pconf.Source); err != nil {
+		if _, err := validateURL(source); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
 
 	case strings.HasPrefix(pconf.Source, "whep://"), strings.HasPrefix(pconf.Source, "wheps://"):
-		if _, err := validateURL(pconf.Source); err != nil {
+		if _, err := validateURL(source); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
 

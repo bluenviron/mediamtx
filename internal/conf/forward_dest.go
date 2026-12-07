@@ -26,21 +26,27 @@ func (p *ForwardDest) validate() error {
 		return fmt.Errorf("'dest' %w", err)
 	}
 
-	u, err := validateURL(strings.ReplaceAll(p.Dest, "$MTX_PATH", "path"))
-	if err != nil {
-		return fmt.Errorf("'dest': %w", err)
-	}
+	dest := strings.ReplaceAll(p.Dest, "$MTX_PATH", "path")
+	dest = replaceURLPlaceholders(dest)
 
-	// use HasPrefix rather than u.Scheme in order to check for lowecase
 	switch {
+	case strings.HasPrefix(p.Dest, "srt://"):
+		err := srtValidateURL(dest)
+		if err != nil {
+			return fmt.Errorf("'dest': %w", err)
+		}
+
 	case strings.HasPrefix(p.Dest, "rtmp://"), strings.HasPrefix(p.Dest, "rtmps://"),
 		strings.HasPrefix(p.Dest, "rtsp://"), strings.HasPrefix(p.Dest, "rtsps://"),
-		strings.HasPrefix(p.Dest, "srt://"), strings.HasPrefix(p.Dest, "moqt://"),
+		strings.HasPrefix(p.Dest, "moqt://"),
 		strings.HasPrefix(p.Dest, "whip://"), strings.HasPrefix(p.Dest, "whips://"):
+		_, err := validateURL(dest)
+		if err != nil {
+			return fmt.Errorf("'dest': %w", err)
+		}
+
 	default:
-		return fmt.Errorf(
-			"unsupported scheme '%s', supported ones are rtmp, rtmps, rtsp, rtsps, srt, moqt, whip and whips",
-			u.Scheme)
+		return fmt.Errorf("unsupported scheme in dest")
 	}
 
 	return nil
