@@ -67,16 +67,9 @@ func checkRedirect(target string) error {
 		return IsValidPathName(target[1:])
 	}
 
-	u, err := base.ParseURL(target)
+	u, err := rtspValidateURL(target, false)
 	if err != nil {
 		return fmt.Errorf("not a valid RTSP URL")
-	}
-
-	// check for lowercase scheme
-	switch {
-	case strings.HasPrefix(target, "rtsp://"), strings.HasPrefix(target, "rtsps://"):
-	default:
-		return fmt.Errorf("RTSP redirect URLs must have a lowercase scheme")
 	}
 
 	if u.User != nil {
@@ -119,6 +112,44 @@ func validateURL(source string) (*url.URL, error) {
 func srtValidateURL(source string) error {
 	var u srt.URL
 	return u.Parse(source)
+}
+
+func rtspValidateURL(source string, allowTunnels bool) (*base.URL, error) {
+	if allowTunnels {
+		switch {
+		case strings.HasPrefix(source, "rtsp+http://"):
+			source = "rtsp://" + strings.TrimPrefix(source, "rtsp+http://")
+		case strings.HasPrefix(source, "rtsps+http://"):
+			source = "rtsps://" + strings.TrimPrefix(source, "rtsps+http://")
+		case strings.HasPrefix(source, "rtsp+ws://"):
+			source = "rtsp://" + strings.TrimPrefix(source, "rtsp+ws://")
+		case strings.HasPrefix(source, "rtsps+ws://"):
+			source = "rtsps://" + strings.TrimPrefix(source, "rtsps+ws://")
+		}
+	}
+
+	u, err := base.ParseURL(source)
+	if err != nil {
+		return nil, fmt.Errorf("not a valid URL")
+	}
+
+	if u.User != nil {
+		// An explicitly empty password ("user:@host") is valid and is required
+		// by some legacy devices, whose password cannot be set (#395).
+		// A missing password ("user@host") or a missing username (":pass@host")
+		// is most probably a typo and is rejected.
+		pass, passSet := u.User.Password()
+		user := u.User.Username()
+		switch {
+		case user != "" && !passSet:
+			return nil, fmt.Errorf("username was provided but password is missing; " +
+				"if the password is intentionally empty, use 'user:@host'")
+		case user == "" && pass != "":
+			return nil, fmt.Errorf("password was provided but username is missing")
+		}
+	}
+
+	return u, nil
 }
 
 func checkMP4MagicBytes(f io.ReadSeeker) error {
@@ -765,7 +796,7 @@ func (pconf *Path) validateShared(conf *Conf) error {
 		strings.HasPrefix(pconf.Source, "rtsps+http://"),
 		strings.HasPrefix(pconf.Source, "rtsp+ws://"),
 		strings.HasPrefix(pconf.Source, "rtsps+ws://"):
-		if _, err := validateURL(source); err != nil {
+		if _, err := rtspValidateURL(source, true); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
 

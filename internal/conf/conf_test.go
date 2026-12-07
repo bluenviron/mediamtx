@@ -883,7 +883,7 @@ func TestConfErrors(t *testing.T) {
 			"fallback with username",
 			"paths:\n" +
 				"  my_path:\n" +
-				"    fallback: rtsp://user@localhost/other",
+				"    fallback: rtsp://user:pass@localhost/other",
 			`'fallback': RTSP redirect URLs must not contain a username or password`,
 		},
 		{
@@ -900,7 +900,7 @@ func TestConfErrors(t *testing.T) {
 				"  my_path:\n" +
 				"    source: redirect\n" +
 				"    sourceRedirect: RtSpS://localhost/other",
-			`'sourceRedirect': RTSP redirect URLs must have a lowercase scheme`,
+			`'sourceRedirect': not a valid RTSP URL`,
 		},
 		{
 			"invalid source redirect takes precedence over wrong source type",
