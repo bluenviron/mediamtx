@@ -109,9 +109,10 @@ func lastStreamTime(medias map[*description.Media]*streamMedia) (time.Duration, 
 
 // SubStream is a Stream without interruptions.
 type SubStream struct {
-	Stream        *Stream
-	InDesc        *description.Session
-	UseRTPPackets bool
+	Stream           *Stream
+	InDesc           *description.Session
+	UseRTPPackets    bool
+	SkipInboundBytes bool
 
 	medias map[*description.Media]*subStreamMedia
 
@@ -149,9 +150,10 @@ func (ss *SubStream) Initialize() error {
 		origMedia := ss.Stream.OrigDesc.Medias[i]
 
 		ssm := &subStreamMedia{
-			inMedia:       inMedia,
-			streamMedia:   ss.Stream.medias[origMedia],
-			useRTPPackets: ss.UseRTPPackets,
+			inMedia:          inMedia,
+			streamMedia:      ss.Stream.medias[origMedia],
+			useRTPPackets:    ss.UseRTPPackets,
+			skipInboundBytes: ss.SkipInboundBytes,
 		}
 		err := ssm.initialize()
 		if err != nil {
