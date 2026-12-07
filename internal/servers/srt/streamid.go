@@ -58,7 +58,7 @@ func (s *streamID) unmarshal(raw string) error {
 					mode = new(streamIDModePublish)
 
 				default:
-					return fmt.Errorf("unsupported mode '%s'", value)
+					return fmt.Errorf("unsupported mode")
 				}
 
 			case "bmd_uuid":
