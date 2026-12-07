@@ -10,11 +10,11 @@ import (
 const prefix = "srt://"
 
 var (
-	errNotSRT       = errors.New("not a SRT URL")
-	errInvalidHost  = errors.New("invalid SRT URL host")
-	errUnexpected   = errors.New("SRT URL must not contain anything between host and '?'")
-	errUserInfo     = errors.New("SRT URL must not contain a username or password")
-	errInvalidQuery = errors.New("invalid SRT URL query")
+	errNotSRT          = errors.New("not a SRT URL")
+	errInvalidHostname = errors.New("invalid SRT URL hostname")
+	errUnexpected      = errors.New("SRT URL must not contain anything between host and '?'")
+	errUserInfo        = errors.New("SRT URL must not contain a username or password")
+	errInvalidQuery    = errors.New("invalid SRT URL query")
 )
 
 // URL is a parsed SRT URL.
@@ -34,8 +34,12 @@ func (u *URL) Parse(s string) error {
 	authority, rawQuery, _ := strings.Cut(s[len(prefix):], "?")
 
 	parsed, err := url.Parse(prefix + authority)
-	if err != nil || parsed.Host == "" {
-		return errInvalidHost
+	if err != nil {
+		return errInvalidHostname
+	}
+
+	if parsed.Hostname() == "" {
+		return errInvalidHostname
 	}
 
 	if strings.ContainsAny(authority, "/#") {
