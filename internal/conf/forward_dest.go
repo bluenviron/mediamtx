@@ -43,9 +43,14 @@ func (p *ForwardDest) validate() error {
 		}
 
 	case strings.HasPrefix(p.Dest, "rtmp://"), strings.HasPrefix(p.Dest, "rtmps://"),
-		strings.HasPrefix(p.Dest, "moqt://"),
-		strings.HasPrefix(p.Dest, "whip://"), strings.HasPrefix(p.Dest, "whips://"):
+		strings.HasPrefix(p.Dest, "moqt://"):
 		_, err := validateURL(dest)
+		if err != nil {
+			return fmt.Errorf("'dest': %w", err)
+		}
+
+	case strings.HasPrefix(p.Dest, "whip://"), strings.HasPrefix(p.Dest, "whips://"):
+		_, err := webrtcValidateURL(dest)
 		if err != nil {
 			return fmt.Errorf("'dest': %w", err)
 		}
