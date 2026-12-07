@@ -93,8 +93,12 @@ func replaceURLPlaceholders(source string) string {
 
 func validateURL(source string) (*url.URL, error) {
 	u, err := url.Parse(source)
-	if err != nil || u.Scheme == "" || u.Host == "" {
+	if err != nil {
 		return nil, fmt.Errorf("not a valid URL")
+	}
+
+	if u.Hostname() == "" {
+		return nil, fmt.Errorf("hostname is empty")
 	}
 
 	if u.User != nil {

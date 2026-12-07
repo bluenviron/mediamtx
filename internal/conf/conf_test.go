@@ -1304,7 +1304,7 @@ func TestConfErrors(t *testing.T) {
 			"paths:\n" +
 				"  mypath:\n" +
 				"    source: rtmp://$G1:$G2@\n",
-			"'source': not a valid URL",
+			"'source': hostname is empty",
 		},
 		{
 			"rtsp source username without password",
@@ -1530,7 +1530,7 @@ func TestPathDefaultsValidation(t *testing.T) {
 		{
 			"invalid forwarding destination",
 			"pathDefaults:\n  forward:\n  - dest: rtmp://\n",
-			"pathDefaults: invalid 'forward': entry 0: 'dest': not a valid URL",
+			"pathDefaults: invalid 'forward': entry 0: 'dest': hostname is empty",
 		},
 		{
 			"forward destination with mixed-case scheme",
