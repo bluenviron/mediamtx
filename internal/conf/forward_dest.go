@@ -36,8 +36,10 @@ func (p *ForwardDest) validate() error {
 			return fmt.Errorf("'dest': %w", err)
 		}
 
-	case strings.HasPrefix(p.Dest, "rtsp://"), strings.HasPrefix(p.Dest, "rtsps://"):
-		_, err := rtspValidateURL(dest, false)
+	case strings.HasPrefix(p.Dest, "rtsp://"), strings.HasPrefix(p.Dest, "rtsps://"),
+		strings.HasPrefix(p.Dest, "rtsp+http://"), strings.HasPrefix(p.Dest, "rtsps+http://"),
+		strings.HasPrefix(p.Dest, "rtsp+ws://"), strings.HasPrefix(p.Dest, "rtsps+ws://"):
+		_, err := rtspValidateURL(dest, true)
 		if err != nil {
 			return fmt.Errorf("'dest': %w", err)
 		}
