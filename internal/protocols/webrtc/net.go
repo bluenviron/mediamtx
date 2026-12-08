@@ -4,8 +4,7 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/bluenviron/gortsplib/v5/pkg/readbuffer"
-	"github.com/bluenviron/gortsplib/v5/pkg/writebuffer"
+	"github.com/bluenviron/gortsplib/v5/pkg/udpbufsize"
 	"github.com/pion/transport/v5"
 	"github.com/pion/transport/v5/stdnet"
 	"github.com/wlynxg/anet"
@@ -90,14 +89,14 @@ func (n *Net) ListenUDP(network string, laddr *net.UDPAddr) (transport.UDPConn, 
 	}
 
 	if n.UDPReadBufferSize != 0 {
-		if err = readbuffer.SetReadBuffer(conn, n.UDPReadBufferSize); err != nil {
+		if err = udpbufsize.SetReadSize(conn, n.UDPReadBufferSize); err != nil {
 			conn.Close() //nolint:errcheck
 			return nil, err
 		}
 	}
 
 	if n.UDPWriteBufferSize != 0 {
-		if err = writebuffer.SetWriteBuffer(conn, n.UDPWriteBufferSize); err != nil {
+		if err = udpbufsize.SetWriteSize(conn, n.UDPWriteBufferSize); err != nil {
 			conn.Close() //nolint:errcheck
 			return nil, err
 		}

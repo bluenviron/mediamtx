@@ -618,17 +618,19 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 			serverKeyFile := test.CreateTempFile(t, test.TLSCertKey)
 
 			s := &moq.Server{
-				HTTP2Address:   "127.0.0.1:19895",
-				HTTP3Address:   "127.0.0.1:19896",
-				QUICAddress:    "127.0.0.1:19897",
-				ServerCert:     serverCertFile,
-				ServerKey:      serverKeyFile,
-				AllowOrigins:   []string{"*"},
-				TrustedProxies: conf.IPNetworks{},
-				ReadTimeout:    conf.Duration(10 * time.Second),
-				WriteTimeout:   conf.Duration(10 * time.Second),
-				PathManager:    pm,
-				Parent:         test.NilLogger,
+				HTTP2Address:       "127.0.0.1:19895",
+				HTTP3Address:       "127.0.0.1:19896",
+				QUICAddress:        "127.0.0.1:19897",
+				ServerCert:         serverCertFile,
+				ServerKey:          serverKeyFile,
+				AllowOrigins:       []string{"*"},
+				TrustedProxies:     conf.IPNetworks{},
+				ReadTimeout:        conf.Duration(10 * time.Second),
+				WriteTimeout:       conf.Duration(10 * time.Second),
+				UDPReadBufferSize:  100000,
+				UDPWriteBufferSize: 100000,
+				PathManager:        pm,
+				Parent:             test.NilLogger,
 			}
 			err = s.Initialize()
 			require.NoError(t, err)
