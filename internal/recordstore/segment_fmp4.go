@@ -24,6 +24,11 @@ func durationMp4ToGo(v int64, timeScale uint32) time.Duration {
 	return time.Duration(secs)*time.Second + time.Duration(dec)*time.Second/time.Duration(timeScale64)
 }
 
+const (
+	maxFtypBoxSize = 4 * 1024
+	maxMoovBoxSize = 16 * 1024 * 1024
+)
+
 func findInitTrack(tracks []*fmp4.InitTrack, id int) *fmp4.InitTrack {
 	for _, track := range tracks {
 		if track.ID == id {
@@ -53,6 +58,10 @@ func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 
 	ftypSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
 
+	if ftypSize < 8 || ftypSize > maxFtypBoxSize {
+		return nil, 0, fmt.Errorf("invalid ftyp box size: %d", ftypSize)
+	}
+
 	_, err = r.Seek(int64(ftypSize), io.SeekStart)
 	if err != nil {
 		return nil, 0, err
@@ -75,6 +84,10 @@ func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 
 	moovSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
 
+	if moovSize < 8 || moovSize > maxMoovBoxSize {
+		return nil, 0, fmt.Errorf("invalid moov box size: %d", moovSize)
+	}
+
 	_, err = r.Seek(8, io.SeekCurrent)
 	if err != nil {
 		return nil, 0, err
@@ -90,6 +103,10 @@ func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 		}
 
 		return nil, 0, err
+	}
+
+	if mvhd.Timescale == 0 {
+		return nil, 0, fmt.Errorf("invalid mvhd timescale: 0")
 	}
 
 	d := time.Duration(mvhd.DurationV0) * time.Second / time.Duration(mvhd.Timescale)
@@ -116,6 +133,12 @@ func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 	err = init.Unmarshal(bytes.NewReader(buf))
 	if err != nil {
 		return nil, 0, err
+	}
+
+	for _, track := range init.Tracks {
+		if track.TimeScale == 0 {
+			return nil, 0, fmt.Errorf("invalid track timescale: 0")
+		}
 	}
 
 	return &init, d, nil
@@ -161,6 +184,10 @@ func segmentFMP4ReadDurationFromParts(
 
 	ftypSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
 
+	if ftypSize < 8 || ftypSize > maxFtypBoxSize {
+		return 0, fmt.Errorf("invalid ftyp box size: %d", ftypSize)
+	}
+
 	_, err = r.Seek(int64(ftypSize), io.SeekStart)
 	if err != nil {
 		return 0, err
@@ -178,6 +205,10 @@ func segmentFMP4ReadDurationFromParts(
 	}
 
 	moovSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
+
+	if moovSize < 8 || moovSize > maxMoovBoxSize {
+		return 0, fmt.Errorf("invalid moov box size: %d", moovSize)
+	}
 
 	moofPos, err := r.Seek(int64(moovSize)-8, io.SeekCurrent)
 	if err != nil {
@@ -335,6 +366,10 @@ func segmentFMP4ReadDurationFromParts(
 		track := findInitTrack(init.Tracks, trackID)
 		if track == nil {
 			return 0, fmt.Errorf("invalid track ID: %v", trackID)
+		}
+
+		if track.TimeScale == 0 {
+			return 0, fmt.Errorf("invalid track timescale: 0")
 		}
 
 		// moof -> traf -> tfdt (version 1)
