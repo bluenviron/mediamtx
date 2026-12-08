@@ -118,6 +118,7 @@ func TestSegmentFMP4ReadHeaderAndDurationSampleDataBounds(t *testing.T) {
 		{"offset before payload", dataOffsetField, dataOffset - 1, "trun data offset is outside mdat"},
 		{"offset after mdat", dataOffsetField, dataOffset + sampleSize + 1, "trun data offset is outside mdat"},
 		{"sample exceeds mdat", sampleSizeField, sampleSize + 1, "trun samples extend past mdat"},
+		{"zero sample size", sampleSizeField, 0, "invalid sample size"},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
 			data := bytes.Clone(segment)
