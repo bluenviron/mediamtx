@@ -400,6 +400,10 @@ func segmentFMP4ReadDurationFromParts(
 			}
 
 			sampleSize := int64(binary.BigEndian.Uint32(entry[4:8]))
+			if sampleSize == 0 {
+				return 0, fmt.Errorf("invalid sample size")
+			}
+
 			if sampleSize > sampleBytesRemaining {
 				return 0, fmt.Errorf("trun samples extend past mdat")
 			}
