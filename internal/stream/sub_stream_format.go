@@ -20,6 +20,27 @@ type subStreamFormat struct {
 
 	seqOffset    uint16
 	seqOffsetSet bool
+
+	lastPTS    time.Duration
+	lastPTSSet bool
+}
+
+// maxFrameDuration is the largest timestamp distance that counts as a frame.
+const maxFrameDuration = time.Second
+
+// trackFrameDuration measures the frame duration within this sub stream only,
+// so that gaps between sub streams do not count as frames.
+func (ssf *subStreamFormat) trackFrameDuration(pts int64) {
+	d := multiplyAndDivide2(time.Duration(pts), time.Second, time.Duration(ssf.streamFormat.outFormat.ClockRate()))
+
+	if ssf.lastPTSSet && d > ssf.lastPTS && d-ssf.lastPTS <= maxFrameDuration {
+		ssf.streamFormat.frameDuration = d - ssf.lastPTS
+	}
+
+	if !ssf.lastPTSSet || d > ssf.lastPTS {
+		ssf.lastPTS = d
+		ssf.lastPTSSet = true
+	}
 }
 
 func (ssf *subStreamFormat) initialize() error {
@@ -134,6 +155,7 @@ func (ssf *subStreamFormat) initialize2(
 		if ssf.streamFormat.swappable {
 			// the sub stream may have been active before and must not reuse old state.
 			ssf.seqOffsetSet = false
+			ssf.lastPTSSet = false
 			if ssf.rtpDecoder != nil {
 				if dec, err := newRTPDecoder(ssf.inFormat); err == nil {
 					ssf.rtpDecoder = dec
@@ -194,6 +216,10 @@ func (ssf *subStreamFormat) writeUnit(u *unit.Unit) {
 func (ssf *subStreamFormat) writeUnitInner(u *unit.Unit) error {
 	if ssf.streamFormat.alwaysAvailable || ssf.streamFormat.swappable {
 		u.PTS += ssf.streamFormat.ptsOffset
+
+		if ssf.streamFormat.swappable {
+			ssf.trackFrameDuration(u.PTS)
+		}
 
 		ssf.streamFormat.timeInitialized = true
 		ssf.streamFormat.lastPTS = max(ssf.streamFormat.lastPTS,

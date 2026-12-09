@@ -480,6 +480,7 @@ func (pconf *Path) setDefaults() {
 
 	// Fallback source
 	pconf.FallbackSourceMode = "preconnect"
+
 	// Publisher source
 	pconf.OverridePublisher = true
 
@@ -1006,10 +1007,17 @@ func (pconf *Path) validate(
 		if pconf.AlwaysAvailable {
 			return fmt.Errorf("'fallbackSource' and 'alwaysAvailable' cannot be used together")
 		}
-		if pconf.SourceOnDemand {
-			return fmt.Errorf("'fallbackSource' is not compatible with 'sourceOnDemand'")
+		if pconf.RunOnDemand != "" || pconf.RunOnUnDemand != "" {
+			return fmt.Errorf("'runOnDemand' and 'runOnUnDemand' cannot be used with 'fallbackSource'")
 		}
 		if _, err := validateURL(pconf.FallbackSource); err != nil {
+			return fmt.Errorf("invalid 'fallbackSource': %w", err)
+		}
+
+		// the fallback source must be a supported source.
+		fallback := *pconf
+		fallback.Source = pconf.FallbackSource
+		if err := fallback.validateShared(conf); err != nil {
 			return fmt.Errorf("invalid 'fallbackSource': %w", err)
 		}
 		if pconf.FallbackSourceMode != "preconnect" && pconf.FallbackSourceMode != "ondemand" {

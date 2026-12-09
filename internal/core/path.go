@@ -334,6 +334,8 @@ func (pa *path) run() {
 	if pa.conf.HasFallbackSource() {
 		fallbackConf := *pa.conf
 		fallbackConf.Source = pa.conf.FallbackSource
+		// packets are not held back until the first sender report; the stream estimates their time.
+		fallbackConf.UseAbsoluteTimestamp = false
 		pa.fallbackHandler = &staticsources.Handler{
 			Conf:               &fallbackConf,
 			LogLevel:           pa.logLevel,
@@ -1353,7 +1355,7 @@ func (pa *path) executeRemovePublisher() {
 			pa.fallbackStartTimer = time.NewTimer(fallbackConnectTimeout)
 			pa.Log(logger.Info, "primary publisher dropped, starting fallback source")
 
-		case pa.conf.FallbackSourceMode == "preconnect":
+		default:
 			pa.Log(logger.Warn, "primary publisher dropped, waiting for fallback source to connect")
 			pa.setNotAvailable()
 		}
