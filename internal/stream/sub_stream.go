@@ -227,6 +227,19 @@ func (ss *SubStream) WriteUnit(inMedia *description.Media, inFormat format.Forma
 		ss.firstUnitOnce.Do(func() {
 			lastPTS, lastSystemTime, timeInitialized := lastStreamTime(ss.Stream.medias)
 
+			// with absolute timestamps, the new source is placed on the clock of the previous one.
+			if ss.Stream.Swappable && !ss.Stream.ReplaceNTP && !u.NTP.IsZero() {
+				sf := ss.medias[inMedia].formats[inFormat].streamFormat
+				if pts, ok := sf.ntpEstimator.PTSAt(u.NTP); ok {
+					elapsed := multiplyAndDivide2(time.Duration(pts), time.Second, time.Duration(sf.outFormat.ClockRate())) - lastPTS
+
+					// a clock far ahead of the arrival time is not followed.
+					if elapsed-time.Since(lastSystemTime) <= maxClockLead {
+						lastSystemTime = time.Now().Add(-elapsed)
+					}
+				}
+			}
+
 			// the last frame of the previous sub stream lasts at least one frame duration.
 			if ss.Stream.Swappable {
 				if t := time.Now().Add(-lastFrameDuration(ss.Stream.medias)); t.Before(lastSystemTime) {

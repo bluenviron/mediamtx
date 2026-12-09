@@ -144,9 +144,9 @@ func TestStreamSwappableRTPContinuity(t *testing.T) {
 		require.Equal(t, idr.RTPPackets[0].Timestamp, pkt.Timestamp)
 	}
 
-	// the fallback continues the timeline of the primary instead of jumping to its own.
-	require.GreaterOrEqual(t, idr.RTPPackets[0].Timestamp, uint32(50000))
-	require.Less(t, idr.RTPPackets[0].Timestamp, uint32(50000+90000))
+	// the new source continues the clock of the primary: its NTP is 1 s later.
+	require.GreaterOrEqual(t, idr.RTPPackets[0].Timestamp, uint32(50000+90000))
+	require.Less(t, idr.RTPPackets[0].Timestamp, uint32(50000+90000+90))
 
 	select {
 	case extra := <-recv:
@@ -222,6 +222,98 @@ func TestStreamSwappableFrameGap(t *testing.T) {
 	require.GreaterOrEqual(t, first.RTPPackets[0].Timestamp-last.RTPPackets[0].Timestamp, uint32(18000))
 	require.GreaterOrEqual(t, first.PTS-last.PTS, int64(18000))
 	require.Less(t, first.PTS-last.PTS, int64(90000))
+}
+
+func TestStreamSwappableOneClock(t *testing.T) {
+	desc := &description.Session{Medias: []*description.Media{{
+		Type:    description.MediaTypeVideo,
+		Formats: []format.Format{swappableTestH264(96)},
+	}}}
+
+	strm := &stream.Stream{
+		OrigDesc:          desc,
+		Swappable:         true,
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1472,
+		Parent:            test.NilLogger,
+	}
+	err := strm.Initialize()
+	require.NoError(t, err)
+	defer strm.Close()
+
+	recv := make(chan *unit.Unit, 16)
+
+	r := &stream.Reader{}
+	r.OnData(desc.Medias[0], desc.Medias[0].Formats[0], func(u *unit.Unit) error {
+		if !u.NilPayload() {
+			recv <- u
+		}
+		return nil
+	})
+	strm.AddReader(r)
+	defer strm.RemoveReader(r)
+
+	// NTP minus RTP time must not change when sources swap.
+	var mapping time.Duration
+	check := func(u *unit.Unit) {
+		m := u.NTP.Sub(time.Unix(0, 0)) - time.Duration(u.RTPPackets[0].Timestamp)*time.Second/90000
+		if mapping == 0 {
+			mapping = m
+		} else {
+			require.InDelta(t, mapping, m, float64(time.Millisecond))
+		}
+	}
+
+	// a primary whose capture time is 200 ms behind arrival.
+	capture := time.Now().Add(-200 * time.Millisecond)
+
+	primary := &stream.SubStream{
+		Stream:        strm,
+		UseRTPPackets: true,
+	}
+	err = primary.Initialize()
+	require.NoError(t, err)
+
+	primary.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0],
+		swappableTestUnit(90000, capture, 96, 1000, 50000, []byte{0x65, 1}))
+	primary.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0],
+		swappableTestUnit(90000+4500, capture.Add(50*time.Millisecond), 96, 1001, 54500, []byte{0x41, 1}))
+	check(receiveUnit(t, recv))
+	check(receiveUnit(t, recv))
+
+	// a fallback without absolute time.
+	fallback := &stream.SubStream{
+		Stream:        strm,
+		InDesc:        desc,
+		UseRTPPackets: true,
+		Standby:       true,
+	}
+	err = fallback.Initialize()
+	require.NoError(t, err)
+	fallback.ScheduleActivation(0)
+	primary.Close()
+
+	fallback.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0],
+		swappableTestUnit(5*90000, time.Time{}, 96, 7000, 900000, []byte{0x65, 2}))
+	fallback.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0],
+		swappableTestUnit(5*90000+4500, time.Time{}, 96, 7001, 904500, []byte{0x41, 2}))
+	check(receiveUnit(t, recv))
+	check(receiveUnit(t, recv))
+
+	// the primary returns, 1 s later on its own clock.
+	primary2 := &stream.SubStream{
+		Stream:        strm,
+		InDesc:        desc,
+		UseRTPPackets: true,
+		Standby:       true,
+	}
+	err = primary2.Initialize()
+	require.NoError(t, err)
+	primary2.ScheduleActivation(0)
+
+	primary2.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0],
+		swappableTestUnit(9*90000, capture.Add(time.Second), 96, 3000, 300000, []byte{0x65, 3}))
+	check(receiveUnit(t, recv))
 }
 
 func TestStreamSwappableActivationDeadline(t *testing.T) {
@@ -361,4 +453,137 @@ func TestStreamSwappableRemuxedSourceThenRTP(t *testing.T) {
 			break
 		}
 	}
+}
+
+func TestStreamSwappableOversizePacketAfterSwap(t *testing.T) {
+	desc := &description.Session{Medias: []*description.Media{{
+		Type:    description.MediaTypeVideo,
+		Formats: []format.Format{swappableTestH264(96)},
+	}}}
+
+	strm := &stream.Stream{
+		OrigDesc:          desc,
+		Swappable:         true,
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1472,
+		Parent:            test.NilLogger,
+	}
+	err := strm.Initialize()
+	require.NoError(t, err)
+	defer strm.Close()
+
+	recv := make(chan *unit.Unit, 16)
+
+	r := &stream.Reader{}
+	r.OnData(desc.Medias[0], desc.Medias[0].Formats[0], func(u *unit.Unit) error {
+		if !u.NilPayload() {
+			recv <- u
+		}
+		return nil
+	})
+	strm.AddReader(r)
+	defer strm.RemoveReader(r)
+
+	primary := &stream.SubStream{
+		Stream:        strm,
+		UseRTPPackets: true,
+	}
+	err = primary.Initialize()
+	require.NoError(t, err)
+
+	primary.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0],
+		swappableTestUnit(90000, time.Time{}, 96, 1000, 50000, []byte{0x65, 1}))
+	receiveUnit(t, recv)
+
+	fallback := &stream.SubStream{
+		Stream:        strm,
+		InDesc:        desc,
+		UseRTPPackets: true,
+		Standby:       true,
+	}
+	err = fallback.Initialize()
+	require.NoError(t, err)
+	fallback.ScheduleActivation(0)
+
+	fallback.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0],
+		swappableTestUnit(5*90000, time.Time{}, 96, 40000, 9000000, []byte{0x65, 2}))
+	idr := receiveUnit(t, recv)
+
+	// a packet above the size limit makes the stream remux the source.
+	fallback.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0],
+		swappableTestUnit(5*90000+18000, time.Time{}, 96, 40001, 9018000,
+			append([]byte{0x41}, make([]byte, 3000)...)))
+	big := receiveUnit(t, recv)
+
+	// the remuxed packets continue the clock of the stream, not the one of the source.
+	require.Greater(t, len(big.RTPPackets), 1)
+	for _, pkt := range big.RTPPackets {
+		require.Equal(t, idr.RTPPackets[0].Timestamp+18000, pkt.Timestamp)
+	}
+}
+
+func TestStreamSwappableMarkerlessSource(t *testing.T) {
+	desc := &description.Session{Medias: []*description.Media{{
+		Type:    description.MediaTypeVideo,
+		Formats: []format.Format{swappableTestH264(96)},
+	}}}
+
+	strm := &stream.Stream{
+		OrigDesc:          desc,
+		Swappable:         true,
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1472,
+		Parent:            test.NilLogger,
+	}
+	err := strm.Initialize()
+	require.NoError(t, err)
+	defer strm.Close()
+
+	recv := make(chan *unit.Unit, 16)
+
+	r := &stream.Reader{}
+	r.OnData(desc.Medias[0], desc.Medias[0].Formats[0], func(u *unit.Unit) error {
+		if len(u.RTPPackets) != 0 {
+			recv <- u
+		}
+		return nil
+	})
+	strm.AddReader(r)
+	defer strm.RemoveReader(r)
+
+	primary := &stream.SubStream{
+		Stream:        strm,
+		UseRTPPackets: true,
+	}
+	err = primary.Initialize()
+	require.NoError(t, err)
+
+	// a source that splits frames by timestamp and sets no marker, 200 ms per frame.
+	// its packets are passed through one frame ahead of the decoded frames.
+	var lastTS uint32
+	for i, nalu := range []byte{0x65, 0x41, 0x41} {
+		in := swappableTestUnit(90000+int64(i)*18000, time.Time{}, 96, uint16(1000+i),
+			uint32(50000+i*18000), []byte{nalu, 1})
+		in.RTPPackets[0].Marker = false
+		primary.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0], in)
+		lastTS = receiveUnit(t, recv).RTPPackets[0].Timestamp
+	}
+
+	fallback := &stream.SubStream{
+		Stream:        strm,
+		InDesc:        desc,
+		UseRTPPackets: true,
+		Standby:       true,
+	}
+	err = fallback.Initialize()
+	require.NoError(t, err)
+	fallback.ScheduleActivation(0)
+
+	fallback.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0],
+		swappableTestUnit(5*90000, time.Time{}, 96, 40000, 9000000, []byte{0x65, 2}))
+	first := receiveUnit(t, recv)
+
+	// the fallback starts one frame after the last packet, not after the last decoded frame.
+	require.GreaterOrEqual(t, first.RTPPackets[0].Timestamp-lastTS, uint32(18000))
+	require.Less(t, first.RTPPackets[0].Timestamp-lastTS, uint32(90000))
 }
