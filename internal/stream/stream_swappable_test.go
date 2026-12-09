@@ -155,6 +155,75 @@ func TestStreamSwappableRTPContinuity(t *testing.T) {
 	}
 }
 
+func TestStreamSwappableFrameGap(t *testing.T) {
+	desc := &description.Session{Medias: []*description.Media{{
+		Type:    description.MediaTypeVideo,
+		Formats: []format.Format{swappableTestH264(96)},
+	}}}
+
+	strm := &stream.Stream{
+		OrigDesc:          desc,
+		Swappable:         true,
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1472,
+		Parent:            test.NilLogger,
+	}
+	err := strm.Initialize()
+	require.NoError(t, err)
+	defer strm.Close()
+
+	recv := make(chan *unit.Unit, 16)
+
+	r := &stream.Reader{}
+	r.OnData(desc.Medias[0], desc.Medias[0].Formats[0], func(u *unit.Unit) error {
+		if !u.NilPayload() {
+			recv <- u
+		}
+		return nil
+	})
+	strm.AddReader(r)
+	defer strm.RemoveReader(r)
+
+	primary := &stream.SubStream{
+		Stream:        strm,
+		UseRTPPackets: true,
+	}
+	err = primary.Initialize()
+	require.NoError(t, err)
+
+	// two frames, 200 ms apart.
+	primary.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0],
+		swappableTestUnit(90000, time.Time{}, 96, 1000, 50000, []byte{0x65, 1}))
+	primary.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0],
+		swappableTestUnit(90000+18000, time.Time{}, 96, 1001, 50000+18000, []byte{0x41, 1}))
+
+	// a stall of 3 s does not count as a frame.
+	primary.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0],
+		swappableTestUnit(90000+18000+270000, time.Time{}, 96, 1002, 50000+18000+270000, []byte{0x41, 1}))
+	receiveUnit(t, recv)
+	receiveUnit(t, recv)
+	last := receiveUnit(t, recv)
+
+	fallback := &stream.SubStream{
+		Stream:        strm,
+		InDesc:        desc,
+		UseRTPPackets: true,
+		Standby:       true,
+	}
+	err = fallback.Initialize()
+	require.NoError(t, err)
+	fallback.ScheduleActivation(0)
+
+	fallback.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0],
+		swappableTestUnit(5*90000, time.Time{}, 96, 40000, 9000000, []byte{0x65, 2}))
+	first := receiveUnit(t, recv)
+
+	// the first frame of the fallback comes at least one frame duration after the last one.
+	require.GreaterOrEqual(t, first.RTPPackets[0].Timestamp-last.RTPPackets[0].Timestamp, uint32(18000))
+	require.GreaterOrEqual(t, first.PTS-last.PTS, int64(18000))
+	require.Less(t, first.PTS-last.PTS, int64(90000))
+}
+
 func TestStreamSwappableActivationDeadline(t *testing.T) {
 	desc := &description.Session{Medias: []*description.Media{{
 		Type:    description.MediaTypeVideo,

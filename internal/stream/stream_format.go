@@ -65,6 +65,7 @@ type streamFormat struct {
 	timeInitialized bool
 	lastPTS         time.Duration
 	lastSystemTime  time.Time
+	frameDuration   time.Duration
 
 	seqInitialized bool
 	lastSeq        uint16

@@ -112,6 +112,21 @@ func isKeyframeStart(forma format.Format, u *unit.Unit) bool {
 	}
 }
 
+// lastFrameDuration returns the video frame duration, since sparse tracks have no meaningful one.
+func lastFrameDuration(medias map[*description.Media]*streamMedia) time.Duration {
+	var d time.Duration
+
+	for _, sm := range medias {
+		if sm.origMedia.Type == description.MediaTypeVideo {
+			for _, sf := range sm.formats {
+				d = max(d, sf.frameDuration)
+			}
+		}
+	}
+
+	return d
+}
+
 func (ss *SubStream) hasVideo() bool {
 	for _, m := range ss.InDesc.Medias {
 		if m.Type == description.MediaTypeVideo {
@@ -161,7 +176,7 @@ func (ss *SubStream) ScheduleActivation(maxWait time.Duration) {
 	ss.Stream.mutex.Lock()
 	defer ss.Stream.mutex.Unlock()
 
-	if ss.Stream.subStream == ss {
+	if ss.Stream.subStream == ss || ss.closed {
 		ss.pendingActivation.Store(false)
 		return
 	}
