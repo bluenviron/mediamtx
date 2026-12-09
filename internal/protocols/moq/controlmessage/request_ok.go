@@ -26,41 +26,41 @@ func (RequestOk) String() string {
 	return "REQUEST_OK"
 }
 
-func (m *RequestOk) unmarshal(buf []byte, version version.Version) error {
+func (m *RequestOk) unmarshal(buf []byte, versio version.Version) error {
 	var numParams varint.Varint
-	n, err := numParams.Unmarshal(buf)
+	n, err := numParams.Unmarshal(buf, versio)
 	if err != nil {
 		return err
 	}
 	buf = buf[n:]
 
-	consumed, err := m.Parameters.Unmarshal(int(numParams), buf, version)
+	consumed, err := m.Parameters.Unmarshal(int(numParams), buf, versio)
 	if err != nil {
 		return err
 	}
 	buf = buf[consumed:]
 
-	return m.TrackProperties.Unmarshal(buf)
+	return m.TrackProperties.Unmarshal(buf, versio)
 }
 
 func (m RequestOk) marshalSize(versio version.Version) int {
-	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize() +
+	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize(versio) +
 		m.Parameters.MarshalSize(versio) +
-		m.TrackProperties.MarshalSize()
+		m.TrackProperties.MarshalSize(versio)
 
-	return marshalTypeAndPayloadSizeSize(typeRequestOk) + payloadSize
+	return marshalTypeAndPayloadSizeSize(typeRequestOk, versio) + payloadSize
 }
 
 func (m RequestOk) marshalTo(buf []byte, versio version.Version) int {
-	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize() +
+	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize(versio) +
 		m.Parameters.MarshalSize(versio) +
-		m.TrackProperties.MarshalSize()
+		m.TrackProperties.MarshalSize(versio)
 
-	n := marshalTypeAndPayloadSize(typeRequestOk, payloadSize, buf)
+	n := marshalTypeAndPayloadSize(typeRequestOk, payloadSize, buf, versio)
 
-	n += varint.Varint(len(m.Parameters)).MarshalTo(buf[n:])
+	n += varint.Varint(len(m.Parameters)).MarshalTo(buf[n:], versio)
 	n += m.Parameters.MarshalTo(buf[n:], versio)
-	n += m.TrackProperties.MarshalTo(buf[n:])
+	n += m.TrackProperties.MarshalTo(buf[n:], versio)
 	return n
 }
 

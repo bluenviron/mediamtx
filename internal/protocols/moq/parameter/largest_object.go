@@ -35,7 +35,7 @@ func (p *LargestObject) unmarshal(buf []byte, versio version.Version) (int, erro
 	if versio == version.Draft16 {
 		var length varint.Varint
 		var err error
-		n, err = length.UnmarshalVersion(buf, versio)
+		n, err = length.Unmarshal(buf, versio)
 		if err != nil {
 			return 0, err
 		}
@@ -46,14 +46,14 @@ func (p *LargestObject) unmarshal(buf []byte, versio version.Version) (int, erro
 	}
 
 	var group varint.Varint
-	used, err := group.UnmarshalVersion(buf[n:], versio)
+	used, err := group.Unmarshal(buf[n:], versio)
 	if err != nil {
 		return 0, err
 	}
 	n += used
 
 	var object varint.Varint
-	used, err = object.UnmarshalVersion(buf[n:], versio)
+	used, err = object.Unmarshal(buf[n:], versio)
 	if err != nil {
 		return 0, err
 	}
@@ -69,14 +69,14 @@ func (p *LargestObject) unmarshal(buf []byte, versio version.Version) (int, erro
 }
 
 func (p LargestObject) locationSize(versio version.Version) int {
-	return varint.Varint(p.Group).MarshalSizeVersion(versio) +
-		varint.Varint(p.Object).MarshalSizeVersion(versio)
+	return varint.Varint(p.Group).MarshalSize(versio) +
+		varint.Varint(p.Object).MarshalSize(versio)
 }
 
 func (p LargestObject) marshalSize(versio version.Version) int {
 	n := p.locationSize(versio)
 	if versio == version.Draft16 {
-		n += varint.Varint(n).MarshalSizeVersion(versio)
+		n += varint.Varint(n).MarshalSize(versio)
 	}
 	return n
 }
@@ -84,9 +84,9 @@ func (p LargestObject) marshalSize(versio version.Version) int {
 func (p LargestObject) marshalTo(buf []byte, versio version.Version) int {
 	n := 0
 	if versio == version.Draft16 {
-		n = varint.Varint(p.locationSize(versio)).MarshalToVersion(buf, versio)
+		n = varint.Varint(p.locationSize(versio)).MarshalTo(buf, versio)
 	}
-	n += varint.Varint(p.Group).MarshalToVersion(buf[n:], versio)
-	n += varint.Varint(p.Object).MarshalToVersion(buf[n:], versio)
+	n += varint.Varint(p.Group).MarshalTo(buf[n:], versio)
+	n += varint.Varint(p.Object).MarshalTo(buf[n:], versio)
 	return n
 }

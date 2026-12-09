@@ -21,7 +21,7 @@ func (*IncludeProperties) isParameter() {}
 
 func (*IncludeProperties) paramType() uint64 { return typeIncludeProperties }
 
-func (p *IncludeProperties) unmarshal(buf []byte, _ version.Version) (int, error) {
+func (p *IncludeProperties) unmarshal(buf []byte, versio version.Version) (int, error) {
 	if len(buf) == 0 || buf[0] > 1 {
 		return 0, fmt.Errorf("invalid INCLUDE_PROPERTIES value")
 	}
@@ -29,9 +29,9 @@ func (p *IncludeProperties) unmarshal(buf []byte, _ version.Version) (int, error
 	return 1, nil
 }
 
-func (p IncludeProperties) marshalSize(_ version.Version) int { return 1 }
+func (p IncludeProperties) marshalSize(versio version.Version) int { return 1 }
 
-func (p IncludeProperties) marshalTo(buf []byte, _ version.Version) int {
+func (p IncludeProperties) marshalTo(buf []byte, versio version.Version) int {
 	if p.Value {
 		buf[0] = 1
 	} else {

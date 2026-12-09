@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
 
 const (
@@ -22,11 +23,11 @@ type Namespace []string
 
 // Unmarshal deserializes a namespace from a buffer.
 // It returns the number of consumed bytes.
-func (ns *Namespace) Unmarshal(buf []byte) (int, error) {
+func (ns *Namespace) Unmarshal(buf []byte, versio version.Version) (int, error) {
 	origLen := len(buf)
 
 	var nsCount varint.Varint
-	n, err := nsCount.Unmarshal(buf)
+	n, err := nsCount.Unmarshal(buf, versio)
 	if err != nil {
 		return 0, err
 	}
@@ -39,7 +40,7 @@ func (ns *Namespace) Unmarshal(buf []byte) (int, error) {
 	v := make(Namespace, nsCount)
 	for i := range v {
 		var l varint.Varint
-		n, err = l.Unmarshal(buf)
+		n, err = l.Unmarshal(buf, versio)
 		if err != nil {
 			return 0, err
 		}
@@ -58,19 +59,19 @@ func (ns *Namespace) Unmarshal(buf []byte) (int, error) {
 }
 
 // MarshalSize returns the size of a serialized namespace.
-func (ns Namespace) MarshalSize() int {
-	n := varint.Varint(len(ns)).MarshalSize()
+func (ns Namespace) MarshalSize(versio version.Version) int {
+	n := varint.Varint(len(ns)).MarshalSize(versio)
 	for _, part := range ns {
-		n += varint.Varint(len(part)).MarshalSize() + len(part)
+		n += varint.Varint(len(part)).MarshalSize(versio) + len(part)
 	}
 	return n
 }
 
 // MarshalTo serializes a namespace into a destination buffer.
-func (ns Namespace) MarshalTo(buf []byte) int {
-	n := varint.Varint(len(ns)).MarshalTo(buf)
+func (ns Namespace) MarshalTo(buf []byte, versio version.Version) int {
+	n := varint.Varint(len(ns)).MarshalTo(buf, versio)
 	for _, part := range ns {
-		n += varint.Varint(len(part)).MarshalTo(buf[n:])
+		n += varint.Varint(len(part)).MarshalTo(buf[n:], versio)
 		n += copy(buf[n:], part)
 	}
 	return n

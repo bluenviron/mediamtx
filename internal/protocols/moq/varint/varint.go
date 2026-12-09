@@ -15,77 +15,7 @@ import (
 // - draft-21/22, section 8.1
 type Varint uint64
 
-// Read reads a Varint from a Reader.
-func (v *Varint) Read(r io.Reader) error {
-	var first [1]byte
-	_, err := io.ReadFull(r, first[:])
-	if err != nil {
-		return err
-	}
-	b := first[0]
-
-	var size int
-	switch {
-	case b&0x80 == 0:
-		*v = Varint(b)
-		return nil
-	case b&0xC0 == 0x80:
-		size = 2
-	case b&0xE0 == 0xC0:
-		size = 3
-	case b&0xF0 == 0xE0:
-		size = 4
-	case b&0xF8 == 0xF0:
-		size = 5
-	case b&0xFC == 0xF8:
-		size = 6
-	case b&0xFE == 0xFC:
-		size = 7
-	case b == 0xFE:
-		size = 8
-	case b == 0xFF:
-		size = 9
-	default:
-		return fmt.Errorf("unsupported varint prefix: 0x%02X", b)
-	}
-
-	rest := make([]byte, size-1)
-	_, err = io.ReadFull(r, rest)
-	if err != nil {
-		return err
-	}
-
-	switch size { //nolint:dupl
-	case 2:
-		*v = Varint(b&0x3F)<<8 | Varint(rest[0])
-	case 3:
-		*v = Varint(b&0x1F)<<16 | Varint(rest[0])<<8 | Varint(rest[1])
-	case 4:
-		*v = Varint(b&0x0F)<<24 | Varint(rest[0])<<16 | Varint(rest[1])<<8 |
-			Varint(rest[2])
-	case 5:
-		*v = Varint(b&0x07)<<32 | Varint(rest[0])<<24 | Varint(rest[1])<<16 |
-			Varint(rest[2])<<8 | Varint(rest[3])
-	case 6:
-		*v = Varint(b&0x03)<<40 | Varint(rest[0])<<32 | Varint(rest[1])<<24 |
-			Varint(rest[2])<<16 | Varint(rest[3])<<8 | Varint(rest[4])
-	case 7:
-		*v = Varint(b&0x01)<<48 | Varint(rest[0])<<40 | Varint(rest[1])<<32 |
-			Varint(rest[2])<<24 | Varint(rest[3])<<16 | Varint(rest[4])<<8 | Varint(rest[5])
-	case 8:
-		*v = Varint(rest[0])<<48 | Varint(rest[1])<<40 | Varint(rest[2])<<32 |
-			Varint(rest[3])<<24 | Varint(rest[4])<<16 | Varint(rest[5])<<8 | Varint(rest[6])
-	default: // 9
-		*v = Varint(rest[0])<<56 | Varint(rest[1])<<48 | Varint(rest[2])<<40 |
-			Varint(rest[3])<<32 | Varint(rest[4])<<24 | Varint(rest[5])<<16 |
-			Varint(rest[6])<<8 | Varint(rest[7])
-	}
-
-	return nil
-}
-
-// Unmarshal decodes a Varint from a buffer.
-func (v *Varint) Unmarshal(buf []byte) (int, error) {
+func (v *Varint) unmarshalModern(buf []byte) (int, error) {
 	if len(buf) == 0 {
 		return 0, fmt.Errorf("not enough bytes")
 	}
@@ -149,8 +79,7 @@ func (v *Varint) Unmarshal(buf []byte) (int, error) {
 	return size, nil
 }
 
-// MarshalSize returns the number of bytes required to marshal the Varint.
-func (v Varint) MarshalSize() int {
+func (v Varint) marshalSizeModern() int {
 	switch {
 	case v < 1<<7:
 		return 1
@@ -173,8 +102,7 @@ func (v Varint) MarshalSize() int {
 	}
 }
 
-// MarshalTo encodes the Varint to a buffer.
-func (v Varint) MarshalTo(buf []byte) int {
+func (v Varint) marshalToModern(buf []byte) int {
 	switch {
 	case v < 1<<7:
 		buf[0] = byte(v)
@@ -243,18 +171,18 @@ func (v Varint) MarshalTo(buf []byte) int {
 }
 
 // Marshal encodes the Varint to bytes.
-func (v Varint) Marshal() []byte {
-	buf := make([]byte, v.MarshalSize())
-	v.MarshalTo(buf)
+func (v Varint) Marshal(versio version.Version) []byte {
+	buf := make([]byte, v.MarshalSize(versio))
+	v.MarshalTo(buf, versio)
 	return buf
 }
 
-// UnmarshalVersion decodes a Varint with the encoding of the given version.
+// Unmarshal decodes a Varint with the encoding of the given version.
 // spec:
 // * draft-16, section 1.4 (RFC 9000, section 16)
 // * draft-17, section 1.4.1 (no 7-byte form)
-// * draft-18 and later: same as Unmarshal
-func (v *Varint) UnmarshalVersion(buf []byte, versio version.Version) (int, error) {
+// * draft-18 and later, section 1.4.1
+func (v *Varint) Unmarshal(buf []byte, versio version.Version) (int, error) {
 	switch versio {
 	case version.Draft16:
 		return v.unmarshalQUIC(buf)
@@ -266,12 +194,12 @@ func (v *Varint) UnmarshalVersion(buf []byte, versio version.Version) (int, erro
 		}
 	}
 
-	return v.Unmarshal(buf)
+	return v.unmarshalModern(buf)
 }
 
-// MarshalSizeVersion returns the number of bytes required to marshal the Varint
+// MarshalSize returns the number of bytes required to marshal the Varint
 // with the encoding of the given version.
-func (v Varint) MarshalSizeVersion(versio version.Version) int {
+func (v Varint) MarshalSize(versio version.Version) int {
 	switch versio {
 	case version.Draft16:
 		switch {
@@ -291,15 +219,15 @@ func (v Varint) MarshalSizeVersion(versio version.Version) int {
 		}
 	}
 
-	return v.MarshalSize()
+	return v.marshalSizeModern()
 }
 
-// MarshalToVersion encodes the Varint to a buffer with the encoding of the given version.
+// MarshalTo encodes the Varint to a buffer with the encoding of the given version.
 // In draft-16, values must be lower than 2^62, and higher bits are discarded.
-func (v Varint) MarshalToVersion(buf []byte, versio version.Version) int {
+func (v Varint) MarshalTo(buf []byte, versio version.Version) int {
 	switch versio {
 	case version.Draft16:
-		size := v.MarshalSizeVersion(versio)
+		size := v.MarshalSize(versio)
 		for i := range size {
 			buf[i] = byte(v >> (8 * (size - 1 - i)))
 		}
@@ -326,7 +254,31 @@ func (v Varint) MarshalToVersion(buf []byte, versio version.Version) int {
 		}
 	}
 
-	return v.MarshalTo(buf)
+	return v.marshalToModern(buf)
+}
+
+// Read reads a version-specific Varint from a Reader.
+func (v *Varint) Read(r io.Reader, versio version.Version) error {
+	var buf [9]byte
+	if _, err := io.ReadFull(r, buf[:1]); err != nil {
+		return err
+	}
+	if versio == version.Draft17 && buf[0]&0xFE == 0xFC {
+		return fmt.Errorf("unsupported varint prefix: 0x%02X", buf[0])
+	}
+	size := 1
+	if versio == version.Draft16 {
+		size = 1 << (buf[0] >> 6)
+	} else {
+		for mask := byte(0x80); mask != 0 && buf[0]&mask != 0; mask >>= 1 {
+			size++
+		}
+	}
+	if _, err := io.ReadFull(r, buf[1:size]); err != nil {
+		return err
+	}
+	_, err := v.Unmarshal(buf[:size], versio)
+	return err
 }
 
 func (v *Varint) unmarshalQUIC(buf []byte) (int, error) {

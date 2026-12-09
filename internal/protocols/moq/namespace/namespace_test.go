@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/namespace"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
 
 var cases = []struct {
@@ -42,7 +43,7 @@ func TestUnmarshal(t *testing.T) {
 	for _, ca := range cases {
 		t.Run(ca.name, func(t *testing.T) {
 			var v namespace.Namespace
-			n, err := v.Unmarshal(ca.enc)
+			n, err := v.Unmarshal(ca.enc, version.Draft19)
 			require.NoError(t, err)
 			require.Equal(t, len(ca.enc), n)
 			require.Equal(t, ca.dec, v)
@@ -53,8 +54,8 @@ func TestUnmarshal(t *testing.T) {
 func TestMarshal(t *testing.T) {
 	for _, ca := range cases {
 		t.Run(ca.name, func(t *testing.T) {
-			buf := make([]byte, ca.dec.MarshalSize())
-			n := ca.dec.MarshalTo(buf)
+			buf := make([]byte, ca.dec.MarshalSize(version.Draft19))
+			n := ca.dec.MarshalTo(buf, version.Draft19)
 			require.Equal(t, len(ca.enc), n)
 			require.Equal(t, ca.enc, buf)
 		})
@@ -68,12 +69,12 @@ func FuzzUnmarshal(f *testing.F) {
 
 	f.Fuzz(func(_ *testing.T, buf []byte) {
 		var v namespace.Namespace
-		_, err := v.Unmarshal(buf)
+		_, err := v.Unmarshal(buf, version.Draft19)
 		if err != nil {
 			return
 		}
 
-		out := make([]byte, v.MarshalSize())
-		v.MarshalTo(out)
+		out := make([]byte, v.MarshalSize(version.Draft19))
+		v.MarshalTo(out, version.Draft19)
 	})
 }

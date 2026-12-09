@@ -17,14 +17,14 @@ func (m ServerSetup) String() string {
 	return "SERVER_SETUP path=" + m.Path + " authority=" + m.Authority
 }
 
-func (m *ServerSetup) unmarshal(buf []byte, version version.Version) error {
-	return (*Setup)(m).unmarshal(buf, version)
+func (m *ServerSetup) unmarshal(buf []byte, versio version.Version) error {
+	return (*Setup)(m).unmarshal(buf, versio)
 }
 
 // Marshal implements Message.
-func (m ServerSetup) Marshal(_ version.Version) []byte {
+func (m ServerSetup) Marshal(versio version.Version) []byte {
 	s := Setup(m)
-	buf := make([]byte, s.marshalSize(typeServerSetup))
-	s.marshalTo(buf, typeServerSetup)
+	buf := make([]byte, s.marshalSize(typeServerSetup, versio))
+	s.marshalTo(buf, typeServerSetup, versio)
 	return buf
 }

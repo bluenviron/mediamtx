@@ -66,7 +66,7 @@ func TestRead(t *testing.T) {
 	for _, ca := range cases {
 		t.Run(ca.name, func(t *testing.T) {
 			var v varint.Varint
-			err := v.Read(bytes.NewReader(ca.enc))
+			err := v.Read(bytes.NewReader(ca.enc), version.Draft19)
 			require.NoError(t, err)
 			require.Equal(t, ca.dec, v)
 		})
@@ -77,7 +77,7 @@ func TestUnmarshal(t *testing.T) {
 	for _, ca := range cases {
 		t.Run(ca.name, func(t *testing.T) {
 			var v varint.Varint
-			n, err := v.Unmarshal(ca.enc)
+			n, err := v.Unmarshal(ca.enc, version.Draft19)
 			require.NoError(t, err)
 			require.Equal(t, len(ca.enc), n)
 			require.Equal(t, ca.dec, v)
@@ -88,7 +88,7 @@ func TestUnmarshal(t *testing.T) {
 func TestMarshal(t *testing.T) {
 	for _, ca := range cases {
 		t.Run(ca.name, func(t *testing.T) {
-			require.Equal(t, ca.enc, ca.dec.Marshal())
+			require.Equal(t, ca.enc, ca.dec.Marshal(version.Draft19))
 		})
 	}
 }
@@ -120,15 +120,19 @@ func TestVersion(t *testing.T) {
 	} {
 		t.Run(ca.name, func(t *testing.T) {
 			var v varint.Varint
-			n, err := v.UnmarshalVersion(ca.enc, ca.versio)
+			n, err := v.Unmarshal(ca.enc, ca.versio)
 			require.NoError(t, err)
 			require.Equal(t, len(ca.enc), n)
 			require.Equal(t, ca.dec, v)
 
-			require.Equal(t, len(ca.enc), ca.dec.MarshalSizeVersion(ca.versio))
+			require.Equal(t, len(ca.enc), ca.dec.MarshalSize(ca.versio))
 			buf := make([]byte, len(ca.enc))
-			require.Equal(t, len(ca.enc), ca.dec.MarshalToVersion(buf, ca.versio))
+			require.Equal(t, len(ca.enc), ca.dec.MarshalTo(buf, ca.versio))
 			require.Equal(t, ca.enc, buf)
+
+			var streamed varint.Varint
+			require.NoError(t, streamed.Read(bytes.NewReader(ca.enc), ca.versio))
+			require.Equal(t, ca.dec, streamed)
 		})
 	}
 }
@@ -147,8 +151,9 @@ func TestVersionErrors(t *testing.T) {
 	} {
 		t.Run(ca.name, func(t *testing.T) {
 			var v varint.Varint
-			_, err := v.UnmarshalVersion(ca.enc, ca.versio)
+			_, err := v.Unmarshal(ca.enc, ca.versio)
 			require.Error(t, err)
+			require.Error(t, v.Read(bytes.NewReader(ca.enc), ca.versio))
 		})
 	}
 }
@@ -160,12 +165,12 @@ func FuzzUnmarshal(f *testing.F) {
 
 	f.Fuzz(func(_ *testing.T, buf []byte) {
 		var v varint.Varint
-		_, err := v.Unmarshal(buf)
+		_, err := v.Unmarshal(buf, version.Draft19)
 		if err != nil {
 			return
 		}
 
-		v.Marshal()
+		v.Marshal(version.Draft19)
 	})
 }
 
@@ -176,11 +181,11 @@ func FuzzRead(f *testing.F) {
 
 	f.Fuzz(func(_ *testing.T, buf []byte) {
 		var v varint.Varint
-		err := v.Read(bytes.NewReader(buf))
+		err := v.Read(bytes.NewReader(buf), version.Draft19)
 		if err != nil {
 			return
 		}
 
-		v.Marshal()
+		v.Marshal(version.Draft19)
 	})
 }

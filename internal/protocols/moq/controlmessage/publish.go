@@ -35,9 +35,9 @@ func (m Publish) String() string {
 		m.RequestID, m.Namespace, m.TrackName, m.TrackAlias)
 }
 
-func (m *Publish) unmarshal(buf []byte, version version.Version) error {
+func (m *Publish) unmarshal(buf []byte, versio version.Version) error {
 	var requestID varint.Varint
-	n, err := requestID.Unmarshal(buf)
+	n, err := requestID.Unmarshal(buf, versio)
 	if err != nil {
 		return err
 	}
@@ -45,14 +45,14 @@ func (m *Publish) unmarshal(buf []byte, version version.Version) error {
 
 	m.RequestID = uint64(requestID)
 
-	n, err = m.Namespace.Unmarshal(buf)
+	n, err = m.Namespace.Unmarshal(buf, versio)
 	if err != nil {
 		return err
 	}
 	buf = buf[n:]
 
 	var tnLen varint.Varint
-	n, err = tnLen.Unmarshal(buf)
+	n, err = tnLen.Unmarshal(buf, versio)
 	if err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func (m *Publish) unmarshal(buf []byte, version version.Version) error {
 	buf = buf[int(tnLen):]
 
 	var trackAlias varint.Varint
-	n, err = trackAlias.Unmarshal(buf)
+	n, err = trackAlias.Unmarshal(buf, versio)
 	if err != nil {
 		return err
 	}
@@ -75,52 +75,52 @@ func (m *Publish) unmarshal(buf []byte, version version.Version) error {
 	m.TrackAlias = uint64(trackAlias)
 
 	var paramCount varint.Varint
-	n, err = paramCount.Unmarshal(buf)
+	n, err = paramCount.Unmarshal(buf, versio)
 	if err != nil {
 		return err
 	}
 	buf = buf[n:]
 
-	consumed, err := m.Parameters.Unmarshal(int(paramCount), buf, version)
+	consumed, err := m.Parameters.Unmarshal(int(paramCount), buf, versio)
 	if err != nil {
 		return err
 	}
 	buf = buf[consumed:]
 
-	return m.TrackProperties.Unmarshal(buf)
+	return m.TrackProperties.Unmarshal(buf, versio)
 }
 
 func (m Publish) marshalSize(versio version.Version) int {
-	payloadSize := varint.Varint(m.RequestID).MarshalSize() +
-		m.Namespace.MarshalSize() +
-		varint.Varint(len(m.TrackName)).MarshalSize() + len(m.TrackName) +
-		varint.Varint(m.TrackAlias).MarshalSize() +
-		varint.Varint(len(m.Parameters)).MarshalSize() +
+	payloadSize := varint.Varint(m.RequestID).MarshalSize(versio) +
+		m.Namespace.MarshalSize(versio) +
+		varint.Varint(len(m.TrackName)).MarshalSize(versio) + len(m.TrackName) +
+		varint.Varint(m.TrackAlias).MarshalSize(versio) +
+		varint.Varint(len(m.Parameters)).MarshalSize(versio) +
 		m.Parameters.MarshalSize(versio) +
-		m.TrackProperties.MarshalSize()
+		m.TrackProperties.MarshalSize(versio)
 
-	return marshalTypeAndPayloadSizeSize(typePublish) + payloadSize
+	return marshalTypeAndPayloadSizeSize(typePublish, versio) + payloadSize
 }
 
 func (m Publish) marshalTo(buf []byte, versio version.Version) int {
-	payloadSize := varint.Varint(m.RequestID).MarshalSize() +
-		m.Namespace.MarshalSize() +
-		varint.Varint(len(m.TrackName)).MarshalSize() + len(m.TrackName) +
-		varint.Varint(m.TrackAlias).MarshalSize() +
-		varint.Varint(len(m.Parameters)).MarshalSize() +
+	payloadSize := varint.Varint(m.RequestID).MarshalSize(versio) +
+		m.Namespace.MarshalSize(versio) +
+		varint.Varint(len(m.TrackName)).MarshalSize(versio) + len(m.TrackName) +
+		varint.Varint(m.TrackAlias).MarshalSize(versio) +
+		varint.Varint(len(m.Parameters)).MarshalSize(versio) +
 		m.Parameters.MarshalSize(versio) +
-		m.TrackProperties.MarshalSize()
+		m.TrackProperties.MarshalSize(versio)
 
-	n := marshalTypeAndPayloadSize(typePublish, payloadSize, buf)
+	n := marshalTypeAndPayloadSize(typePublish, payloadSize, buf, versio)
 
-	n += varint.Varint(m.RequestID).MarshalTo(buf[n:])
-	n += m.Namespace.MarshalTo(buf[n:])
-	n += varint.Varint(len(m.TrackName)).MarshalTo(buf[n:])
+	n += varint.Varint(m.RequestID).MarshalTo(buf[n:], versio)
+	n += m.Namespace.MarshalTo(buf[n:], versio)
+	n += varint.Varint(len(m.TrackName)).MarshalTo(buf[n:], versio)
 	n += copy(buf[n:], m.TrackName)
-	n += varint.Varint(m.TrackAlias).MarshalTo(buf[n:])
-	n += varint.Varint(len(m.Parameters)).MarshalTo(buf[n:])
+	n += varint.Varint(m.TrackAlias).MarshalTo(buf[n:], versio)
+	n += varint.Varint(len(m.Parameters)).MarshalTo(buf[n:], versio)
 	n += m.Parameters.MarshalTo(buf[n:], versio)
-	n += m.TrackProperties.MarshalTo(buf[n:])
+	n += m.TrackProperties.MarshalTo(buf[n:], versio)
 
 	return n
 }

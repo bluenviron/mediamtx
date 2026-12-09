@@ -26,9 +26,10 @@ func (s *OutgoingUniStream) SetWriteDeadline(t time.Time) error {
 
 // WriteSubGroup writes a subgroup.
 func (s *OutgoingUniStream) WriteSubGroup(h subgroup.Header, objs subgroup.Objects) error {
-	buf := make([]byte, h.MarshalSize()+objs.MarshalSize(&h))
-	n := h.MarshalTo(buf)
-	objs.MarshalTo(buf[n:], &h)
+	versio := s.conn.Version
+	buf := make([]byte, h.MarshalSize(versio)+objs.MarshalSize(&h, versio))
+	n := h.MarshalTo(buf, versio)
+	objs.MarshalTo(buf[n:], &h, versio)
 	_, err := s.stream.Write(buf)
 	return err
 }

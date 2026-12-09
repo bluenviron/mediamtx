@@ -324,6 +324,17 @@ func TestString(t *testing.T) {
 	}
 }
 
+func TestDraft16VarintsInSubscribe(t *testing.T) {
+	// Request ID 64, one namespace component of 64 bytes, and an empty track name.
+	encoded := append([]byte{0x03, 0x00, 0x47, 0x40, 0x40, 0x01, 0x40, 0x40}, bytes.Repeat([]byte{'a'}, 64)...)
+	encoded = append(encoded, 0x00, 0x00)
+	want := &controlmessage.Subscribe{RequestID: 64, Namespace: namespace.Namespace{string(bytes.Repeat([]byte{'a'}, 64))}}
+	got, err := controlmessage.Read(bytes.NewReader(encoded), version.Draft16)
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+	require.Equal(t, encoded, want.Marshal(version.Draft16))
+}
+
 func FuzzUnmarshal(f *testing.F) {
 	for _, ca := range cases {
 		f.Add(ca.enc)

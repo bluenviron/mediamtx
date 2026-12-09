@@ -24,13 +24,13 @@ func (PublishStateNotify) String() string {
 	return "PUBLISH_STATE_NOTIFY"
 }
 
-func (m *PublishStateNotify) unmarshal(buf []byte, version version.Version) error {
+func (m *PublishStateNotify) unmarshal(buf []byte, versio version.Version) error {
 	var count varint.Varint
-	n, err := count.Unmarshal(buf)
+	n, err := count.Unmarshal(buf, versio)
 	if err != nil {
 		return err
 	}
-	consumed, err := m.Parameters.Unmarshal(int(count), buf[n:], version)
+	consumed, err := m.Parameters.Unmarshal(int(count), buf[n:], versio)
 	if err != nil {
 		return err
 	}
@@ -41,17 +41,17 @@ func (m *PublishStateNotify) unmarshal(buf []byte, version version.Version) erro
 }
 
 func (m PublishStateNotify) marshalSize(versio version.Version) int {
-	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize() + m.Parameters.MarshalSize(versio)
+	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize(versio) + m.Parameters.MarshalSize(versio)
 
-	return marshalTypeAndPayloadSizeSize(typePublishStateNotify) + payloadSize
+	return marshalTypeAndPayloadSizeSize(typePublishStateNotify, versio) + payloadSize
 }
 
 func (m PublishStateNotify) marshalTo(buf []byte, versio version.Version) int {
-	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize() + m.Parameters.MarshalSize(versio)
+	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize(versio) + m.Parameters.MarshalSize(versio)
 
-	n := marshalTypeAndPayloadSize(typePublishStateNotify, payloadSize, buf)
+	n := marshalTypeAndPayloadSize(typePublishStateNotify, payloadSize, buf, versio)
 
-	n += varint.Varint(len(m.Parameters)).MarshalTo(buf[n:])
+	n += varint.Varint(len(m.Parameters)).MarshalTo(buf[n:], versio)
 	n += m.Parameters.MarshalTo(buf[n:], versio)
 	return n
 }
