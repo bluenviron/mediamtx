@@ -227,6 +227,13 @@ func (ss *SubStream) WriteUnit(inMedia *description.Media, inFormat format.Forma
 		ss.firstUnitOnce.Do(func() {
 			lastPTS, lastSystemTime, timeInitialized := lastStreamTime(ss.Stream.medias)
 
+			// the last frame of the previous sub stream lasts at least one frame duration.
+			if ss.Stream.Swappable {
+				if t := time.Now().Add(-lastFrameDuration(ss.Stream.medias)); t.Before(lastSystemTime) {
+					lastSystemTime = t
+				}
+			}
+
 			firstPTS := multiplyAndDivide2(time.Duration(u.PTS), time.Second, time.Duration(inFormat.ClockRate()))
 
 			for _, ssm := range ss.medias {
