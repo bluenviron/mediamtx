@@ -30,7 +30,7 @@ require (
 	github.com/matthewhartstonge/argon2 v1.6.5
 	github.com/minio/selfupdate v0.6.0
 	github.com/pion/ice/v4 v4.4.10
-	github.com/pion/interceptor v0.1.52
+	github.com/pion/interceptor v0.1.53
 	github.com/pion/logging v0.2.4
 	github.com/pion/rtcp v1.2.20
 	github.com/pion/rtp v1.10.6
@@ -42,7 +42,7 @@ require (
 	github.com/quic-go/webtransport-go v0.14.0
 	github.com/stretchr/testify v1.12.1
 	github.com/wlynxg/anet v0.0.5
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0
