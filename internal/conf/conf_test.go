@@ -888,6 +888,21 @@ func TestConfErrors(t *testing.T) {
 			`'fallback': RTSP redirect URLs must not contain a username or password`,
 		},
 		{
+			"unsupported fallback source",
+			"paths:\n" +
+				"  my_path:\n" +
+				"    fallbackSource: rtps://localhost/other",
+			`invalid 'fallbackSource': 'source': unsupported source type`,
+		},
+		{
+			"fallback source with run on demand",
+			"paths:\n" +
+				"  my_path:\n" +
+				"    fallbackSource: rtsp://localhost/other\n" +
+				"    runOnDemand: cmd",
+			`'runOnDemand' and 'runOnUnDemand' cannot be used with 'fallbackSource'`,
+		},
+		{
 			"invalid source redirect",
 			"paths:\n" +
 				"  my_path:\n" +
