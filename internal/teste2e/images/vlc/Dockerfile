@@ -1,4 +1,4 @@
-FROM amd64/alpine:3.24
+FROM amd64/alpine:3.25
 
 RUN apk add --no-cache \
     vlc
