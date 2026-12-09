@@ -112,6 +112,9 @@ func isKeyframeStart(forma format.Format, u *unit.Unit) bool {
 	}
 }
 
+// maxClockLead is how far ahead of the arrival time the clock of a new source may place it.
+const maxClockLead = 5 * time.Second
+
 // lastFrameDuration returns the video frame duration, since sparse tracks have no meaningful one.
 func lastFrameDuration(medias map[*description.Media]*streamMedia) time.Duration {
 	var d time.Duration

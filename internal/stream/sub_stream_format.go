@@ -228,9 +228,12 @@ func (ssf *subStreamFormat) writeUnitInner(u *unit.Unit) error {
 		ssf.streamFormat.lastSystemTime = time.Now()
 	}
 
-	// in swappable streams, sources without absolute timestamps get an estimated NTP.
+	// in swappable streams, sources without absolute timestamps continue the clock
+	// of the previous source, so that RTP timestamps and NTP keep one mapping.
 	if ssf.streamFormat.replaceNTP || (ssf.streamFormat.swappable && u.NTP.IsZero()) {
 		u.NTP = ssf.streamFormat.ntpEstimator.Estimate(u.PTS)
+	} else if ssf.streamFormat.swappable {
+		ssf.streamFormat.ntpEstimator.Set(u.PTS, u.NTP)
 	}
 
 	if len(u.RTPPackets) != 0 {
