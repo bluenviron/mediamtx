@@ -580,6 +580,7 @@ pathDefaults:
   #     When the primary publisher drops, the switch is instant (already flowing).
   #   ondemand: the fallback source is connected only while no publisher is present.
   #     Uses less upstream bandwidth at the cost of a connect-time gap on switch.
+  #     If it does not connect within 10 seconds, readers are disconnected.
   fallbackSourceMode: preconnect
 
   ###############################################
