@@ -338,6 +338,10 @@ outer:
 				}
 
 				sampleSize := binary.BigEndian.Uint32(entry[4:8])
+				if sampleSize == 0 {
+					return 0, fmt.Errorf("invalid sample size")
+				}
+
 				if int64(sampleSize) > mdatEnd-sampleOffset {
 					return 0, fmt.Errorf("trun samples extend past mdat")
 				}

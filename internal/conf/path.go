@@ -53,6 +53,11 @@ func IsValidPathName(name string) error {
 		}
 	}
 
+	// prevent aliasing, since the file system collapses repeated slashes
+	if strings.Contains(name, "//") {
+		return fmt.Errorf("can't contain consecutive slashes")
+	}
+
 	return nil
 }
 

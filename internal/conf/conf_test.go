@@ -1398,6 +1398,17 @@ func TestConfErrors(t *testing.T) {
 			"",
 		},
 		{
+			"valid tunneled rtsp forward destinations",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    forward:\n" +
+				"    - dest: rtsp+http://localhost/$MTX_PATH\n" +
+				"    - dest: rtsps+http://localhost/$MTX_PATH\n" +
+				"    - dest: rtsp+ws://localhost/$MTX_PATH\n" +
+				"    - dest: rtsps+ws://localhost/$MTX_PATH\n",
+			"",
+		},
+		{
 			"valid rtmp forward destination with path placeholder",
 			"paths:\n" +
 				"  mypath:\n" +

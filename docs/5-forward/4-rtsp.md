@@ -36,3 +36,18 @@ paths:
       - dest: rtsps://user:pass@host:port/path
         destFingerprint: FINGERPRINT
 ```
+
+## Tunneling
+
+The stream can be forwarded with RTSP tunneled inside HTTP, which is useful when HTTP is the only protocol that can reach the destination (for instance, through mandatory API gateways or strict firewalls). Read [Tunneling](../2-features/25-rtsp-specific-features.md#tunneling) for the available variants.
+
+Use the `rtsp+http` scheme:
+
+```yml
+paths:
+  mypath:
+    forward:
+      - dest: rtsp+http://user:pass@host:port/path
+```
+
+There are also the `rtsps+http`, `rtsp+ws`, `rtsps+ws` schemes to handle any variant.
