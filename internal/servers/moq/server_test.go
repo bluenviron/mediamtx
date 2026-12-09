@@ -1122,7 +1122,9 @@ func TestServerAuthError(t *testing.T) {
 
 					catalogHeader := subgroup.Header{IsFirstObject: true, TrackAlias: 0, GroupID: 0}
 					catalogObjs := subgroup.Objects{{Payload: cat}}
-					_, err = catalogData.Write(append(catalogHeader.Marshal(version.Draft19), catalogObjs.Marshal(&catalogHeader, version.Draft19)...))
+					catalogBytes := append(catalogHeader.Marshal(version.Draft19),
+						catalogObjs.Marshal(&catalogHeader, version.Draft19)...)
+					_, err = catalogData.Write(catalogBytes)
 					require.NoError(t, err)
 					catalogData.Close() //nolint:errcheck
 
