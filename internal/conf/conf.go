@@ -20,6 +20,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/conf/env"
 	"github.com/bluenviron/mediamtx/internal/conf/yamlwrapper"
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 )
 
 // ErrPathNotFound is returned when a path is not found.
@@ -1113,9 +1114,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 			return fmt.Errorf("'authHTTPAddress' is empty")
 		}
 
-		if conf.AuthHTTPAddress != "" &&
-			!strings.HasPrefix(conf.AuthHTTPAddress, "http://") &&
-			!strings.HasPrefix(conf.AuthHTTPAddress, "https://") {
+		if _, err := httpp.ParseURL(conf.AuthHTTPAddress); err != nil {
 			return fmt.Errorf("'externalAuthenticationURL' must be a HTTP URL")
 		}
 
@@ -1124,9 +1123,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 			return fmt.Errorf("'authJWTJWKS' is empty")
 		}
 
-		if conf.AuthJWTJWKS != "" &&
-			!strings.HasPrefix(conf.AuthJWTJWKS, "http://") &&
-			!strings.HasPrefix(conf.AuthJWTJWKS, "https://") {
+		if _, err := httpp.ParseURL(conf.AuthJWTJWKS); err != nil {
 			return fmt.Errorf("'authJWTJWKS' must be a HTTP URL")
 		}
 

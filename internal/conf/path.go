@@ -18,6 +18,8 @@ import (
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
+	"github.com/bluenviron/mediamtx/internal/protocols/srt"
 )
 
 var (
@@ -51,6 +53,11 @@ func IsValidPathName(name string) error {
 		}
 	}
 
+	// prevent aliasing, since the file system collapses repeated slashes
+	if strings.Contains(name, "//") {
+		return fmt.Errorf("can't contain consecutive slashes")
+	}
+
 	return nil
 }
 
@@ -66,16 +73,9 @@ func checkRedirect(target string) error {
 		return IsValidPathName(target[1:])
 	}
 
-	u, err := base.ParseURL(target)
+	u, err := rtspValidateURL(target, false)
 	if err != nil {
 		return fmt.Errorf("not a valid RTSP URL")
-	}
-
-	// check for lowercase scheme
-	switch {
-	case strings.HasPrefix(target, "rtsp://"), strings.HasPrefix(target, "rtsps://"):
-	default:
-		return fmt.Errorf("RTSP redirect URLs must have a lowercase scheme")
 	}
 
 	if u.User != nil {
@@ -85,29 +85,111 @@ func checkRedirect(target string) error {
 	return nil
 }
 
-func validateURL(source string) (*url.URL, error) {
+func replaceURLPlaceholders(source string) string {
 	s := reSourcePlaceholderPort.ReplaceAllString(source, ":1935")
-	s = reSourcePlaceholder.ReplaceAllString(s, "abc")
+	return reSourcePlaceholder.ReplaceAllString(s, "abc")
+}
 
-	u, err := url.Parse(s)
-	if err != nil || u.Scheme == "" || u.Host == "" {
+func checkUserInfo(user *url.Userinfo) error {
+	if user == nil {
+		return nil
+	}
+
+	// An explicitly empty password ("user:@host") is valid and is required
+	// by some legacy devices, whose password cannot be set (#395).
+	// A missing password ("user@host") or a missing username (":pass@host")
+	// is most probably a typo and is rejected.
+	pass, passSet := user.Password()
+	switch {
+	case user.Username() != "" && !passSet:
+		return fmt.Errorf("username was provided but password is missing; " +
+			"if the password is intentionally empty, use 'user:@host'")
+	case user.Username() == "" && pass != "":
+		return fmt.Errorf("password was provided but username is missing")
+	}
+
+	return nil
+}
+
+func webrtcToHTTP(source string) (string, error) {
+	for _, m := range [][2]string{
+		{"whep://", "http://"},
+		{"wheps://", "https://"},
+		{"whip://", "http://"},
+		{"whips://", "https://"},
+	} {
+		if rest, ok := strings.CutPrefix(source, m[0]); ok {
+			return m[1] + rest, nil
+		}
+	}
+
+	return "", fmt.Errorf("unsupported scheme")
+}
+
+func webrtcValidateURL(source string) (*url.URL, error) {
+	httpSource, err := webrtcToHTTP(source)
+	if err != nil {
+		return nil, err
+	}
+
+	u, err := httpp.ParseURL(httpSource)
+	if err != nil {
+		return nil, err
+	}
+
+	err = checkUserInfo(u.User)
+	if err != nil {
+		return nil, err
+	}
+
+	return u, nil
+}
+
+func validateURL(source string) (*url.URL, error) {
+	u, err := url.Parse(source)
+	if err != nil {
 		return nil, fmt.Errorf("not a valid URL")
 	}
 
-	if u.User != nil {
-		// An explicitly empty password ("user:@host") is valid and is required
-		// by some legacy devices, whose password cannot be set (#395).
-		// A missing password ("user@host") or a missing username (":pass@host")
-		// is most probably a typo and is rejected.
-		pass, passSet := u.User.Password()
-		user := u.User.Username()
+	if u.Hostname() == "" {
+		return nil, fmt.Errorf("hostname is empty")
+	}
+
+	err = checkUserInfo(u.User)
+	if err != nil {
+		return nil, err
+	}
+
+	return u, nil
+}
+
+func srtValidateURL(source string) error {
+	var u srt.URL
+	return u.Parse(source)
+}
+
+func rtspValidateURL(source string, allowTunnels bool) (*base.URL, error) {
+	if allowTunnels {
 		switch {
-		case user != "" && !passSet:
-			return nil, fmt.Errorf("username was provided but password is missing; " +
-				"if the password is intentionally empty, use 'user:@host'")
-		case user == "" && pass != "":
-			return nil, fmt.Errorf("password was provided but username is missing")
+		case strings.HasPrefix(source, "rtsp+http://"):
+			source = "rtsp://" + strings.TrimPrefix(source, "rtsp+http://")
+		case strings.HasPrefix(source, "rtsps+http://"):
+			source = "rtsps://" + strings.TrimPrefix(source, "rtsps+http://")
+		case strings.HasPrefix(source, "rtsp+ws://"):
+			source = "rtsp://" + strings.TrimPrefix(source, "rtsp+ws://")
+		case strings.HasPrefix(source, "rtsps+ws://"):
+			source = "rtsps://" + strings.TrimPrefix(source, "rtsps+ws://")
 		}
+	}
+
+	u, err := base.ParseURL(source)
+	if err != nil {
+		return nil, fmt.Errorf("not a valid URL")
+	}
+
+	err = checkUserInfo(u.User)
+	if err != nil {
+		return nil, err
 	}
 
 	return u, nil
@@ -748,6 +830,8 @@ func (pconf *Path) validateShared(conf *Conf) error {
 
 	// Source-dependent checks
 
+	source := replaceURLPlaceholders(pconf.Source)
+
 	switch {
 	case pconf.Source == "publisher":
 
@@ -757,23 +841,23 @@ func (pconf *Path) validateShared(conf *Conf) error {
 		strings.HasPrefix(pconf.Source, "rtsps+http://"),
 		strings.HasPrefix(pconf.Source, "rtsp+ws://"),
 		strings.HasPrefix(pconf.Source, "rtsps+ws://"):
-		if _, err := validateURL(pconf.Source); err != nil {
+		if _, err := rtspValidateURL(source, true); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
 
 	case strings.HasPrefix(pconf.Source, "rtmp://"), strings.HasPrefix(pconf.Source, "rtmps://"):
-		if _, err := validateURL(pconf.Source); err != nil {
+		if _, err := validateURL(source); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
 
 	case strings.HasPrefix(pconf.Source, "hls://"), strings.HasPrefix(pconf.Source, "hlss://"),
 		strings.HasPrefix(pconf.Source, "http://"), strings.HasPrefix(pconf.Source, "https://"):
-		if _, err := validateURL(pconf.Source); err != nil {
+		if _, err := validateURL(source); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
 
 	case strings.HasPrefix(pconf.Source, "udp://"), strings.HasPrefix(pconf.Source, "udp+mpegts://"):
-		u, err := validateURL(pconf.Source)
+		u, err := validateURL(source)
 		if err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
@@ -784,7 +868,7 @@ func (pconf *Path) validateShared(conf *Conf) error {
 	case strings.HasPrefix(pconf.Source, "unix+mpegts://"):
 
 	case strings.HasPrefix(pconf.Source, "udp+rtp://"):
-		u, err := validateURL(pconf.Source)
+		u, err := validateURL(source)
 		if err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
@@ -795,17 +879,17 @@ func (pconf *Path) validateShared(conf *Conf) error {
 	case strings.HasPrefix(pconf.Source, "unix+rtp://"):
 
 	case strings.HasPrefix(pconf.Source, "srt://"):
-		if _, err := validateURL(pconf.Source); err != nil {
+		if err := srtValidateURL(source); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
 
 	case strings.HasPrefix(pconf.Source, "moqt://"):
-		if _, err := validateURL(pconf.Source); err != nil {
+		if _, err := validateURL(source); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
 
 	case strings.HasPrefix(pconf.Source, "whep://"), strings.HasPrefix(pconf.Source, "wheps://"):
-		if _, err := validateURL(pconf.Source); err != nil {
+		if _, err := webrtcValidateURL(source); err != nil {
 			return fmt.Errorf("'source': %w", err)
 		}
 

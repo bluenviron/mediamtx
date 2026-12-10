@@ -165,7 +165,7 @@ func TestConfFromFile(t *testing.T) {
 		},
 		{
 			name:   "srt with placeholders",
-			source: "srt://$G1:$G2/$G3",
+			source: "srt://$G1:$G2?streamid=$G3",
 		},
 		{
 			name:   "whep with placeholders",
@@ -884,7 +884,7 @@ func TestConfErrors(t *testing.T) {
 			"fallback with username",
 			"paths:\n" +
 				"  my_path:\n" +
-				"    fallback: rtsp://user@localhost/other",
+				"    fallback: rtsp://user:pass@localhost/other",
 			`'fallback': RTSP redirect URLs must not contain a username or password`,
 		},
 		{
@@ -901,7 +901,7 @@ func TestConfErrors(t *testing.T) {
 				"  my_path:\n" +
 				"    source: redirect\n" +
 				"    sourceRedirect: RtSpS://localhost/other",
-			`'sourceRedirect': RTSP redirect URLs must have a lowercase scheme`,
+			`'sourceRedirect': not a valid RTSP URL`,
 		},
 		{
 			"invalid source redirect takes precedence over wrong source type",
@@ -1305,7 +1305,7 @@ func TestConfErrors(t *testing.T) {
 			"paths:\n" +
 				"  mypath:\n" +
 				"    source: rtmp://$G1:$G2@\n",
-			"'source': not a valid URL",
+			"'source': hostname is empty",
 		},
 		{
 			"rtsp source username without password",
@@ -1329,6 +1329,37 @@ func TestConfErrors(t *testing.T) {
 				"    source: rtmp://user@localhost/stream\n",
 			"'source': username was provided but password is missing; " +
 				"if the password is intentionally empty, use 'user:@host'",
+		},
+		{
+			"whep source missing hostname",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    source: whep:///stream\n",
+			"'source': missing hostname",
+		},
+		{
+			"wheps source username without password",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    source: wheps://user@localhost/stream\n",
+			"'source': username was provided but password is missing; " +
+				"if the password is intentionally empty, use 'user:@host'",
+		},
+		{
+			"whip forward destination missing hostname",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    forward:\n" +
+				"    - dest: whip:///stream\n",
+			"invalid 'forward': entry 0: 'dest': missing hostname",
+		},
+		{
+			"whips forward destination password without username",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    forward:\n" +
+				"    - dest: whips://:pass@localhost/stream\n",
+			"invalid 'forward': entry 0: 'dest': password was provided but username is missing",
 		},
 		{
 			"forward destination username without password",
@@ -1368,6 +1399,17 @@ func TestConfErrors(t *testing.T) {
 			"",
 		},
 		{
+			"valid tunneled rtsp forward destinations",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    forward:\n" +
+				"    - dest: rtsp+http://localhost/$MTX_PATH\n" +
+				"    - dest: rtsps+http://localhost/$MTX_PATH\n" +
+				"    - dest: rtsp+ws://localhost/$MTX_PATH\n" +
+				"    - dest: rtsps+ws://localhost/$MTX_PATH\n",
+			"",
+		},
+		{
 			"valid rtmp forward destination with path placeholder",
 			"paths:\n" +
 				"  mypath:\n" +
@@ -1381,8 +1423,7 @@ func TestConfErrors(t *testing.T) {
 				"  mypath:\n" +
 				"    forward:\n" +
 				"    - dest: RTMP://localhost/live\n",
-			"invalid 'forward': entry 0: unsupported scheme 'rtmp', supported ones are " +
-				"rtmp, rtmps, rtsp, rtsps, srt, moqt, whip and whips",
+			"invalid 'forward': entry 0: unsupported scheme in dest",
 		},
 		{
 			"invalid forward destination",
@@ -1390,8 +1431,7 @@ func TestConfErrors(t *testing.T) {
 				"  mypath:\n" +
 				"    forward:\n" +
 				"    - dest: http://localhost/stream\n",
-			"invalid 'forward': entry 0: unsupported scheme 'http', supported ones are " +
-				"rtmp, rtmps, rtsp, rtsps, srt, moqt, whip and whips",
+			"invalid 'forward': entry 0: unsupported scheme in dest",
 		},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
@@ -1533,13 +1573,12 @@ func TestPathDefaultsValidation(t *testing.T) {
 		{
 			"invalid forwarding destination",
 			"pathDefaults:\n  forward:\n  - dest: rtmp://\n",
-			"pathDefaults: invalid 'forward': entry 0: 'dest': not a valid URL",
+			"pathDefaults: invalid 'forward': entry 0: 'dest': hostname is empty",
 		},
 		{
 			"forward destination with mixed-case scheme",
 			"pathDefaults:\n  forward:\n  - dest: SrT://localhost:9000\n",
-			"pathDefaults: invalid 'forward': entry 0: unsupported scheme 'srt', supported ones are " +
-				"rtmp, rtmps, rtsp, rtsps, srt, moqt, whip and whips",
+			"pathDefaults: invalid 'forward': entry 0: unsupported scheme in dest",
 		},
 		{
 			"invalid always-available track",

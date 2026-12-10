@@ -118,6 +118,7 @@ func TestSegmentFMP4ReadHeaderAndDurationSampleDataBounds(t *testing.T) {
 		{"offset before payload", dataOffsetField, dataOffset - 1, "trun data offset is outside mdat"},
 		{"offset after mdat", dataOffsetField, dataOffset + sampleSize + 1, "trun data offset is outside mdat"},
 		{"sample exceeds mdat", sampleSizeField, sampleSize + 1, "trun samples extend past mdat"},
+		{"zero sample size", sampleSizeField, 0, "invalid sample size"},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
 			data := bytes.Clone(segment)
@@ -155,6 +156,39 @@ func TestSegmentFMP4ReadHeader(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, init.Tracks, 1)
 	require.Equal(t, 1500*time.Millisecond, duration)
+}
+
+func TestSegmentFMP4ReadHeaderMalformed(t *testing.T) {
+	fpath := filepath.Join(t.TempDir(), "segment.mp4")
+	test.WriteRecordingSegment(t, fpath, time.Second, true)
+
+	valid, err := os.ReadFile(fpath)
+	require.NoError(t, err)
+
+	ftypSize := int(binary.BigEndian.Uint32(valid))
+	mvhdTimescale := bytes.Index(valid, []byte("mvhd")) + 4 + 12
+
+	for _, ca := range []struct {
+		name   string
+		mutate func([]byte)
+	}{
+		{"zero timescale", func(b []byte) { binary.BigEndian.PutUint32(b[mvhdTimescale:], 0) }},
+		{"ftyp size too small", func(b []byte) { binary.BigEndian.PutUint32(b, 4) }},
+		{"ftyp size huge", func(b []byte) { binary.BigEndian.PutUint32(b, 0xFFFFFFFF) }},
+		{"moov size too small", func(b []byte) { binary.BigEndian.PutUint32(b[ftypSize:], 4) }},
+		{"moov size zero", func(b []byte) { binary.BigEndian.PutUint32(b[ftypSize:], 0) }},
+		{"moov size huge", func(b []byte) { binary.BigEndian.PutUint32(b[ftypSize:], 0xFFFFFFFF) }},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			buf := append([]byte(nil), valid...)
+			ca.mutate(buf)
+
+			require.NotPanics(t, func() {
+				_, _, err2 := recordstore.SegmentFMP4ReadHeader(bytes.NewReader(buf))
+				require.Error(t, err2)
+			})
+		})
+	}
 }
 
 func TestSegmentFMP4ReadHeaderAndDurationCanceledContext(t *testing.T) {

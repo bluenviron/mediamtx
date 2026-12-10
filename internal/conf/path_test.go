@@ -52,6 +52,16 @@ func TestIsValidPathName(t *testing.T) {
 			path:   "./cam1",
 			errMsg: "can't contain dot path segments",
 		},
+		{
+			name:   "consecutive slashes",
+			path:   "tenant//camera",
+			errMsg: "can't contain consecutive slashes",
+		},
+		{
+			name:   "many consecutive slashes",
+			path:   "a///b",
+			errMsg: "can't contain consecutive slashes",
+		},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
 			err := conf.IsValidPathName(ca.path)

@@ -538,6 +538,10 @@ pathDefaults:
     # forward destination. This can be:
     # * rtsp://user:pass@host:port/path -> the stream is forwarded to another RTSP server
     # * rtsps://user:pass@host:port/path -> the stream is forwarded to another RTSP server with RTSPS
+    # * rtsp+http://user:pass@host:port/path -> the stream is forwarded to another RTSP server, with HTTP tunneling
+    # * rtsps+http://user:pass@host:port/path -> the stream is forwarded to another RTSP server, with HTTPS tunneling
+    # * rtsp+ws://user:pass@host:port/path -> the stream is forwarded to another RTSP server, with WebSocket tunneling
+    # * rtsps+ws://user:pass@host:port/path -> the stream is forwarded to another RTSP server, with secure WebSocket tunneling
     # * rtmp://user:pass@host:port/path#streamKey -> the stream is forwarded to another RTMP server
     # * rtmps://user:pass@host:port/path#streamKey -> the stream is forwarded to another RTMP server with RTMPS
     # * srt://host:port?streamid=streamid -> the stream is forwarded to another SRT server
