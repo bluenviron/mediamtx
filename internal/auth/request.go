@@ -15,6 +15,7 @@ type Protocol string
 const (
 	ProtocolRTSP   Protocol = "rtsp"
 	ProtocolRTMP   Protocol = "rtmp"
+	ProtocolRTMPS  Protocol = "rtmps"
 	ProtocolHLS    Protocol = "hls"
 	ProtocolWebRTC Protocol = "webrtc"
 	ProtocolSRT    Protocol = "srt"

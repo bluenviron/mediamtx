@@ -80,6 +80,13 @@ func (c *conn) Log(level logger.Level, format string, args ...any) {
 	c.parent.Log(level, "[conn %v] "+format, append([]any{c.nconn.RemoteAddr()}, args...)...)
 }
 
+func (c *conn) authProtocol() auth.Protocol {
+	if c.encryption {
+		return auth.ProtocolRTMPS
+	}
+	return auth.ProtocolRTMP
+}
+
 func (c *conn) ip() net.IP {
 	return c.nconn.RemoteAddr().(*net.TCPAddr).IP
 }
@@ -170,7 +177,7 @@ func (c *conn) runRead(errGroupCtx context.Context, errGroup *errgroup.Group) er
 			Name:      pathName,
 			Query:     c.rconn.URL.RawQuery,
 			UserAgent: c.userAgent,
-			Proto:     auth.ProtocolRTMP,
+			Proto:     c.authProtocol(),
 			ID:        &c.uuid,
 			Credentials: &auth.Credentials{
 				User: query.Get("user"),
@@ -276,7 +283,7 @@ func (c *conn) runPublish(errGroupCtx context.Context, errGroup *errgroup.Group)
 			Query:     c.rconn.URL.RawQuery,
 			Publish:   true,
 			UserAgent: c.userAgent,
-			Proto:     auth.ProtocolRTMP,
+			Proto:     c.authProtocol(),
 			ID:        &c.uuid,
 			Credentials: &auth.Credentials{
 				User: query.Get("user"),

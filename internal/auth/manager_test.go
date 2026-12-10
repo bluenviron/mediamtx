@@ -757,52 +757,54 @@ func TestAuthJWTQueryParameter(t *testing.T) {
 	go httpServ.Serve(ln)
 	defer httpServ.Shutdown(context.Background())
 
-	for _, ca := range []string{"token", "jwt"} {
-		t.Run(ca, func(t *testing.T) {
-			type customClaims struct {
-				jwt.RegisteredClaims
-				MediaMTXPermissions []conf.AuthInternalUserPermission `json:"mediamtx_permissions"`
-			}
+	for _, proto := range []Protocol{ProtocolRTSP, ProtocolRTMP, ProtocolRTMPS} {
+		for _, ca := range []string{"token", "jwt"} {
+			t.Run(string(proto)+"_"+ca, func(t *testing.T) {
+				type customClaims struct {
+					jwt.RegisteredClaims
+					MediaMTXPermissions []conf.AuthInternalUserPermission `json:"mediamtx_permissions"`
+				}
 
-			claims := customClaims{
-				ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
-				IssuedAt:  jwt.NewNumericDate(time.Now()),
-				NotBefore: jwt.NewNumericDate(time.Now()),
-				Issuer:    "test",
-				Subject:   "somebody",
-				ID:        "1",
-				MediaMTXPermissions: []conf.AuthInternalUserPermission{{
-					Action: conf.AuthActionPublish,
-					Path:   "mypath",
-				}},
-			}
+				claims := customClaims{
+					ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
+					IssuedAt:  jwt.NewNumericDate(time.Now()),
+					NotBefore: jwt.NewNumericDate(time.Now()),
+					Issuer:    "test",
+					Subject:   "somebody",
+					ID:        "1",
+					MediaMTXPermissions: []conf.AuthInternalUserPermission{{
+						Action: conf.AuthActionPublish,
+						Path:   "mypath",
+					}},
+				}
 
-			token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-			token.Header[jwkset.HeaderKID] = "test-key-id"
-			ss, err2 := token.SignedString(key)
-			require.NoError(t, err2)
+				token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+				token.Header[jwkset.HeaderKID] = "test-key-id"
+				ss, err2 := token.SignedString(key)
+				require.NoError(t, err2)
 
-			m := Manager{
-				Parent:      nilLogger{},
-				Method:      conf.AuthMethodJWT,
-				JWTJWKS:     "http://localhost:4570/jwks",
-				JWTClaimKey: "mediamtx_permissions",
-			}
-			m.Initialize()
+				m := Manager{
+					Parent:      nilLogger{},
+					Method:      conf.AuthMethodJWT,
+					JWTJWKS:     "http://localhost:4570/jwks",
+					JWTClaimKey: "mediamtx_permissions",
+				}
+				m.Initialize()
 
-			user, err2 := m.Authenticate(&Request{
-				Action:   conf.AuthActionPublish,
-				Path:     "mypath",
-				Query:    ca + "=" + ss,
-				Protocol: ProtocolRTSP,
-				Credentials: &Credentials{
-					Token: "",
-				},
-				IP: net.ParseIP("127.0.0.1"),
+				user, err2 := m.Authenticate(&Request{
+					Action:   conf.AuthActionPublish,
+					Path:     "mypath",
+					Query:    ca + "=" + ss,
+					Protocol: proto,
+					Credentials: &Credentials{
+						Token: "",
+					},
+					IP: net.ParseIP("127.0.0.1"),
+				})
+				require.Nil(t, err2)
+				require.Equal(t, "somebody", user.User)
 			})
-			require.Nil(t, err2)
-			require.Equal(t, "somebody", user.User)
-		})
+		}
 	}
 }
 

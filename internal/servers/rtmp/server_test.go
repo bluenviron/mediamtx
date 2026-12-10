@@ -184,6 +184,11 @@ func TestServerPublish(t *testing.T) {
 					serverKeyFpath = test.CreateTempFile(t, test.TLSCertKey)
 				}
 
+				expectedProto := auth.ProtocolRTMP
+				if encrypt == "tls" {
+					expectedProto = auth.ProtocolRTMPS
+				}
+
 				_, ipnet, err := net.ParseCIDR("127.0.0.1/32")
 				require.NoError(t, err)
 				trustedProxies := conf.IPNetworks{conf.IPNetwork(*ipnet)}
@@ -202,6 +207,7 @@ func TestServerPublish(t *testing.T) {
 						require.Equal(t, "user=myuser&pass=mypass&param=value", req.AccessRequest.Query)
 						require.Equal(t, "myuser", req.AccessRequest.Credentials.User)
 						require.Equal(t, "mypass", req.AccessRequest.Credentials.Pass)
+						require.Equal(t, expectedProto, req.AccessRequest.Proto)
 
 						return &defs.PathFindPathConfRes{
 							AuthRes: &auth.Result{User: req.AccessRequest.Credentials.User},
@@ -392,6 +398,11 @@ func TestServerRead(t *testing.T) {
 			}
 			desc := &description.Session{Medias: []*description.Media{test.MediaH264}}
 
+			expectedProto := auth.ProtocolRTMP
+			if encrypt == "tls" {
+				expectedProto = auth.ProtocolRTMPS
+			}
+
 			strm := &stream.Stream{
 				OrigDesc:          desc,
 				WriteQueueSize:    512,
@@ -414,6 +425,7 @@ func TestServerRead(t *testing.T) {
 					require.Equal(t, "user=myuser&pass=mypass&param=value", req.AccessRequest.Query)
 					require.Equal(t, "myuser", req.AccessRequest.Credentials.User)
 					require.Equal(t, "mypass", req.AccessRequest.Credentials.Pass)
+					require.Equal(t, expectedProto, req.AccessRequest.Proto)
 					return &defs.PathAddReaderRes{
 						Path:    &dummyPath{},
 						AuthRes: &auth.Result{User: req.AccessRequest.Credentials.User},
