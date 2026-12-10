@@ -91,14 +91,14 @@ Each time a user needs to be authenticated, the specified URL will be requested 
   "ip": "ip",
   "action": "publish|read|playback|api|metrics|pprof",
   "path": "path",
-  "protocol": "rtsp|rtmp|rtmps|hls|webrtc|srt|moq",
+  "protocol": "rtsp|rtmp|hls|webrtc|srt|moq",
   "id": "id",
   "query": "query",
   "userAgent": "userAgent"
 }
 ```
 
-RTMPS connections are reported with the protocol `rtmps`. In previous versions they were reported as `rtmp`, therefore authentication servers that filter or branch on this field must be updated to handle `rtmps`.
+For RTMPS publish and read requests, `protocol` remains `rtmp` and the payload includes `"tls": true`. This describes the client connection, not the connection to the authentication server. The field is omitted in all other cases.
 
 If the URL returns a status code that begins with `20` (i.e. `200`), authentication is successful, otherwise it fails.
 

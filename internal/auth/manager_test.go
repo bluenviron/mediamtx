@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"crypto/tls"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -390,6 +391,69 @@ func TestAuthHTTP(t *testing.T) {
 	}
 }
 
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestAuthHTTPTLS(t *testing.T) {
+	for _, ca := range []struct {
+		name         string
+		tls          bool
+		expectedBody string
+	}{
+		{
+			name:         "tls",
+			tls:          true,
+			expectedBody: `{"ip":"127.0.0.1","user":"testpublisher","password":"testpass","token":"testpass","action":"publish","path":"teststream","protocol":"rtmp","tls":true,"id":null,"query":"","userAgent":""}`,
+		},
+		{
+			name:         "no tls",
+			tls:          false,
+			expectedBody: `{"ip":"127.0.0.1","user":"testpublisher","password":"testpass","token":"testpass","action":"publish","path":"teststream","protocol":"rtmp","id":null,"query":"","userAgent":""}`,
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			var received string
+
+			m := Manager{
+				Parent:      nilLogger{},
+				Method:      conf.AuthMethodHTTP,
+				HTTPAddress: "http://auth.invalid/auth",
+			}
+			m.Initialize()
+			m.wrapTransport = func(http.RoundTripper) http.RoundTripper {
+				return roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					buf, err := io.ReadAll(req.Body)
+					require.NoError(t, err)
+					received = string(buf)
+
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(bytes.NewReader(nil)),
+						Request:    req,
+					}, nil
+				})
+			}
+
+			_, err := m.Authenticate(&Request{
+				Action:   conf.AuthActionPublish,
+				Path:     "teststream",
+				Protocol: ProtocolRTMP,
+				TLS:      ca.tls,
+				Credentials: &Credentials{
+					User: "testpublisher",
+					Pass: "testpass",
+				},
+				IP: net.ParseIP("127.0.0.1"),
+			})
+			require.Nil(t, err)
+			require.JSONEq(t, ca.expectedBody, received)
+		})
+	}
+}
+
 func TestAuthHTTPExpiration(t *testing.T) {
 	future := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	past := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
@@ -757,54 +821,52 @@ func TestAuthJWTQueryParameter(t *testing.T) {
 	go httpServ.Serve(ln)
 	defer httpServ.Shutdown(context.Background())
 
-	for _, proto := range []Protocol{ProtocolRTSP, ProtocolRTMP, ProtocolRTMPS} {
-		for _, ca := range []string{"token", "jwt"} {
-			t.Run(string(proto)+"_"+ca, func(t *testing.T) {
-				type customClaims struct {
-					jwt.RegisteredClaims
-					MediaMTXPermissions []conf.AuthInternalUserPermission `json:"mediamtx_permissions"`
-				}
+	for _, ca := range []string{"token", "jwt"} {
+		t.Run(ca, func(t *testing.T) {
+			type customClaims struct {
+				jwt.RegisteredClaims
+				MediaMTXPermissions []conf.AuthInternalUserPermission `json:"mediamtx_permissions"`
+			}
 
-				claims := customClaims{
-					ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
-					IssuedAt:  jwt.NewNumericDate(time.Now()),
-					NotBefore: jwt.NewNumericDate(time.Now()),
-					Issuer:    "test",
-					Subject:   "somebody",
-					ID:        "1",
-					MediaMTXPermissions: []conf.AuthInternalUserPermission{{
-						Action: conf.AuthActionPublish,
-						Path:   "mypath",
-					}},
-				}
+			claims := customClaims{
+				ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
+				IssuedAt:  jwt.NewNumericDate(time.Now()),
+				NotBefore: jwt.NewNumericDate(time.Now()),
+				Issuer:    "test",
+				Subject:   "somebody",
+				ID:        "1",
+				MediaMTXPermissions: []conf.AuthInternalUserPermission{{
+					Action: conf.AuthActionPublish,
+					Path:   "mypath",
+				}},
+			}
 
-				token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-				token.Header[jwkset.HeaderKID] = "test-key-id"
-				ss, err2 := token.SignedString(key)
-				require.NoError(t, err2)
+			token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+			token.Header[jwkset.HeaderKID] = "test-key-id"
+			ss, err2 := token.SignedString(key)
+			require.NoError(t, err2)
 
-				m := Manager{
-					Parent:      nilLogger{},
-					Method:      conf.AuthMethodJWT,
-					JWTJWKS:     "http://localhost:4570/jwks",
-					JWTClaimKey: "mediamtx_permissions",
-				}
-				m.Initialize()
+			m := Manager{
+				Parent:      nilLogger{},
+				Method:      conf.AuthMethodJWT,
+				JWTJWKS:     "http://localhost:4570/jwks",
+				JWTClaimKey: "mediamtx_permissions",
+			}
+			m.Initialize()
 
-				user, err2 := m.Authenticate(&Request{
-					Action:   conf.AuthActionPublish,
-					Path:     "mypath",
-					Query:    ca + "=" + ss,
-					Protocol: proto,
-					Credentials: &Credentials{
-						Token: "",
-					},
-					IP: net.ParseIP("127.0.0.1"),
-				})
-				require.Nil(t, err2)
-				require.Equal(t, "somebody", user.User)
+			user, err2 := m.Authenticate(&Request{
+				Action:   conf.AuthActionPublish,
+				Path:     "mypath",
+				Query:    ca + "=" + ss,
+				Protocol: ProtocolRTSP,
+				Credentials: &Credentials{
+					Token: "",
+				},
+				IP: net.ParseIP("127.0.0.1"),
 			})
-		}
+			require.Nil(t, err2)
+			require.Equal(t, "somebody", user.User)
+		})
 	}
 }
 

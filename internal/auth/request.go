@@ -15,7 +15,6 @@ type Protocol string
 const (
 	ProtocolRTSP   Protocol = "rtsp"
 	ProtocolRTMP   Protocol = "rtmp"
-	ProtocolRTMPS  Protocol = "rtmps"
 	ProtocolHLS    Protocol = "hls"
 	ProtocolWebRTC Protocol = "webrtc"
 	ProtocolSRT    Protocol = "srt"
@@ -28,6 +27,7 @@ type Request struct {
 	Path                 string // only for ActionPublish, ActionRead, ActionPlayback
 	Query                string
 	Protocol             Protocol   // only for ActionPublish, ActionRead
+	TLS                  bool       // only for ActionPublish, ActionRead
 	ID                   *uuid.UUID // only for ActionPublish, ActionRead
 	UserAgent            string
 	Credentials          *Credentials

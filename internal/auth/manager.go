@@ -91,8 +91,8 @@ func getToken(tokenInHTTPQuery bool, req *Request) string {
 	case req.Credentials.Pass != "":
 		return req.Credentials.Pass
 
-		// always allow passing tokens through query parameters with RTSP, RTMP and RTMPS since there's no alternative.
-	case req.Protocol == ProtocolRTSP || req.Protocol == ProtocolRTMP || req.Protocol == ProtocolRTMPS ||
+		// always allow passing tokens through query parameters with RTSP and RTMP since there's no alternative.
+	case req.Protocol == ProtocolRTSP || req.Protocol == ProtocolRTMP ||
 		(tokenInHTTPQuery && isHTTP(req)):
 		v, err := url.ParseQuery(req.Query)
 		if err == nil {
@@ -283,6 +283,7 @@ func (m *Manager) authenticateHTTP(req *Request, token string) (*Result, error) 
 		Action    string     `json:"action"`
 		Path      string     `json:"path"`
 		Protocol  string     `json:"protocol"`
+		TLS       bool       `json:"tls,omitempty"`
 		ID        *uuid.UUID `json:"id"`
 		Query     string     `json:"query"`
 		UserAgent string     `json:"userAgent"`
@@ -294,6 +295,7 @@ func (m *Manager) authenticateHTTP(req *Request, token string) (*Result, error) 
 		Action:    string(req.Action),
 		Path:      req.Path,
 		Protocol:  string(req.Protocol),
+		TLS:       req.TLS,
 		ID:        req.ID,
 		Query:     req.Query,
 		UserAgent: req.UserAgent,
