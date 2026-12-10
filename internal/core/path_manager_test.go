@@ -275,3 +275,104 @@ func TestPathManagerRecreateAlwaysRemuxPath(t *testing.T) {
 		waitForMuxer()
 	}
 }
+
+func TestPathManagerAuthPathOverride(t *testing.T) {
+	newPathManager := func(overridden string) *pathManager {
+		pm := &pathManager{
+			authManager: &test.AuthManager{
+				AuthenticateImpl: func(req *auth.Request) (*auth.Result, *auth.Error) {
+					if req.Path == "secret" {
+						return &auth.Result{User: "somebody", Path: overridden}, nil
+					}
+					return &auth.Result{User: "somebody"}, nil
+				},
+			},
+			pathConfs: map[string]*conf.Path{
+				"secret": {Name: "secret", Source: "publisher"},
+				"public": {Name: "public", Source: "publisher"},
+				"live": {
+					Regexp: regexp.MustCompile("^live/(.+)$"),
+					Name:   "~^live/(.+)$",
+					Source: "publisher",
+				},
+			},
+			parent: test.NilLogger,
+		}
+		pm.initialize()
+		return pm
+	}
+
+	t.Run("find path conf", func(t *testing.T) {
+		pm := newPathManager("public")
+		defer pm.close()
+
+		res, err := pm.FindPathConf(defs.PathFindPathConfReq{
+			AccessRequest: defs.PathAccessRequest{Name: "secret", Publish: true},
+		})
+		require.NoError(t, err)
+		require.Equal(t, "public", res.Conf.Name)
+		require.Equal(t, "public", res.AuthRes.Path)
+	})
+
+	t.Run("find path conf, overridden path is not configured", func(t *testing.T) {
+		pm := newPathManager("unknown")
+		defer pm.close()
+
+		_, err := pm.FindPathConf(defs.PathFindPathConfReq{
+			AccessRequest: defs.PathAccessRequest{Name: "secret", Publish: true},
+		})
+		require.EqualError(t, err, "path 'unknown' is not configured")
+	})
+
+	t.Run("add publisher", func(t *testing.T) {
+		pm := newPathManager("live/public_channel")
+		defer pm.close()
+
+		res, err := pm.AddPublisher(defs.PathAddPublisherReq{
+			Author: &dummyPublisher{},
+			Desc:   &description.Session{},
+			AccessRequest: defs.PathAccessRequest{
+				Name: "secret", Publish: true,
+			},
+		})
+		require.NoError(t, err)
+		require.Equal(t, "live/public_channel", res.Path.Name())
+		require.Equal(t, "~^live/(.+)$", res.Path.SafeConf().Name)
+	})
+
+	t.Run("add publisher, configuration changed", func(t *testing.T) {
+		pm := newPathManager("public")
+		defer pm.close()
+
+		_, err := pm.AddPublisher(defs.PathAddPublisherReq{
+			Author:      &dummyPublisher{},
+			Desc:        &description.Session{},
+			ConfToMatch: &conf.Path{Name: "secret", Source: "publisher"},
+			AccessRequest: defs.PathAccessRequest{
+				Name: "secret", Publish: true,
+			},
+		})
+		require.EqualError(t, err, "configuration has changed")
+	})
+
+	t.Run("add reader", func(t *testing.T) {
+		pm := newPathManager("public")
+		defer pm.close()
+
+		_, err := pm.AddReader(defs.PathAddReaderReq{
+			Author:        &dummyReader{},
+			AccessRequest: defs.PathAccessRequest{Name: "secret"},
+		})
+		require.EqualError(t, err, "no stream is available on path 'public'")
+	})
+
+	t.Run("describe", func(t *testing.T) {
+		pm := newPathManager("public")
+		defer pm.close()
+
+		_, err := pm.Describe(defs.PathDescribeReq{
+			AccessRequest: defs.PathAccessRequest{Name: "secret"},
+		})
+		require.EqualError(t, err, "no stream is available on path 'public'")
+	})
+}

@@ -166,6 +166,11 @@ func (s *session) runInner2(errGroupCtx context.Context, errGroup *errgroup.Grou
 
 	defer res.Path.RemoveReader(defs.PathRemoveReaderReq{Author: s})
 
+	// muxers are looked up by the requested path name
+	if res.AuthRes.Path != "" {
+		return fmt.Errorf("overriding the path through authentication is not supported by HLS")
+	}
+
 	if res.AuthRes.ExpiresAt != nil {
 		errGroup.Go(func() error {
 			select {

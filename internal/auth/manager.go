@@ -331,10 +331,12 @@ func (m *Manager) authenticateHTTP(req *Request, token string) (*Result, error) 
 	}
 
 	var expireAt *time.Time
+	var pathOverride string
 
 	if len(bytes.TrimSpace(resBody)) != 0 {
 		var out struct {
 			ExpireAt *time.Time `json:"expireAt"`
+			Path     string     `json:"path"`
 		}
 
 		err = json.Unmarshal(resBody, &out)
@@ -343,10 +345,18 @@ func (m *Manager) authenticateHTTP(req *Request, token string) (*Result, error) 
 				return nil, fmt.Errorf("HTTP authentication expired")
 			}
 			expireAt = out.ExpireAt
+
+			if out.Path != "" {
+				err = conf.IsValidPathName(out.Path)
+				if err != nil {
+					return nil, fmt.Errorf("invalid path name: %w (%s)", err, out.Path)
+				}
+				pathOverride = out.Path
+			}
 		}
 	}
 
-	return &Result{User: req.Credentials.User, ExpiresAt: expireAt}, nil
+	return &Result{User: req.Credentials.User, ExpiresAt: expireAt, Path: pathOverride}, nil
 }
 
 func (m *Manager) authenticateJWT(req *Request, token string) (*Result, error) {
