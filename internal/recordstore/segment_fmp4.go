@@ -149,17 +149,6 @@ func segmentFMP4ReadDurationFromParts(
 	r io.ReadSeeker,
 	init *fmp4.Init,
 ) (time.Duration, error) {
-	const (
-		trunDataOffsetPresent  = 0x001
-		trunDurationPresent    = 0x100
-		trunSizePresent        = 0x200
-		trunSampleFlagsPresent = 0x400
-		trunPTSOffsetPresent   = 0x800
-
-		trunRequiredFlags = trunDataOffsetPresent | trunDurationPresent | trunSizePresent
-		trunOptionalFlags = trunSampleFlagsPresent | trunPTSOffsetPresent
-	)
-
 	fileEnd, err := r.Seek(0, io.SeekEnd)
 	if err != nil {
 		return 0, err
@@ -302,9 +291,34 @@ func segmentFMP4ReadDurationFromParts(
 		return 0, fmt.Errorf("no moof boxes found")
 	}
 
+	return segmentFMP4ReadMoofDuration(r, init, lastValidMoofPos, lastValidMoofSize, lastValidMdatSize)
+}
+
+// segmentFMP4ReadMoofDuration returns the end time of the complete part whose moof box
+// starts at moofPos and is followed by an mdat box of mdatSize bytes.
+func segmentFMP4ReadMoofDuration(
+	r io.ReadSeeker,
+	init *fmp4.Init,
+	lastValidMoofPos int64,
+	lastValidMoofSize int64,
+	lastValidMdatSize int64,
+) (time.Duration, error) {
+	const (
+		trunDataOffsetPresent  = 0x001
+		trunDurationPresent    = 0x100
+		trunSizePresent        = 0x200
+		trunSampleFlagsPresent = 0x400
+		trunPTSOffsetPresent   = 0x800
+
+		trunRequiredFlags = trunDataOffsetPresent | trunDurationPresent | trunSizePresent
+		trunOptionalFlags = trunSampleFlagsPresent | trunPTSOffsetPresent
+	)
+
+	buf := make([]byte, 8)
+
 	// open last moof
 
-	_, err = r.Seek(lastValidMoofPos+8, io.SeekStart)
+	_, err := r.Seek(lastValidMoofPos+8, io.SeekStart)
 	if err != nil {
 		return 0, err
 	}
@@ -474,9 +488,13 @@ func SegmentFMP4ReadHeaderAndDuration(
 	}
 
 	// if duration is not present in the header, compute it
-	// by parsing each part
+	// from the last part, found from the end of the file,
+	// or by parsing each part
 	if duration == 0 {
-		duration, err = segmentFMP4ReadDurationFromParts(ctx, f, init)
+		duration, err = segmentFMP4ReadDurationFromTail(ctx, f, init)
+		if err != nil && ctx.Err() == nil {
+			duration, err = segmentFMP4ReadDurationFromParts(ctx, f, init)
+		}
 		if err != nil {
 			return nil, 0, err
 		}
