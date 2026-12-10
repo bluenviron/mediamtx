@@ -117,7 +117,7 @@ func (c *Cleaner) processPath(now time.Time, pathName string) error {
 		return err
 	}
 
-	c.deleteEmptyDirs(pathConf)
+	c.deleteEmptyDirs(pathName, pathConf)
 
 	return nil
 }
@@ -137,9 +137,11 @@ func (c *Cleaner) deleteExpiredSegments(now time.Time, pathName string, pathConf
 	return nil
 }
 
-func (c *Cleaner) deleteEmptyDirs(pathConf *conf.Path) {
-	recordPath := strings.ReplaceAll(pathConf.RecordPath, "%path", pathConf.Name)
+func (c *Cleaner) deleteEmptyDirs(pathName string, pathConf *conf.Path) {
+	recordPath := strings.ReplaceAll(pathConf.RecordPath, "%path", pathName)
 	commonPath := recordstore.CommonPath(recordPath)
+
+	var dirs []string
 
 	filepath.WalkDir(commonPath, func(fpath string, info fs.DirEntry, err error) error { //nolint:errcheck
 		if err != nil {
@@ -147,9 +149,13 @@ func (c *Cleaner) deleteEmptyDirs(pathConf *conf.Path) {
 		}
 
 		if info.IsDir() {
-			os.Remove(fpath)
+			dirs = append(dirs, fpath)
 		}
 
 		return nil
 	})
+
+	for i := len(dirs) - 1; i >= 0; i-- {
+		os.Remove(dirs[i])
+	}
 }
