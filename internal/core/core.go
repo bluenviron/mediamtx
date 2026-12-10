@@ -78,6 +78,13 @@ func formatConfPaths(paths []string) []string {
 	return list
 }
 
+func optionalPermissions(perms *[]conf.AuthInternalUserPermission) []conf.AuthInternalUserPermission {
+	if perms == nil {
+		return nil
+	}
+	return *perms
+}
+
 func optionalAllowOrigins(origins *[]string) []string {
 	if origins == nil {
 		return nil
@@ -635,11 +642,11 @@ func (p *Core) createResources(initial bool) error {
 			InternalUsers:       p.conf.AuthInternalUsers,
 			HTTPAddress:         p.conf.AuthHTTPAddress,
 			HTTPFingerprint:     p.conf.AuthHTTPFingerprint,
-			HTTPExclude:         p.conf.AuthHTTPExclude,
+			HTTPExclude:         optionalPermissions(p.conf.AuthHTTPExclude),
 			JWTJWKS:             p.conf.AuthJWTJWKS,
 			JWTJWKSFingerprint:  p.conf.AuthJWTJWKSFingerprint,
 			JWTClaimKey:         p.conf.AuthJWTClaimKey,
-			JWTExclude:          p.conf.AuthJWTExclude,
+			JWTExclude:          optionalPermissions(p.conf.AuthJWTExclude),
 			JWTInHTTPQuery:      p.conf.AuthJWTInHTTPQuery,
 			JWTIssuer:           p.conf.AuthJWTIssuer,
 			JWTAudience:         p.conf.AuthJWTAudience,

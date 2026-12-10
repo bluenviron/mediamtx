@@ -10,8 +10,10 @@ import (
 
 // Parameter is a parameter of a control message.
 // spec:
-// * draft-17, section 9.3
-// * draft-18/19, section 10.2
+// - draft-16, section 9.2
+// - draft-17, section 9.3
+// - draft-18/19/20, section 10.2
+// - draft-21/22, section 9.20
 type Parameter interface {
 	isParameter()
 	paramType() uint64
@@ -21,6 +23,11 @@ type Parameter interface {
 }
 
 // Parameters is a list of parameters.
+// spec:
+// - draft-16, section 9.2
+// - draft-17, section 9.3
+// - draft-18/19/20, section 10.2
+// - draft-21/22, section 9.20
 type Parameters []Parameter
 
 // Unmarshal decodes parameters. Returns the number of bytes consumed.

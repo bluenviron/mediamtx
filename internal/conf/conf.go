@@ -20,6 +20,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/conf/env"
 	"github.com/bluenviron/mediamtx/internal/conf/yamlwrapper"
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 )
 
 // ErrPathNotFound is returned when a path is not found.
@@ -292,19 +293,19 @@ type Conf struct {
 	RunOnDisconnect     string          `json:"runOnDisconnect"`
 
 	// Authentication
-	AuthMethod                AuthMethod                   `json:"authMethod"`
-	AuthInternalUsers         []AuthInternalUser           `json:"authInternalUsers"`
-	AuthHTTPAddress           string                       `json:"authHTTPAddress"`
-	ExternalAuthenticationURL *string                      `json:"externalAuthenticationURL,omitempty" deprecated:"true"`
-	AuthHTTPFingerprint       string                       `json:"authHTTPFingerprint"`
-	AuthHTTPExclude           []AuthInternalUserPermission `json:"authHTTPExclude"`
-	AuthJWTJWKS               string                       `json:"authJWTJWKS"`
-	AuthJWTJWKSFingerprint    string                       `json:"authJWTJWKSFingerprint"`
-	AuthJWTClaimKey           string                       `json:"authJWTClaimKey"`
-	AuthJWTExclude            []AuthInternalUserPermission `json:"authJWTExclude"`
-	AuthJWTInHTTPQuery        *bool                        `json:"authJWTInHTTPQuery,omitempty" deprecated:"true"`
-	AuthJWTIssuer             string                       `json:"authJWTIssuer"`
-	AuthJWTAudience           string                       `json:"authJWTAudience"`
+	AuthMethod                AuthMethod                    `json:"authMethod"`
+	AuthInternalUsers         []AuthInternalUser            `json:"authInternalUsers"`
+	AuthHTTPAddress           string                        `json:"authHTTPAddress"`
+	ExternalAuthenticationURL *string                       `json:"externalAuthenticationURL,omitempty" deprecated:"true"`
+	AuthHTTPFingerprint       string                        `json:"authHTTPFingerprint"`
+	AuthHTTPExclude           *[]AuthInternalUserPermission `json:"authHTTPExclude,omitempty" deprecated:"true"`
+	AuthJWTJWKS               string                        `json:"authJWTJWKS"`
+	AuthJWTJWKSFingerprint    string                        `json:"authJWTJWKSFingerprint"`
+	AuthJWTClaimKey           string                        `json:"authJWTClaimKey"`
+	AuthJWTExclude            *[]AuthInternalUserPermission `json:"authJWTExclude,omitempty" deprecated:"true"`
+	AuthJWTInHTTPQuery        *bool                         `json:"authJWTInHTTPQuery,omitempty" deprecated:"true"`
+	AuthJWTIssuer             string                        `json:"authJWTIssuer"`
+	AuthJWTAudience           string                        `json:"authJWTAudience"`
 
 	// Control API
 	API               bool       `json:"api"`
@@ -1125,9 +1126,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 			return fmt.Errorf("'authHTTPAddress' is empty")
 		}
 
-		if conf.AuthHTTPAddress != "" &&
-			!strings.HasPrefix(conf.AuthHTTPAddress, "http://") &&
-			!strings.HasPrefix(conf.AuthHTTPAddress, "https://") {
+		if _, err := httpp.ParseURL(conf.AuthHTTPAddress); err != nil {
 			return fmt.Errorf("'externalAuthenticationURL' must be a HTTP URL")
 		}
 
@@ -1136,15 +1135,21 @@ func (conf *Conf) validate(l logger.Writer) error {
 			return fmt.Errorf("'authJWTJWKS' is empty")
 		}
 
-		if conf.AuthJWTJWKS != "" &&
-			!strings.HasPrefix(conf.AuthJWTJWKS, "http://") &&
-			!strings.HasPrefix(conf.AuthJWTJWKS, "https://") {
+		if _, err := httpp.ParseURL(conf.AuthJWTJWKS); err != nil {
 			return fmt.Errorf("'authJWTJWKS' must be a HTTP URL")
 		}
 
 		if conf.AuthJWTClaimKey == "" {
 			return fmt.Errorf("'authJWTClaimKey' is empty")
 		}
+	}
+
+	if conf.AuthHTTPExclude != nil {
+		l.Log(logger.Warn, "parameter 'authHTTPExclude' is deprecated and will be removed in a future release")
+	}
+
+	if conf.AuthJWTExclude != nil {
+		l.Log(logger.Warn, "parameter 'authJWTExclude' is deprecated and will be removed in a future release")
 	}
 
 	if conf.AuthJWTInHTTPQuery != nil {

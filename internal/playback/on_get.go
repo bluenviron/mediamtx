@@ -15,6 +15,7 @@ import (
 
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 	"github.com/bluenviron/mediamtx/internal/recordstore"
 )
 
@@ -207,6 +208,11 @@ func (s *Server) onGet(ctx *gin.Context) {
 		}
 		return
 	}
+
+	// browsers stop reading when they have buffered enough data
+	// and resume when they need more.
+	// Write timeout needs to be disabled.
+	httpp.DisableWriteTimeout(ctx.Writer)
 
 	err = seekAndMux(ctx.Request.Context(), pathConf.RecordFormat, segments, start, duration, m)
 	if err != nil {
