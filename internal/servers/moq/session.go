@@ -479,7 +479,17 @@ func (s *session) refuseRequest(wstream *conn.ControlStream, err error) error {
 		return writeErr
 	}
 
-	return wstream.Close()
+	err = wstream.Close()
+	if err != nil {
+		return err
+	}
+
+	// Read until the client closes its side, otherwise the stream is never released
+	// and counts against the limit of concurrent streams.
+	wstream.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
+	wstream.Drain()                                                       //nolint:errcheck
+
+	return nil
 }
 
 func (s *session) rejectRequest(wstream *conn.ControlStream, code controlmessage.RequestErrorCode, err error) error {

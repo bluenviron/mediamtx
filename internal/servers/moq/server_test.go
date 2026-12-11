@@ -1427,22 +1427,25 @@ func TestServerRefuseUnsupportedRequest(t *testing.T) {
 	_, err = setupWriter.Write(controlmessage.Setup{Path: "/teststream"}.Marshal(version.Draft22))
 	require.NoError(t, err)
 
-	// two requests in a row: the first refusal must not end the session.
-	for _, requestID := range []byte{0, 2} {
+	// refusals must not end the session, and must release their stream.
+	// 101 requests exceed the default limit of concurrent incoming streams (100).
+	for i := range 101 {
 		bidi, err2 := c.OpenStreamSync(ctx)
 		require.NoError(t, err2)
 
 		_, err2 = bidi.Write([]byte{
 			0x50,       // type = SUBSCRIBE_NAMESPACE
-			0x00, 0x03, // length = 3
-			requestID, // Request ID
-			0x00,      // Track Namespace Prefix = empty
-			0x00,      // Number of Parameters = 0
+			0x00, 0x04, // length = 4
+			0x80, byte(i * 2), // Request ID
+			0x00, // Track Namespace Prefix = empty
+			0x00, // Number of Parameters = 0
 		})
 		require.NoError(t, err2)
 
 		msg, err2 := controlmessage.Read(bidi, version.Draft22)
 		require.NoError(t, err2)
 		require.Equal(t, controlmessage.RequestErrorCodeNotSupported, msg.(*controlmessage.RequestError).Code)
+
+		require.NoError(t, bidi.Close())
 	}
 }
