@@ -305,8 +305,9 @@ func (m *Manager) authenticateHTTP(req *Request, token string) (*Result, error) 
 	defer tr.CloseIdleConnections()
 
 	httpClient := &http.Client{
-		Timeout:   m.ReadTimeout,
-		Transport: m.wrapTransport(tr),
+		Timeout:       m.ReadTimeout,
+		Transport:     m.wrapTransport(tr),
+		CheckRedirect: httpp.CheckRedirect,
 	}
 
 	httpRes, err := httpClient.Post(m.HTTPAddress, "application/json", bytes.NewReader(enc))
@@ -402,8 +403,9 @@ func (m *Manager) pullJWTJWKS() (jwt.Keyfunc, error) {
 		defer tr.CloseIdleConnections()
 
 		httpClient := &http.Client{
-			Timeout:   m.ReadTimeout,
-			Transport: m.wrapTransport(tr),
+			Timeout:       m.ReadTimeout,
+			Transport:     m.wrapTransport(tr),
+			CheckRedirect: httpp.CheckRedirect,
 		}
 
 		res, err := httpClient.Get(m.JWTJWKS)

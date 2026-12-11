@@ -14,6 +14,7 @@ import (
 
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/defs"
+	"github.com/bluenviron/mediamtx/internal/logger"
 	pwebrtc "github.com/bluenviron/mediamtx/internal/protocols/webrtc"
 	"github.com/bluenviron/mediamtx/internal/staticsources/webrtc"
 	"github.com/bluenviron/mediamtx/internal/test"
@@ -155,4 +156,48 @@ func TestSource(t *testing.T) {
 
 	// the source must be listening on ReloadConf
 	reloadConf <- nil
+}
+
+type unreachableParent struct {
+	t *testing.T
+}
+
+func (*unreachableParent) Log(logger.Level, string, ...any) {}
+
+func (p *unreachableParent) SetReady(
+	defs.PathSourceStaticSetReadyReq,
+) defs.PathSourceStaticSetReadyRes {
+	p.t.Error("should not happen")
+	return defs.PathSourceStaticSetReadyRes{}
+}
+
+func (p *unreachableParent) SetNotReady(defs.PathSourceStaticSetNotReadyReq) {
+	p.t.Error("should not happen")
+}
+
+func TestSourceInvalidResolvedSource(t *testing.T) {
+	for _, ca := range []struct {
+		name        string
+		source      string
+		expectedErr string
+	}{
+		{"unsupported scheme", "http://localhost:9003/my/resource", "unsupported scheme"},
+		{"uppercase scheme", "WHEP://localhost:9003/my/resource", "unsupported scheme"},
+		{"missing hostname", "whep:///my/resource", "missing hostname"},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			so := &webrtc.Source{
+				ReadTimeout: conf.Duration(10 * time.Second),
+				Parent:      &unreachableParent{t: t},
+			}
+
+			err := so.Run(defs.StaticSourceRunParams{
+				Context:        context.Background(),
+				ResolvedSource: ca.source,
+				Conf:           &conf.Path{},
+				ReloadConf:     make(chan *conf.Path),
+			})
+			require.EqualError(t, err, ca.expectedErr)
+		})
+	}
 }
