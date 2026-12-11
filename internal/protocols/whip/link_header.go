@@ -59,6 +59,7 @@ func readQuotedCredential(v string) (string, string, bool) {
 type LinkHeader []webrtc.ICEServer
 
 // Unmarshal decodes a link header.
+// Errors never include header values, since they may contain credentials.
 func (lh *LinkHeader) Unmarshal(hdr []string) error {
 	*lh = make([]webrtc.ICEServer, len(hdr))
 
@@ -66,13 +67,13 @@ func (lh *LinkHeader) Unmarshal(hdr []string) error {
 		var ok bool
 		li, ok = strings.CutPrefix(li, "<")
 		if !ok {
-			return fmt.Errorf("invalid link header: '%s'", li)
+			return fmt.Errorf("invalid link header %d: missing '<'", i)
 		}
 
 		var url string
 		url, li, ok = strings.Cut(li, `>; rel="ice-server"`)
 		if !ok {
-			return fmt.Errorf("invalid link header: '<%s'", hdr[i])
+			return fmt.Errorf("invalid link header %d: invalid URL or rel", i)
 		}
 
 		s := webrtc.ICEServer{
@@ -82,27 +83,27 @@ func (lh *LinkHeader) Unmarshal(hdr []string) error {
 		if li != "" {
 			li, ok = strings.CutPrefix(li, `; username=`)
 			if !ok {
-				return fmt.Errorf("invalid link header: '<%s'", li)
+				return fmt.Errorf("invalid link header %d: missing username", i)
 			}
 
 			s.Username, li, ok = readQuotedCredential(li)
 			if !ok || s.Username == "" {
-				return fmt.Errorf("invalid link header: '<%s'", li)
+				return fmt.Errorf("invalid link header %d: invalid username", i)
 			}
 
 			li, ok = strings.CutPrefix(li, `; credential=`)
 			if !ok {
-				return fmt.Errorf("invalid link header: '<%s'", li)
+				return fmt.Errorf("invalid link header %d: missing credential", i)
 			}
 
 			s.Credential, li, ok = readQuotedCredential(li)
 			if !ok {
-				return fmt.Errorf("invalid link header: '<%s'", li)
+				return fmt.Errorf("invalid link header %d: invalid credential", i)
 			}
 
 			li, ok = strings.CutPrefix(li, `; credential-type="password"`)
 			if !ok || li != "" {
-				return fmt.Errorf("invalid link header: '<%s'", li)
+				return fmt.Errorf("invalid link header %d: invalid credential-type", i)
 			}
 
 			s.CredentialType = webrtc.ICECredentialTypePassword

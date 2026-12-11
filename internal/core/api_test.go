@@ -158,7 +158,11 @@ func TestAPIPathsList(t *testing.T) {
 		require.NoError(t, err)
 
 		var out pathList
-		httpRequest(t, hc, http.MethodGet, "http://localhost:9997/v3/paths/list", nil, &out)
+		require.Eventually(t, func() bool {
+			out = pathList{}
+			httpRequest(t, hc, http.MethodGet, "http://localhost:9997/v3/paths/list", nil, &out)
+			return len(out.Items) == 1 && out.Items[0].InboundBytes != 0
+		}, 5*time.Second, 50*time.Millisecond)
 		require.Equal(t, pathList{
 			ItemCount: 1,
 			PageCount: 1,
@@ -280,7 +284,7 @@ func TestAPIPathsList(t *testing.T) {
 		p, ok := newInstance(t, "api: yes\n"+
 			"paths:\n"+
 			"  mypath:\n"+
-			"    source: http://127.0.0.1:1234/mypath\n"+
+			"    source: hls://127.0.0.1:1234/mypath\n"+
 			"    sourceOnDemand: yes\n")
 		require.Equal(t, true, ok)
 		defer p.Close()
@@ -770,6 +774,8 @@ func TestAPIProtocolListGet(t *testing.T) {
 							"remoteAddr":                     out1.(map[string]any)["items"].([]any)[0].(map[string]any)["remoteAddr"],
 							"state":                          "publish",
 							"transport":                      "UDP",
+							"transportProtocol":              "UDP",
+							"transportProfile":               "AVP",
 							"profile":                        "AVP",
 							"rtpPacketsReceived":             float64(0),
 							"rtpPacketsSent":                 float64(0),
@@ -833,6 +839,8 @@ func TestAPIProtocolListGet(t *testing.T) {
 							"remoteAddr":                     out1.(map[string]any)["items"].([]any)[0].(map[string]any)["remoteAddr"],
 							"state":                          "publish",
 							"transport":                      "UDP",
+							"transportProtocol":              "UDP",
+							"transportProfile":               "SAVP",
 							"profile":                        "SAVP",
 							"rtpPacketsReceived":             float64(0),
 							"rtpPacketsSent":                 float64(0),
@@ -1599,7 +1607,7 @@ func TestAPIConfigInternalUsers(t *testing.T) {
 	internalUserRequest(t, client, http.MethodPatch, "patch/"+id.String(), map[string]any{
 		"user": "bob", "pass": "<redacted>",
 	}, http.StatusOK)
-	require.Equal(t, conf.Credential("secret"), p.conf.AuthInternalUsers[2].Pass)
+	require.Equal(t, conf.HashableCredential("secret"), p.conf.AuthInternalUsers[2].Pass)
 	_, authErr := p.authManager.Authenticate(&auth.Request{
 		Action:      conf.AuthActionAPI,
 		IP:          net.ParseIP("127.0.0.1"),
@@ -1612,7 +1620,7 @@ func TestAPIConfigInternalUsers(t *testing.T) {
 	internalUserRequest(t, client, http.MethodPost, "replace/"+id.String(), map[string]any{
 		"user": "carol", "pass": "<redacted>", "permissions": []any{map[string]any{"action": "api"}},
 	}, http.StatusOK)
-	require.Equal(t, conf.Credential("secret"), p.conf.AuthInternalUsers[2].Pass)
+	require.Equal(t, conf.HashableCredential("secret"), p.conf.AuthInternalUsers[2].Pass)
 	require.Equal(t, "carol", internalUserRequest(t, client, http.MethodGet, "get/"+id.String(), nil,
 		http.StatusOK)["user"])
 
@@ -1704,6 +1712,9 @@ func TestAPIConfigInternalUsersDeprecatedCredentials(t *testing.T) {
 	client := &http.Client{Transport: tr}
 
 	id := uuid.New().String()
+	internalUserRequest(t, client, http.MethodGet, "list", nil, http.StatusBadRequest)
+	internalUserRequest(t, client, http.MethodGet, "get/"+id, nil, http.StatusBadRequest)
+
 	user := map[string]any{"user": "new", "pass": "password"}
 	internalUserRequest(t, client, http.MethodPost, "add", user, http.StatusBadRequest)
 	internalUserRequest(t, client, http.MethodPatch, "patch/"+id, user, http.StatusNotFound)

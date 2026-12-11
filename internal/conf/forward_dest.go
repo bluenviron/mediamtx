@@ -2,7 +2,6 @@ package conf
 
 import (
 	"fmt"
-	"net/url"
 	"strings"
 )
 
@@ -14,39 +13,52 @@ type ForwardDest struct {
 	WHIPBearerToken string       `json:"whipBearerToken"`
 }
 
-func validateForwardDest(dest string) (*url.URL, error) {
-	replaced := strings.ReplaceAll(dest, "$MTX_PATH", "path")
-
-	return validateURL(replaced)
-}
-
-// Validate validates the configuration.
-func (p *ForwardDest) Validate() error {
+func (p *ForwardDest) validate() error {
 	if p.Dest == "" {
 		return fmt.Errorf("destination is empty")
 	}
 
-	err := checkNotRedacted("whipBearerToken", p.WHIPBearerToken)
-	if err != nil {
-		return err
+	if err := checkNotRedacted(p.WHIPBearerToken); err != nil {
+		return fmt.Errorf("'whipBearerToken' %w", err)
 	}
 
-	err = checkURLNotRedacted("dest", p.Dest)
-	if err != nil {
-		return err
+	if err := checkURLNotRedacted(p.Dest); err != nil {
+		return fmt.Errorf("'dest' %w", err)
 	}
 
-	u, err := validateForwardDest(p.Dest)
-	if err != nil {
-		return err
-	}
+	dest := strings.ReplaceAll(p.Dest, "$MTX_PATH", "path")
+	dest = replaceURLPlaceholders(dest)
 
-	switch u.Scheme {
-	case "rtmp", "rtmps", "rtsp", "rtsps", "srt", "moqt", "whip", "whips":
+	switch {
+	case strings.HasPrefix(p.Dest, "srt://"):
+		err := srtValidateURL(dest)
+		if err != nil {
+			return fmt.Errorf("'dest': %w", err)
+		}
+
+	case strings.HasPrefix(p.Dest, "rtsp://"), strings.HasPrefix(p.Dest, "rtsps://"),
+		strings.HasPrefix(p.Dest, "rtsp+http://"), strings.HasPrefix(p.Dest, "rtsps+http://"),
+		strings.HasPrefix(p.Dest, "rtsp+ws://"), strings.HasPrefix(p.Dest, "rtsps+ws://"):
+		_, err := rtspValidateURL(dest, true)
+		if err != nil {
+			return fmt.Errorf("'dest': %w", err)
+		}
+
+	case strings.HasPrefix(p.Dest, "rtmp://"), strings.HasPrefix(p.Dest, "rtmps://"),
+		strings.HasPrefix(p.Dest, "moqt://"):
+		_, err := validateURL(dest)
+		if err != nil {
+			return fmt.Errorf("'dest': %w", err)
+		}
+
+	case strings.HasPrefix(p.Dest, "whip://"), strings.HasPrefix(p.Dest, "whips://"):
+		_, err := webrtcValidateURL(dest)
+		if err != nil {
+			return fmt.Errorf("'dest': %w", err)
+		}
+
 	default:
-		return fmt.Errorf(
-			"unsupported scheme '%s', supported ones are rtmp, rtmps, rtsp, rtsps, srt, moqt, whip and whips",
-			u.Scheme)
+		return fmt.Errorf("unsupported scheme in dest")
 	}
 
 	return nil

@@ -18,6 +18,8 @@ import (
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
+	"github.com/bluenviron/mediamtx/internal/protocols/srt"
 )
 
 var (
@@ -51,62 +53,143 @@ func IsValidPathName(name string) error {
 		}
 	}
 
+	// prevent aliasing, since the file system collapses repeated slashes
+	if strings.Contains(name, "//") {
+		return fmt.Errorf("can't contain consecutive slashes")
+	}
+
 	return nil
 }
 
 func checkSRTPassphrase(passphrase string) error {
-	switch {
-	case len(passphrase) < 10 || len(passphrase) > 79:
+	if passphrase != "" && (len(passphrase) < 10 || len(passphrase) > 79) {
 		return fmt.Errorf("must be between 10 and 79 characters")
-
-	default:
-		return nil
 	}
+	return nil
 }
 
-func checkRedirect(v string) error {
-	if strings.HasPrefix(v, "/") {
-		err := IsValidPathName(v[1:])
-		if err != nil {
-			return fmt.Errorf("'%s': %w", v, err)
-		}
-	} else {
-		_, err := base.ParseURL(v)
-		if err != nil {
-			return fmt.Errorf("'%s' is not a valid RTSP URL", v)
-		}
+func checkRedirect(target string) error {
+	if strings.HasPrefix(target, "/") {
+		return IsValidPathName(target[1:])
+	}
+
+	u, err := rtspValidateURL(target, false)
+	if err != nil {
+		return fmt.Errorf("not a valid RTSP URL")
+	}
+
+	if u.User != nil {
+		return fmt.Errorf("RTSP redirect URLs must not contain a username or password")
 	}
 
 	return nil
 }
 
-func validateURL(source string) (*url.URL, error) {
+func replaceURLPlaceholders(source string) string {
 	s := reSourcePlaceholderPort.ReplaceAllString(source, ":1935")
-	s = reSourcePlaceholder.ReplaceAllString(s, "abc")
+	return reSourcePlaceholder.ReplaceAllString(s, "abc")
+}
 
-	u, err := url.Parse(s)
-	if err != nil {
-		return nil, fmt.Errorf("'%s' is not a valid URL", source)
+func checkUserInfo(user *url.Userinfo) error {
+	if user == nil {
+		return nil
 	}
 
-	if u.Scheme == "" || u.Host == "" {
-		return nil, fmt.Errorf("'%s' is not a valid URL", source)
+	// An explicitly empty password ("user:@host") is valid and is required
+	// by some legacy devices, whose password cannot be set (#395).
+	// A missing password ("user@host") or a missing username (":pass@host")
+	// is most probably a typo and is rejected.
+	pass, passSet := user.Password()
+	switch {
+	case user.Username() != "" && !passSet:
+		return fmt.Errorf("username was provided but password is missing; " +
+			"if the password is intentionally empty, use 'user:@host'")
+	case user.Username() == "" && pass != "":
+		return fmt.Errorf("password was provided but username is missing")
 	}
 
-	if u.User != nil {
-		// An explicitly empty password ("user:@host") is valid and is required
-		// by some legacy devices, whose password cannot be set (#395).
-		// A missing password ("user@host") or a missing username (":pass@host")
-		// is most probably a typo and is rejected.
-		pass, passSet := u.User.Password()
-		user := u.User.Username()
-		switch {
-		case user != "" && !passSet:
-			return nil, fmt.Errorf("username was provided but password is missing; " +
-				"if the password is intentionally empty, use 'user:@host'")
-		case user == "" && pass != "":
-			return nil, fmt.Errorf("password was provided but username is missing")
+	return nil
+}
+
+func webrtcToHTTP(source string) (string, error) {
+	for _, m := range [][2]string{
+		{"whep://", "http://"},
+		{"wheps://", "https://"},
+		{"whip://", "http://"},
+		{"whips://", "https://"},
+	} {
+		if rest, ok := strings.CutPrefix(source, m[0]); ok {
+			return m[1] + rest, nil
 		}
+	}
+
+	return "", fmt.Errorf("unsupported scheme")
+}
+
+func webrtcValidateURL(source string) (*url.URL, error) {
+	httpSource, err := webrtcToHTTP(source)
+	if err != nil {
+		return nil, err
+	}
+
+	u, err := httpp.ParseURL(httpSource)
+	if err != nil {
+		return nil, err
+	}
+
+	err = checkUserInfo(u.User)
+	if err != nil {
+		return nil, err
+	}
+
+	return u, nil
+}
+
+func validateURL(source string) (*url.URL, error) {
+	u, err := url.Parse(source)
+	if err != nil {
+		return nil, fmt.Errorf("not a valid URL")
+	}
+
+	if u.Hostname() == "" {
+		return nil, fmt.Errorf("hostname is empty")
+	}
+
+	err = checkUserInfo(u.User)
+	if err != nil {
+		return nil, err
+	}
+
+	return u, nil
+}
+
+func srtValidateURL(source string) error {
+	var u srt.URL
+	return u.Parse(source)
+}
+
+func rtspValidateURL(source string, allowTunnels bool) (*base.URL, error) {
+	if allowTunnels {
+		switch {
+		case strings.HasPrefix(source, "rtsp+http://"):
+			source = "rtsp://" + strings.TrimPrefix(source, "rtsp+http://")
+		case strings.HasPrefix(source, "rtsps+http://"):
+			source = "rtsps://" + strings.TrimPrefix(source, "rtsps+http://")
+		case strings.HasPrefix(source, "rtsp+ws://"):
+			source = "rtsp://" + strings.TrimPrefix(source, "rtsp+ws://")
+		case strings.HasPrefix(source, "rtsps+ws://"):
+			source = "rtsps://" + strings.TrimPrefix(source, "rtsps+ws://")
+		}
+	}
+
+	u, err := base.ParseURL(source)
+	if err != nil {
+		return nil, fmt.Errorf("not a valid URL")
+	}
+
+	err = checkUserInfo(u.User)
+	if err != nil {
+		return nil, err
 	}
 
 	return u, nil
@@ -218,6 +301,8 @@ type Path struct {
 	Regexp *regexp.Regexp `json:"-"`    // filled by Validate()
 	Name   string         `json:"name"` // filled by Validate()
 
+	// Groups are the ones of mediamtx.yml, in that order.
+
 	// General
 	Source                     string   `json:"source"`
 	SourceFingerprint          string   `json:"sourceFingerprint"`
@@ -249,12 +334,12 @@ type Path struct {
 	RecordDeleteAfter     Duration     `json:"recordDeleteAfter"`
 
 	// Authentication (deprecated)
-	PublishUser *Credential `json:"publishUser,omitempty" deprecated:"true"`
-	PublishPass *Credential `json:"publishPass,omitempty" deprecated:"true"`
-	PublishIPs  *IPNetworks `json:"publishIPs,omitempty" deprecated:"true"`
-	ReadUser    *Credential `json:"readUser,omitempty" deprecated:"true"`
-	ReadPass    *Credential `json:"readPass,omitempty" deprecated:"true"`
-	ReadIPs     *IPNetworks `json:"readIPs,omitempty" deprecated:"true"`
+	PublishUser *HashableCredential `json:"publishUser,omitempty" deprecated:"true"`
+	PublishPass *HashableCredential `json:"publishPass,omitempty" deprecated:"true"`
+	PublishIPs  *IPNetworks         `json:"publishIPs,omitempty" deprecated:"true"`
+	ReadUser    *HashableCredential `json:"readUser,omitempty" deprecated:"true"`
+	ReadPass    *HashableCredential `json:"readPass,omitempty" deprecated:"true"`
+	ReadIPs     *IPNetworks         `json:"readIPs,omitempty" deprecated:"true"`
 
 	// Publisher source
 	OverridePublisher        bool   `json:"overridePublisher"`
@@ -431,11 +516,14 @@ func (pconf *Path) setDefaults() {
 	pconf.RunOnDemandCloseAfter = 10 * Duration(time.Second)
 }
 
-func newPath(defaults *Path, partial *OptionalPath) *Path {
-	pconf := &Path{}
-	copyStructFields(pconf, defaults)
-	copyStructFields(pconf, partial.Values)
-	return pconf
+func newPath(defaults *Path, partial *OptionalPath, l logger.Writer) *Path {
+	var overrides Path
+	copyStructFields(&overrides, partial.Values)
+	overrides.logDeprecations(l)
+
+	pconf := *defaults
+	copyStructFields(&pconf, partial.Values)
+	return &pconf
 }
 
 // Clone clones the configuration.
@@ -444,9 +532,402 @@ func (pconf Path) Clone() *Path {
 	return &cloned
 }
 
+func (pconf *Path) logDeprecations(l logger.Writer) {
+	switch {
+	case strings.HasPrefix(pconf.Source, "http://"):
+		l.Log(logger.Warn, "source 'http' is deprecated, use 'hls' instead")
+
+	case strings.HasPrefix(pconf.Source, "https://"):
+		l.Log(logger.Warn, "source 'https' is deprecated, use 'hlss' instead")
+
+	case strings.HasPrefix(pconf.Source, "unix+rtp://"):
+		l.Log(logger.Warn, "source 'unix+rtp' is deprecated due to intrinsic instability, use 'udp+rtp' instead")
+	}
+
+	if pconf.Fallback != nil {
+		l.Log(logger.Warn, "the 'fallback' feature is deprecated, use 'alwaysAvailable' instead")
+	}
+
+	if pconf.Playback != nil {
+		l.Log(logger.Warn, "parameter 'playback' is deprecated and has no effect")
+	}
+
+	if pconf.DisablePublisherOverride != nil {
+		l.Log(logger.Warn, "parameter 'disablePublisherOverride' is deprecated "+
+			"and has been replaced with 'overridePublisher'")
+	}
+
+	if pconf.SourceProtocol != nil {
+		l.Log(logger.Warn, "parameter 'sourceProtocol' is deprecated and has been replaced with 'rtspTransport'")
+	}
+
+	if pconf.SourceAnyPortEnable != nil {
+		l.Log(logger.Warn, "parameter 'sourceAnyPortEnable' is deprecated and has been replaced with 'rtspAnyPort'")
+	}
+
+	if pconf.RPICameraProfile != nil {
+		l.Log(logger.Warn, "parameter 'rpiCameraProfile' is deprecated"+
+			" and has been replaced with 'rpiCameraHardwareH264Profile'")
+	}
+
+	if pconf.RPICameraLevel != nil {
+		l.Log(logger.Warn, "parameter 'rpiCameraLevel' is deprecated"+
+			" and has been replaced with 'rpiCameraHardwareH264Level'")
+	}
+
+	if pconf.RPICameraHardwareH264Profile != nil {
+		l.Log(logger.Warn, "parameter 'rpiCameraHardwareH264Profile' is deprecated"+
+			" and has been replaced with 'rpiCameraH264Profile'")
+	}
+
+	if pconf.RPICameraHardwareH264Level != nil {
+		l.Log(logger.Warn, "parameter 'rpiCameraHardwareH264Level' is deprecated"+
+			" and has been replaced with 'rpiCameraH264Level'")
+	}
+
+	if pconf.RPICameraSoftwareH264Profile != nil {
+		l.Log(logger.Warn, "parameter 'rpiCameraSoftwareH264Profile' is deprecated"+
+			" and has been replaced with 'rpiCameraH264Profile'")
+	}
+
+	if pconf.RPICameraSoftwareH264Level != nil {
+		l.Log(logger.Warn, "parameter 'rpiCameraSoftwareH264Level' is deprecated"+
+			" and has been replaced with 'rpiCameraH264Level'")
+	}
+
+	if pconf.RPICameraJPEGQuality != nil {
+		l.Log(logger.Warn, "parameter 'rpiCameraJPEGQuality' is deprecated"+
+			" and has been replaced with 'rpiCameraMJPEGQuality'")
+	}
+
+	if pconf.RunOnReady != nil {
+		l.Log(logger.Warn, "parameter 'runOnReady' is deprecated and has been replaced with 'runOnAvailable'")
+	}
+
+	if pconf.RunOnReadyRestart != nil {
+		l.Log(logger.Warn, "parameter 'runOnReadyRestart' is deprecated and has been replaced with 'runOnAvailableRestart'")
+	}
+
+	if pconf.RunOnNotReady != nil {
+		l.Log(logger.Warn, "parameter 'runOnNotReady' is deprecated and has been replaced with 'runOnUnavailable'")
+	}
+}
+
+func (pconf *Path) validateShared(conf *Conf) error {
+	// Groups are the ones of mediamtx.yml, in that order,
+	// except for groups that depend on other ones.
+
+	// General
+
+	if err := checkURLNotRedacted(pconf.Source); err != nil {
+		return fmt.Errorf("'source' %w", err)
+	}
+
+	if err := checkNotRedacted(pconf.SRTReadPassphrase); err != nil {
+		return fmt.Errorf("'srtReadPassphrase' %w", err)
+	}
+
+	if err := checkSRTPassphrase(pconf.SRTReadPassphrase); err != nil {
+		return fmt.Errorf("invalid 'srtReadPassphrase': %w", err)
+	}
+
+	if pconf.Fallback != nil {
+		if err := checkRedirect(*pconf.Fallback); err != nil {
+			return fmt.Errorf("'fallback': %w", err)
+		}
+	}
+
+	// Always available
+
+	for _, track := range pconf.AlwaysAvailableTracks {
+		if err := track.validate(); err != nil {
+			return err
+		}
+	}
+
+	// Forward
+
+	if err := pconf.Forward.validate(); err != nil {
+		return fmt.Errorf("invalid 'forward': %w", err)
+	}
+
+	// Record
+
+	if !strings.Contains(pconf.RecordPath, "%path") {
+		return fmt.Errorf("'recordPath' must contain %%path")
+	}
+
+	if !strings.Contains(pconf.RecordPath, "%s") &&
+		(!strings.Contains(pconf.RecordPath, "%Y") ||
+			!strings.Contains(pconf.RecordPath, "%m") ||
+			!strings.Contains(pconf.RecordPath, "%d") ||
+			!strings.Contains(pconf.RecordPath, "%H") ||
+			!strings.Contains(pconf.RecordPath, "%M") ||
+			!strings.Contains(pconf.RecordPath, "%S")) {
+		return fmt.Errorf("'recordPath' must contain either %%s or %%Y %%m %%d %%H %%M %%S")
+	}
+
+	if conf.Playback && !strings.Contains(pconf.RecordPath, "%f") {
+		return fmt.Errorf("'recordPath' must contain %%f")
+	}
+
+	if pconf.RecordSegmentDuration > Duration(24*time.Hour) { // avoid overflowing DurationV0 of mvhd
+		return fmt.Errorf("maximum segment duration is 1 day")
+	}
+
+	// Publisher source
+
+	if err := checkNotRedacted(pconf.SRTPublishPassphrase); err != nil {
+		return fmt.Errorf("'srtPublishPassphrase' %w", err)
+	}
+
+	if err := checkSRTPassphrase(pconf.SRTPublishPassphrase); err != nil {
+		return fmt.Errorf("invalid 'srtPublishPassphrase': %w", err)
+	}
+
+	// RTSP source
+
+	ports := pconf.RTSPUDPSourcePortRange
+	if len(ports) != 2 {
+		return fmt.Errorf("'rtspUDPSourcePortRange' must contain exactly two ports")
+	}
+	if ports[0] == 0 || ports[0] > 65535 || ports[1] == 0 || ports[1] > 65535 {
+		return fmt.Errorf("'rtspUDPSourcePortRange' ports must be between 1 and 65535")
+	}
+	if ports[0] >= ports[1] {
+		return fmt.Errorf("'rtspUDPSourcePortRange' start port must be less than end port")
+	}
+
+	// WebRTC / WHEP source
+
+	if err := checkNotRedacted(pconf.WHEPBearerToken); err != nil {
+		return fmt.Errorf("'whepBearerToken' %w", err)
+	}
+
+	// Redirect source
+
+	if pconf.SourceRedirect != "" {
+		if err := checkRedirect(pconf.SourceRedirect); err != nil {
+			return fmt.Errorf("'sourceRedirect': %w", err)
+		}
+	}
+
+	// Raspberry Pi Camera source
+
+	if pconf.RPICameraWidth == 0 {
+		return fmt.Errorf("invalid 'rpiCameraWidth' value")
+	}
+
+	if pconf.RPICameraHeight == 0 {
+		return fmt.Errorf("invalid 'rpiCameraHeight' value")
+	}
+
+	switch pconf.RPICameraExposure {
+	case "normal", "short", "long", "custom":
+	default:
+		return fmt.Errorf("invalid 'rpiCameraExposure' value")
+	}
+
+	switch pconf.RPICameraAWB {
+	case "auto", "incandescent", "tungsten", "fluorescent", "indoor", "daylight", "cloudy", "custom":
+	default:
+		return fmt.Errorf("invalid 'rpiCameraAWB' value")
+	}
+
+	if len(pconf.RPICameraAWBGains) != 2 {
+		return fmt.Errorf("invalid 'rpiCameraAWBGains' value")
+	}
+
+	switch pconf.RPICameraDenoise {
+	case "off", "cdn_off", "cdn_fast", "cdn_hq":
+	default:
+		return fmt.Errorf("invalid 'rpiCameraDenoise' value")
+	}
+
+	switch pconf.RPICameraMetering {
+	case "centre", "spot", "matrix", "custom":
+	default:
+		return fmt.Errorf("invalid 'rpiCameraMetering' value")
+	}
+
+	switch pconf.RPICameraAfMode {
+	case "auto", "manual", "continuous":
+	default:
+		return fmt.Errorf("invalid 'rpiCameraAfMode' value")
+	}
+
+	switch pconf.RPICameraAfRange {
+	case "normal", "macro", "full":
+	default:
+		return fmt.Errorf("invalid 'rpiCameraAfRange' value")
+	}
+
+	switch pconf.RPICameraAfSpeed {
+	case "normal", "fast":
+	default:
+		return fmt.Errorf("invalid 'rpiCameraAfSpeed' value")
+	}
+
+	switch pconf.RPICameraCodec {
+	case "auto", "hardwareH264", "softwareH264", "mjpeg":
+	default:
+		return fmt.Errorf("supported codecs for a RPI Camera stream are auto, hardwareH264, softwareH264, mjpeg")
+	}
+
+	switch pconf.RPICameraH264Profile {
+	case "auto", "baseline", "main", "high":
+	default:
+		return fmt.Errorf("invalid 'rpiCameraH264Profile' value")
+	}
+
+	switch pconf.RPICameraH264Level {
+	case "4.0", "4.1", "4.2":
+	default:
+		return fmt.Errorf("invalid 'rpiCameraH264Level' value")
+	}
+
+	profile := pconf.RPICameraProfile
+	if profile == nil {
+		profile = pconf.RPICameraHardwareH264Profile
+	}
+	if profile != nil {
+		switch *profile {
+		case "baseline", "main", "high":
+		default:
+			return fmt.Errorf("invalid 'rpiCameraHardwareH264Profile' value")
+		}
+	}
+
+	level := pconf.RPICameraLevel
+	if level == nil {
+		level = pconf.RPICameraHardwareH264Level
+	}
+	if level != nil {
+		switch *level {
+		case "4.0", "4.1", "4.2":
+		default:
+			return fmt.Errorf("invalid 'rpiCameraHardwareH264Level' value")
+		}
+	}
+
+	if pconf.RPICameraSoftwareH264Profile != nil {
+		switch *pconf.RPICameraSoftwareH264Profile {
+		case "baseline", "main", "high":
+		default:
+			return fmt.Errorf("invalid 'rpiCameraSoftwareH264Profile' value")
+		}
+	}
+
+	if pconf.RPICameraSoftwareH264Level != nil {
+		switch *pconf.RPICameraSoftwareH264Level {
+		case "4.0", "4.1", "4.2":
+		default:
+			return fmt.Errorf("invalid 'rpiCameraSoftwareH264Level' value")
+		}
+	}
+
+	// Source-dependent checks
+
+	source := replaceURLPlaceholders(pconf.Source)
+
+	switch {
+	case pconf.Source == "publisher":
+
+	case strings.HasPrefix(pconf.Source, "rtsp://"),
+		strings.HasPrefix(pconf.Source, "rtsps://"),
+		strings.HasPrefix(pconf.Source, "rtsp+http://"),
+		strings.HasPrefix(pconf.Source, "rtsps+http://"),
+		strings.HasPrefix(pconf.Source, "rtsp+ws://"),
+		strings.HasPrefix(pconf.Source, "rtsps+ws://"):
+		if _, err := rtspValidateURL(source, true); err != nil {
+			return fmt.Errorf("'source': %w", err)
+		}
+
+	case strings.HasPrefix(pconf.Source, "rtmp://"), strings.HasPrefix(pconf.Source, "rtmps://"):
+		if _, err := validateURL(source); err != nil {
+			return fmt.Errorf("'source': %w", err)
+		}
+
+	case strings.HasPrefix(pconf.Source, "hls://"), strings.HasPrefix(pconf.Source, "hlss://"),
+		strings.HasPrefix(pconf.Source, "http://"), strings.HasPrefix(pconf.Source, "https://"):
+		if _, err := validateURL(source); err != nil {
+			return fmt.Errorf("'source': %w", err)
+		}
+
+	case strings.HasPrefix(pconf.Source, "udp://"), strings.HasPrefix(pconf.Source, "udp+mpegts://"):
+		u, err := validateURL(source)
+		if err != nil {
+			return fmt.Errorf("'source': %w", err)
+		}
+		if _, _, err = net.SplitHostPort(u.Host); err != nil {
+			return fmt.Errorf("'source': missing port")
+		}
+
+	case strings.HasPrefix(pconf.Source, "unix+mpegts://"):
+
+	case strings.HasPrefix(pconf.Source, "udp+rtp://"):
+		u, err := validateURL(source)
+		if err != nil {
+			return fmt.Errorf("'source': %w", err)
+		}
+		if _, _, err = net.SplitHostPort(u.Host); err != nil {
+			return fmt.Errorf("'source': missing port")
+		}
+
+	case strings.HasPrefix(pconf.Source, "unix+rtp://"):
+
+	case strings.HasPrefix(pconf.Source, "srt://"):
+		if err := srtValidateURL(source); err != nil {
+			return fmt.Errorf("'source': %w", err)
+		}
+
+	case strings.HasPrefix(pconf.Source, "moqt://"):
+		if _, err := validateURL(source); err != nil {
+			return fmt.Errorf("'source': %w", err)
+		}
+
+	case strings.HasPrefix(pconf.Source, "whep://"), strings.HasPrefix(pconf.Source, "wheps://"):
+		if _, err := webrtcValidateURL(source); err != nil {
+			return fmt.Errorf("'source': %w", err)
+		}
+
+	case pconf.Source == "redirect":
+
+	case pconf.Source == "rpiCamera":
+
+	default:
+		return fmt.Errorf("'source': unsupported source type")
+	}
+
+	return nil
+}
+
+func (pconf *Path) validateDefaults(conf *Conf) error {
+	if err := pconf.validateShared(conf); err != nil {
+		return err
+	}
+
+	// Authentication (deprecated)
+
+	if pconf.PublishPass != nil {
+		if err := checkNotRedacted(string(*pconf.PublishPass)); err != nil {
+			return fmt.Errorf("'pass' %w", err)
+		}
+	}
+
+	if pconf.ReadPass != nil {
+		if err := checkNotRedacted(string(*pconf.ReadPass)); err != nil {
+			return fmt.Errorf("'pass' %w", err)
+		}
+	}
+
+	return nil
+}
+
 func (pconf *Path) validate(
 	conf *Conf,
 	name string,
+	digest bool,
 	l logger.Writer,
 ) error {
 	pconf.Name = name
@@ -456,159 +937,169 @@ func (pconf *Path) validate(
 		pconf.Regexp = regexp.MustCompile("^.*$")
 
 	case name == "" || name[0] != '~': // normal path
-		err := IsValidPathName(name)
-		if err != nil {
+		if err := IsValidPathName(name); err != nil {
 			return fmt.Errorf("invalid path name '%s': %w", name, err)
 		}
 
 	default: // regular expression-based path
-		regexp, err := regexp.Compile(name[1:])
+		pattern, err := regexp.Compile(name[1:])
 		if err != nil {
 			return fmt.Errorf("invalid regular expression: %s", name[1:])
 		}
-		pconf.Regexp = regexp
+		pconf.Regexp = pattern
 	}
 
-	// common configuration errors
-
-	if pconf.SRTPublishPassphrase != "" && pconf.Source != "publisher" {
-		return fmt.Errorf("'srtPublishPassphase' can only be used when source is 'publisher'")
-	}
-
-	if pconf.Source != "redirect" && pconf.SourceRedirect != "" {
-		return fmt.Errorf("'sourceRedirect' is useless when source is not 'redirect'")
-	}
-
-	// General
-
-	for field, value := range map[string]string{
-		"srtReadPassphrase":    pconf.SRTReadPassphrase,
-		"srtPublishPassphrase": pconf.SRTPublishPassphrase,
-		"whepBearerToken":      pconf.WHEPBearerToken,
-	} {
-		err := checkNotRedacted(field, value)
-		if err != nil {
-			return err
-		}
-	}
-
-	if err := checkURLNotRedacted("source", pconf.Source); err != nil {
+	if err := pconf.validateShared(conf); err != nil {
 		return err
 	}
 
-	switch {
-	case pconf.Source == "publisher":
-		if pconf.DisablePublisherOverride != nil {
-			l.Log(logger.Warn, "parameter 'disablePublisherOverride' is deprecated "+
-				"and has been replaced with 'overridePublisher'")
-			pconf.OverridePublisher = !*pconf.DisablePublisherOverride
+	// Groups are the ones of mediamtx.yml, in that order,
+	// except for groups that depend on other ones.
+
+	// Always available
+
+	if pconf.AlwaysAvailable {
+		if pconf.Regexp != nil {
+			return fmt.Errorf("'alwaysAvailable' cannot be used in a path with a regular expression (or path 'all_others')")
 		}
 
-		if pconf.SRTPublishPassphrase != "" {
-			err := checkSRTPassphrase(pconf.SRTPublishPassphrase)
-			if err != nil {
-				return fmt.Errorf("invalid 'srtPublishPassphrase': %w", err)
+		if pconf.SourceOnDemand {
+			return fmt.Errorf("'sourceOnDemand' is not compatible with 'alwaysAvailable'")
+		}
+
+		if pconf.RunOnDemand != "" || pconf.RunOnUnDemand != "" {
+			return fmt.Errorf("'runOnDemand' and 'runOnUnDemand' cannot be used with 'alwaysAvailable'")
+		}
+
+		if pconf.AlwaysAvailableFile != "" {
+			if len(pconf.AlwaysAvailableTracks) != 0 {
+				return fmt.Errorf("'alwaysAvailableFile' and 'alwaysAvailableTracks' cannot be used together")
 			}
+
+			if err := checkAlwaysAvailableFile(pconf.AlwaysAvailableFile); err != nil {
+				return fmt.Errorf("invalid 'alwaysAvailableFile': %w", err)
+			}
+		} else if len(pconf.AlwaysAvailableTracks) == 0 {
+			return fmt.Errorf("'alwaysAvailableTracks' must contain at least one track")
 		}
 
-	case strings.HasPrefix(pconf.Source, "rtsp://") ||
-		strings.HasPrefix(pconf.Source, "rtsps://") ||
-		strings.HasPrefix(pconf.Source, "rtsp+http://") ||
-		strings.HasPrefix(pconf.Source, "rtsps+http://") ||
-		strings.HasPrefix(pconf.Source, "rtsp+ws://") ||
-		strings.HasPrefix(pconf.Source, "rtsps+ws://"):
-		_, err := validateURL(pconf.Source)
-		if err != nil {
+		if pconf.UseAbsoluteTimestamp {
+			return fmt.Errorf("'useAbsoluteTimestamp' cannot be used with 'alwaysAvailable'")
+		}
+	}
+
+	// Record
+
+	if pconf.Record &&
+		!strings.Contains(pconf.RecordPath, "%z") &&
+		!strings.Contains(pconf.RecordPath, "%s") {
+		l.Log(logger.Warn, "path '%s': recordPath without '%%z' causes segments to be overwritten "+
+			"or placed at wrong time during daylight saving time switches", name)
+	}
+
+	if pconf.RecordDeleteAfter != 0 && pconf.RecordDeleteAfter < pconf.RecordSegmentDuration {
+		return fmt.Errorf("'recordDeleteAfter' cannot be lower than 'recordSegmentDuration'")
+	}
+
+	// Publisher source
+
+	if pconf.DisablePublisherOverride != nil {
+		pconf.OverridePublisher = !*pconf.DisablePublisherOverride
+	}
+
+	// RTSP source
+
+	if pconf.SourceProtocol != nil {
+		pconf.RTSPTransport = *pconf.SourceProtocol
+	}
+
+	if pconf.SourceAnyPortEnable != nil {
+		pconf.RTSPAnyPort = *pconf.SourceAnyPortEnable
+	}
+
+	// Raspberry Pi Camera source
+
+	if pconf.RPICameraProfile != nil {
+		pconf.RPICameraHardwareH264Profile = pconf.RPICameraProfile
+	}
+
+	if pconf.RPICameraLevel != nil {
+		pconf.RPICameraHardwareH264Level = pconf.RPICameraLevel
+	}
+
+	if pconf.RPICameraJPEGQuality != nil {
+		pconf.RPICameraMJPEGQuality = *pconf.RPICameraJPEGQuality
+	}
+
+	// Authentication (deprecated)
+
+	internalAuth := conf.AuthMethod == AuthMethodInternal
+
+	var publishPass HashableCredential
+	if pconf.PublishPass != nil {
+		publishPass = *pconf.PublishPass
+		if err := checkNotRedacted(string(publishPass)); err != nil {
+			return fmt.Errorf("'pass' %w", err)
+		}
+	}
+
+	if internalAuth && (pconf.PublishUser != nil || pconf.PublishPass != nil) {
+		var publishUser HashableCredential = "any"
+		if pconf.PublishUser != nil && *pconf.PublishUser != "" {
+			publishUser = *pconf.PublishUser
+		}
+		if err := validateInternalAuthCredentials(publishUser, publishPass, digest); err != nil {
 			return err
 		}
+	}
 
-		if pconf.SourceProtocol != nil {
-			l.Log(logger.Warn, "parameter 'sourceProtocol' is deprecated and has been replaced with 'rtspTransport'")
-			pconf.RTSPTransport = *pconf.SourceProtocol
+	var readPass HashableCredential
+	if pconf.ReadPass != nil {
+		readPass = *pconf.ReadPass
+		if err := checkNotRedacted(string(readPass)); err != nil {
+			return fmt.Errorf("'pass' %w", err)
 		}
+	}
 
-		if pconf.SourceAnyPortEnable != nil {
-			l.Log(logger.Warn, "parameter 'sourceAnyPortEnable' is deprecated and has been replaced with 'rtspAnyPort'")
-			pconf.RTSPAnyPort = *pconf.SourceAnyPortEnable
+	if internalAuth && (pconf.ReadUser != nil || pconf.ReadPass != nil) {
+		var readUser HashableCredential = "any"
+		if pconf.ReadUser != nil && *pconf.ReadUser != "" {
+			readUser = *pconf.ReadUser
 		}
-
-	case strings.HasPrefix(pconf.Source, "rtmp://") ||
-		strings.HasPrefix(pconf.Source, "rtmps://"):
-		_, err := validateURL(pconf.Source)
-		if err != nil {
+		if err := validateInternalAuthCredentials(readUser, readPass, digest); err != nil {
 			return err
 		}
+	}
 
-	case strings.HasPrefix(pconf.Source, "http://") ||
-		strings.HasPrefix(pconf.Source, "https://"):
-		_, err := validateURL(pconf.Source)
-		if err != nil {
-			return err
-		}
+	// Hooks
 
-	case strings.HasPrefix(pconf.Source, "udp://"):
-		u, err := validateURL(pconf.Source)
-		if err != nil {
-			return err
-		}
+	if pconf.RunOnInit != "" && pconf.Regexp != nil {
+		return fmt.Errorf("a path with a regular expression (or path 'all_others')" +
+			" does not support option 'runOnInit'; use another path")
+	}
 
-		_, _, err = net.SplitHostPort(u.Host)
-		if err != nil {
-			return fmt.Errorf("'%s' is missing the port", pconf.Source)
-		}
+	if pconf.RunOnReady != nil {
+		pconf.RunOnAvailable = *pconf.RunOnReady
+	}
 
-	case strings.HasPrefix(pconf.Source, "udp+mpegts://"):
-		u, err := validateURL(pconf.Source)
-		if err != nil {
-			return err
-		}
+	if pconf.RunOnReadyRestart != nil {
+		pconf.RunOnAvailableRestart = *pconf.RunOnReadyRestart
+	}
 
-		_, _, err = net.SplitHostPort(u.Host)
-		if err != nil {
-			return fmt.Errorf("'%s' is missing the port", pconf.Source)
-		}
+	if pconf.RunOnNotReady != nil {
+		pconf.RunOnUnavailable = *pconf.RunOnNotReady
+	}
 
-	case strings.HasPrefix(pconf.Source, "unix+mpegts://"):
+	if (pconf.RunOnDemand != "" || pconf.RunOnUnDemand != "") && pconf.Source != "publisher" {
+		return fmt.Errorf("'runOnDemand' and 'runOnUnDemand' can be used only when source is 'publisher'")
+	}
 
-	case strings.HasPrefix(pconf.Source, "udp+rtp://"):
-		u, err := validateURL(pconf.Source)
-		if err != nil {
-			return err
-		}
+	// Source-dependent checks
 
-		_, _, err = net.SplitHostPort(u.Host)
-		if err != nil {
-			return fmt.Errorf("'%s' is missing the port", pconf.Source)
-		}
-
+	switch {
+	case strings.HasPrefix(pconf.Source, "udp+rtp://"), strings.HasPrefix(pconf.Source, "unix+rtp://"):
 		if pconf.RTPSDP == "" {
 			return fmt.Errorf("`rtpSDP` was not provided")
-		}
-
-	case strings.HasPrefix(pconf.Source, "unix+rtp://"):
-		l.Log(logger.Warn, "source 'unix+rtp' is deprecated due to intrinsic instability, use 'udp+rtp' instead")
-
-		if pconf.RTPSDP == "" {
-			return fmt.Errorf("`rtpSDP` was not provided")
-		}
-
-	case strings.HasPrefix(pconf.Source, "srt://"):
-		_, err := validateURL(pconf.Source)
-		if err != nil {
-			return err
-		}
-
-	case strings.HasPrefix(pconf.Source, "moqt://"):
-		_, err := validateURL(pconf.Source)
-		if err != nil {
-			return err
-		}
-
-	case strings.HasPrefix(pconf.Source, "whep://") ||
-		strings.HasPrefix(pconf.Source, "wheps://"):
-		_, err := validateURL(pconf.Source)
-		if err != nil {
-			return err
 		}
 
 	case pconf.Source == "redirect":
@@ -616,20 +1107,7 @@ func (pconf *Path) validate(
 			return fmt.Errorf("source redirect must be filled")
 		}
 
-		err := checkRedirect(pconf.SourceRedirect)
-		if err != nil {
-			return err
-		}
-
 	case pconf.Source == "rpiCamera":
-		if pconf.RPICameraWidth == 0 {
-			return fmt.Errorf("invalid 'rpiCameraWidth' value")
-		}
-
-		if pconf.RPICameraHeight == 0 {
-			return fmt.Errorf("invalid 'rpiCameraHeight' value")
-		}
-
 		if pconf.RPICameraCodec == "mjpeg" ||
 			(pconf.RPICameraSecondary && pconf.RPICameraCodec == "auto") {
 			if pconf.RPICameraWidth >= 2048 || (pconf.RPICameraWidth%8) != 0 {
@@ -639,132 +1117,6 @@ func (pconf *Path) validate(
 			if pconf.RPICameraHeight >= 2048 || (pconf.RPICameraHeight%8) != 0 {
 				return fmt.Errorf("'rpiCameraHeight' must be a multiple of 8 and less than 2048 when using MJPEG")
 			}
-		}
-
-		switch pconf.RPICameraExposure {
-		case "normal", "short", "long", "custom":
-		default:
-			return fmt.Errorf("invalid 'rpiCameraExposure' value")
-		}
-
-		switch pconf.RPICameraAWB {
-		case "auto", "incandescent", "tungsten", "fluorescent", "indoor", "daylight", "cloudy", "custom":
-		default:
-			return fmt.Errorf("invalid 'rpiCameraAWB' value")
-		}
-
-		if len(pconf.RPICameraAWBGains) != 2 {
-			return fmt.Errorf("invalid 'rpiCameraAWBGains' value")
-		}
-
-		switch pconf.RPICameraDenoise {
-		case "off", "cdn_off", "cdn_fast", "cdn_hq":
-		default:
-			return fmt.Errorf("invalid 'rpiCameraDenoise' value")
-		}
-
-		switch pconf.RPICameraMetering {
-		case "centre", "spot", "matrix", "custom":
-		default:
-			return fmt.Errorf("invalid 'rpiCameraMetering' value")
-		}
-
-		switch pconf.RPICameraAfMode {
-		case "auto", "manual", "continuous":
-		default:
-			return fmt.Errorf("invalid 'rpiCameraAfMode' value")
-		}
-
-		switch pconf.RPICameraAfRange {
-		case "normal", "macro", "full":
-		default:
-			return fmt.Errorf("invalid 'rpiCameraAfRange' value")
-		}
-
-		switch pconf.RPICameraAfSpeed {
-		case "normal", "fast":
-		default:
-			return fmt.Errorf("invalid 'rpiCameraAfSpeed' value")
-		}
-
-		if pconf.RPICameraProfile != nil {
-			l.Log(logger.Warn, "parameter 'rpiCameraProfile' is deprecated"+
-				" and has been replaced with 'rpiCameraHardwareH264Profile'")
-			pconf.RPICameraHardwareH264Profile = pconf.RPICameraProfile
-		}
-
-		if pconf.RPICameraLevel != nil {
-			l.Log(logger.Warn, "parameter 'rpiCameraLevel' is deprecated"+
-				" and has been replaced with 'rpiCameraHardwareH264Level'")
-			pconf.RPICameraHardwareH264Level = pconf.RPICameraLevel
-		}
-
-		if pconf.RPICameraHardwareH264Profile != nil {
-			l.Log(logger.Warn, "parameter 'rpiCameraHardwareH264Profile' is deprecated"+
-				" and has been replaced with 'rpiCameraH264Profile'")
-
-			switch *pconf.RPICameraHardwareH264Profile {
-			case "baseline", "main", "high":
-			default:
-				return fmt.Errorf("invalid 'rpiCameraHardwareH264Profile' value")
-			}
-		}
-
-		if pconf.RPICameraHardwareH264Level != nil {
-			l.Log(logger.Warn, "parameter 'rpiCameraHardwareH264Level' is deprecated"+
-				" and has been replaced with 'rpiCameraH264Level'")
-
-			switch *pconf.RPICameraHardwareH264Level {
-			case "4.0", "4.1", "4.2":
-			default:
-				return fmt.Errorf("invalid 'rpiCameraHardwareH264Level' value")
-			}
-		}
-
-		if pconf.RPICameraSoftwareH264Profile != nil {
-			l.Log(logger.Warn, "parameter 'rpiCameraSoftwareH264Profile' is deprecated"+
-				" and has been replaced with 'rpiCameraH264Profile'")
-
-			switch *pconf.RPICameraSoftwareH264Profile {
-			case "baseline", "main", "high":
-			default:
-				return fmt.Errorf("invalid 'rpiCameraSoftwareH264Profile' value")
-			}
-		}
-
-		if pconf.RPICameraSoftwareH264Level != nil {
-			l.Log(logger.Warn, "parameter 'rpiCameraSoftwareH264Level' is deprecated"+
-				" and has been replaced with 'rpiCameraH264Level'")
-
-			switch *pconf.RPICameraSoftwareH264Level {
-			case "4.0", "4.1", "4.2":
-			default:
-				return fmt.Errorf("invalid 'rpiCameraSoftwareH264Level' value")
-			}
-		}
-
-		switch pconf.RPICameraH264Profile {
-		case "auto", "baseline", "main", "high":
-		default:
-			return fmt.Errorf("invalid 'rpiCameraH264Profile' value")
-		}
-
-		switch pconf.RPICameraH264Level {
-		case "4.0", "4.1", "4.2":
-		default:
-			return fmt.Errorf("invalid 'rpiCameraH264Level' value")
-		}
-
-		if pconf.RPICameraJPEGQuality != nil {
-			l.Log(logger.Warn, "parameter 'rpiCameraJPEGQuality' is deprecated"+
-				" and has been replaced with 'rpiCameraMJPEGQuality'")
-			pconf.RPICameraMJPEGQuality = *pconf.RPICameraJPEGQuality
-		}
-
-		switch pconf.RPICameraCodec {
-		case "auto", "hardwareH264", "softwareH264", "mjpeg":
-		default:
-			return fmt.Errorf("supported codecs for a RPI Camera stream are auto, hardwareH264, softwareH264, mjpeg")
 		}
 
 		if !pconf.RPICameraSecondary {
@@ -813,9 +1165,16 @@ func (pconf *Path) validate(
 			primary.RPICameraSecondaryH264Profile = pconf.RPICameraH264Profile
 			primary.RPICameraSecondaryH264Level = pconf.RPICameraH264Level
 		}
+	}
 
-	default:
-		return fmt.Errorf("invalid source: '%s'", pconf.Source)
+	// Common configuration errors
+
+	if pconf.SRTPublishPassphrase != "" && pconf.Source != "publisher" {
+		return fmt.Errorf("'srtPublishPassphrase' can only be used when source is 'publisher'")
+	}
+
+	if pconf.Source != "redirect" && pconf.SourceRedirect != "" {
+		return fmt.Errorf("'sourceRedirect' is useless when source is not 'redirect'")
 	}
 
 	if pconf.SourceOnDemand {
@@ -827,198 +1186,6 @@ func (pconf *Path) validate(
 			return fmt.Errorf("a path with a regular expression (or path 'all_others') and a static source" +
 				" must have 'sourceOnDemand' set to true")
 		}
-	}
-
-	if pconf.SRTReadPassphrase != "" {
-		err := checkSRTPassphrase(pconf.SRTReadPassphrase)
-		if err != nil {
-			return fmt.Errorf("invalid 'readRTPassphrase': %w", err)
-		}
-	}
-
-	err := pconf.Forward.Validate()
-	if err != nil {
-		return fmt.Errorf("invalid 'forward': %w", err)
-	}
-
-	if pconf.Fallback != nil {
-		l.Log(logger.Warn, "the 'fallback' feature is deprecated, use 'alwaysAvailable' instead")
-		err = checkRedirect(*pconf.Fallback)
-		if err != nil {
-			return err
-		}
-	}
-
-	// Always available
-
-	if pconf.AlwaysAvailable {
-		if pconf.Regexp != nil {
-			return fmt.Errorf("'alwaysAvailable' cannot be used in a path with a regular expression (or path 'all_others')")
-		}
-
-		if pconf.SourceOnDemand {
-			return fmt.Errorf("'sourceOnDemand' is not compatible with 'alwaysAvailable'")
-		}
-
-		if pconf.RunOnDemand != "" || pconf.RunOnUnDemand != "" {
-			return fmt.Errorf("'runOnDemand' and 'runOnUnDemand' cannot be used with 'alwaysAvailable'")
-		}
-
-		if pconf.AlwaysAvailableFile != "" {
-			if len(pconf.AlwaysAvailableTracks) != 0 {
-				return fmt.Errorf("'alwaysAvailableFile' and 'alwaysAvailableTracks' cannot be used together")
-			}
-
-			err = checkAlwaysAvailableFile(pconf.AlwaysAvailableFile)
-			if err != nil {
-				return fmt.Errorf("invalid 'alwaysAvailableFile': %w", err)
-			}
-		} else if len(pconf.AlwaysAvailableTracks) == 0 {
-			return fmt.Errorf("'alwaysAvailableTracks' must contain at least one track")
-		}
-
-		if pconf.UseAbsoluteTimestamp {
-			return fmt.Errorf("'useAbsoluteTimestamp' cannot be used with 'alwaysAvailable'")
-		}
-	}
-
-	// Record
-
-	if pconf.Playback != nil {
-		l.Log(logger.Warn, "parameter 'playback' is deprecated and has no effect")
-	}
-
-	if !strings.Contains(pconf.RecordPath, "%path") {
-		return fmt.Errorf("'recordPath' must contain %%path")
-	}
-
-	if !strings.Contains(pconf.RecordPath, "%s") &&
-		(!strings.Contains(pconf.RecordPath, "%Y") ||
-			!strings.Contains(pconf.RecordPath, "%m") ||
-			!strings.Contains(pconf.RecordPath, "%d") ||
-			!strings.Contains(pconf.RecordPath, "%H") ||
-			!strings.Contains(pconf.RecordPath, "%M") ||
-			!strings.Contains(pconf.RecordPath, "%S")) {
-		return fmt.Errorf("'recordPath' must contain either %%s or %%Y %%m %%d %%H %%M %%S")
-	}
-
-	if conf.Playback && !strings.Contains(pconf.RecordPath, "%f") {
-		return fmt.Errorf("'recordPath' must contain %%f")
-	}
-
-	if pconf.Record &&
-		!strings.Contains(pconf.RecordPath, "%z") &&
-		!strings.Contains(pconf.RecordPath, "%s") {
-		l.Log(logger.Warn, "path '%s': recordPath without '%%z' causes segments to be overwritten "+
-			"or placed at wrong time during daylight saving time switches", name)
-	}
-
-	if pconf.RecordSegmentDuration > Duration(24*time.Hour) { // avoid overflowing DurationV0 of mvhd
-		return fmt.Errorf("maximum segment duration is 1 day")
-	}
-
-	if pconf.RecordDeleteAfter != 0 && pconf.RecordDeleteAfter < pconf.RecordSegmentDuration {
-		return fmt.Errorf("'recordDeleteAfter' cannot be lower than 'recordSegmentDuration'")
-	}
-
-	// Authentication (deprecated)
-
-	if conf.HasDeprecatedCredentials {
-		func() {
-			var user Credential = "any"
-			if pconf.PublishUser != nil && *pconf.PublishUser != "" {
-				user = *pconf.PublishUser
-			}
-
-			var pass Credential
-			if pconf.PublishPass != nil && *pconf.PublishPass != "" {
-				pass = *pconf.PublishPass
-			}
-
-			ips := IPNetworks{mustParseCIDR("0.0.0.0/0")}
-			if pconf.PublishIPs != nil && len(*pconf.PublishIPs) != 0 {
-				ips = *pconf.PublishIPs
-			}
-
-			pathName := name
-			if name == "all_others" || name == "all" {
-				pathName = "~^.*$"
-			}
-
-			conf.AuthInternalUsersComputed = append(conf.AuthInternalUsersComputed, AuthInternalUser{
-				User: user,
-				Pass: pass,
-				IPs:  ips,
-				Permissions: []AuthInternalUserPermission{{
-					Action: AuthActionPublish,
-					Path:   pathName,
-				}},
-			})
-		}()
-
-		func() {
-			var user Credential = "any"
-			if pconf.ReadUser != nil && *pconf.ReadUser != "" {
-				user = *pconf.ReadUser
-			}
-
-			var pass Credential
-			if pconf.ReadPass != nil && *pconf.ReadPass != "" {
-				pass = *pconf.ReadPass
-			}
-
-			ips := IPNetworks{mustParseCIDR("0.0.0.0/0")}
-			if pconf.ReadIPs != nil && len(*pconf.ReadIPs) != 0 {
-				ips = *pconf.ReadIPs
-			}
-
-			pathName := name
-			if name == "all_others" || name == "all" {
-				pathName = "~^.*$"
-			}
-
-			conf.AuthInternalUsersComputed = append(conf.AuthInternalUsersComputed, AuthInternalUser{
-				User: user,
-				Pass: pass,
-				IPs:  ips,
-				Permissions: []AuthInternalUserPermission{
-					{
-						Action: AuthActionRead,
-						Path:   pathName,
-					},
-					{
-						Action: AuthActionPlayback,
-						Path:   pathName,
-					},
-				},
-			})
-		}()
-	}
-
-	// Hooks
-
-	if pconf.RunOnInit != "" && pconf.Regexp != nil {
-		return fmt.Errorf("a path with a regular expression (or path 'all_others')" +
-			" does not support option 'runOnInit'; use another path")
-	}
-
-	if pconf.RunOnReady != nil {
-		l.Log(logger.Warn, "parameter 'runOnReady' is deprecated and has been replaced with 'runOnAvailable'")
-		pconf.RunOnAvailable = *pconf.RunOnReady
-	}
-
-	if pconf.RunOnReadyRestart != nil {
-		l.Log(logger.Warn, "parameter 'runOnReadyRestart' is deprecated and has been replaced with 'runOnAvailableRestart'")
-		pconf.RunOnAvailableRestart = *pconf.RunOnReadyRestart
-	}
-
-	if pconf.RunOnNotReady != nil {
-		l.Log(logger.Warn, "parameter 'runOnNotReady' is deprecated and has been replaced with 'runOnUnavailable'")
-		pconf.RunOnUnavailable = *pconf.RunOnNotReady
-	}
-
-	if (pconf.RunOnDemand != "" || pconf.RunOnUnDemand != "") && pconf.Source != "publisher" {
-		return fmt.Errorf("'runOnDemand' and 'runOnUnDemand' can be used only when source is 'publisher'")
 	}
 
 	return nil

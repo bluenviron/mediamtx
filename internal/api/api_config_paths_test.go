@@ -1,4 +1,4 @@
-package api //nolint:revive
+package api_test
 
 import (
 	"bytes"
@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/bluenviron/mediamtx/internal/api"
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/test"
 )
@@ -17,22 +18,20 @@ func TestConfigPathsList(t *testing.T) {
 	cnf := tempConf(t, "api: yes\n"+
 		"paths:\n"+
 		"  path1:\n"+
-		"    readUser: myuser1\n"+
-		"    readPass: mypass1\n"+
+		"    record: yes\n"+
 		"  path2:\n"+
-		"    readUser: myuser2\n"+
-		"    readPass: mypass2\n")
+		"    record: no\n")
 
-	api := API{
+	a := api.API{
 		Address:      "localhost:9997",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
 		AuthManager:  test.NilAuthManager,
 		Parent:       &testParent{conf: cnf},
 	}
-	err := api.Initialize()
+	err := a.Initialize()
 	require.NoError(t, err)
-	defer api.Close()
+	defer a.Close()
 
 	type pathConfig map[string]any
 
@@ -51,30 +50,63 @@ func TestConfigPathsList(t *testing.T) {
 	require.Equal(t, 2, out.ItemCount)
 	require.Equal(t, 1, out.PageCount)
 	require.Equal(t, "path1", out.Items[0]["name"])
-	require.Equal(t, "myuser1", out.Items[0]["readUser"])
-	require.Equal(t, "<redacted>", out.Items[0]["readPass"])
+	require.Equal(t, true, out.Items[0]["record"])
 	require.Equal(t, "path2", out.Items[1]["name"])
-	require.Equal(t, "myuser2", out.Items[1]["readUser"])
-	require.Equal(t, "<redacted>", out.Items[1]["readPass"])
+	require.Equal(t, false, out.Items[1]["record"])
 }
 
-func TestConfigPathsGet(t *testing.T) {
+func TestConfigPathsListSearch(t *testing.T) {
 	cnf := tempConf(t, "api: yes\n"+
 		"paths:\n"+
-		"  my/path:\n"+
-		"    readUser: myuser\n"+
-		"    readPass: mypass\n")
+		"  cam1:\n"+
+		"  cam2:\n"+
+		"  door:\n")
 
-	api := API{
+	a := api.API{
 		Address:      "localhost:9997",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
 		AuthManager:  test.NilAuthManager,
 		Parent:       &testParent{conf: cnf},
 	}
-	err := api.Initialize()
+	err := a.Initialize()
 	require.NoError(t, err)
-	defer api.Close()
+	defer a.Close()
+
+	type listRes struct {
+		ItemCount int              `json:"itemCount"`
+		PageCount int              `json:"pageCount"`
+		Items     []map[string]any `json:"items"`
+	}
+
+	tr := &http.Transport{}
+	defer tr.CloseIdleConnections()
+	hc := &http.Client{Transport: tr}
+
+	var out listRes
+	httpRequest(t, hc, http.MethodGet, "http://localhost:9997/v3/config/paths/list?search=CAM&itemsPerPage=1", nil, &out)
+	require.Equal(t, 2, out.ItemCount)
+	require.Equal(t, 2, out.PageCount)
+	require.Len(t, out.Items, 1)
+	require.Equal(t, "cam1", out.Items[0]["name"])
+}
+
+func TestConfigPathsGet(t *testing.T) {
+	cnf := tempConf(t, "api: yes\n"+
+		"paths:\n"+
+		"  my/path:\n"+
+		"    record: yes\n")
+
+	a := api.API{
+		Address:      "localhost:9997",
+		ReadTimeout:  conf.Duration(10 * time.Second),
+		WriteTimeout: conf.Duration(10 * time.Second),
+		AuthManager:  test.NilAuthManager,
+		Parent:       &testParent{conf: cnf},
+	}
+	err := a.Initialize()
+	require.NoError(t, err)
+	defer a.Close()
 
 	tr := &http.Transport{}
 	defer tr.CloseIdleConnections()
@@ -83,23 +115,22 @@ func TestConfigPathsGet(t *testing.T) {
 	var out map[string]any
 	httpRequest(t, hc, http.MethodGet, "http://localhost:9997/v3/config/paths/get/my/path", nil, &out)
 	require.Equal(t, "my/path", out["name"])
-	require.Equal(t, "myuser", out["readUser"])
-	require.Equal(t, "<redacted>", out["readPass"])
+	require.Equal(t, true, out["record"])
 }
 
 func TestConfigPathsAdd(t *testing.T) {
 	cnf := tempConf(t, "api: yes\n")
 
-	api := API{
+	a := api.API{
 		Address:      "localhost:9997",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
 		AuthManager:  test.NilAuthManager,
 		Parent:       &testParent{conf: cnf},
 	}
-	err := api.Initialize()
+	err := a.Initialize()
 	require.NoError(t, err)
-	defer api.Close()
+	defer a.Close()
 
 	tr := &http.Transport{}
 	defer tr.CloseIdleConnections()
@@ -134,16 +165,16 @@ func TestConfigPathsAdd(t *testing.T) {
 func TestConfigPathsAddUnknownField(t *testing.T) { //nolint:dupl
 	cnf := tempConf(t, "api: yes\n")
 
-	api := API{
+	a := api.API{
 		Address:      "localhost:9997",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
 		AuthManager:  test.NilAuthManager,
 		Parent:       &testParent{conf: cnf},
 	}
-	err := api.Initialize()
+	err := a.Initialize()
 	require.NoError(t, err)
-	defer api.Close()
+	defer a.Close()
 
 	b := map[string]any{
 		"test": "asd",
@@ -171,16 +202,16 @@ func TestConfigPathsAddUnknownField(t *testing.T) { //nolint:dupl
 func TestConfigPathsPatch(t *testing.T) { //nolint:dupl
 	cnf := tempConf(t, "api: yes\n")
 
-	api := API{
+	a := api.API{
 		Address:      "localhost:9997",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
 		AuthManager:  test.NilAuthManager,
 		Parent:       &testParent{conf: cnf},
 	}
-	err := api.Initialize()
+	err := a.Initialize()
 	require.NoError(t, err)
-	defer api.Close()
+	defer a.Close()
 
 	tr := &http.Transport{}
 	defer tr.CloseIdleConnections()
@@ -224,16 +255,16 @@ func TestConfigPathsPatch(t *testing.T) { //nolint:dupl
 func TestConfigPathsReplace(t *testing.T) { //nolint:dupl
 	cnf := tempConf(t, "api: yes\n")
 
-	api := API{
+	a := api.API{
 		Address:      "localhost:9997",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
 		AuthManager:  test.NilAuthManager,
 		Parent:       &testParent{conf: cnf},
 	}
-	err := api.Initialize()
+	err := a.Initialize()
 	require.NoError(t, err)
-	defer api.Close()
+	defer a.Close()
 
 	tr := &http.Transport{}
 	defer tr.CloseIdleConnections()
@@ -274,16 +305,16 @@ func TestConfigPathsReplace(t *testing.T) { //nolint:dupl
 func TestConfigPathsReplaceNonExisting(t *testing.T) { //nolint:dupl
 	cnf := tempConf(t, "api: yes\n")
 
-	api := API{
+	a := api.API{
 		Address:      "localhost:9997",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
 		AuthManager:  test.NilAuthManager,
 		Parent:       &testParent{conf: cnf},
 	}
-	err := api.Initialize()
+	err := a.Initialize()
 	require.NoError(t, err)
-	defer api.Close()
+	defer a.Close()
 
 	tr := &http.Transport{}
 	defer tr.CloseIdleConnections()
@@ -306,16 +337,16 @@ func TestConfigPathsReplaceNonExisting(t *testing.T) { //nolint:dupl
 func TestConfigPathsDelete(t *testing.T) {
 	cnf := tempConf(t, "api: yes\n")
 
-	api := API{
+	a := api.API{
 		Address:      "localhost:9997",
 		ReadTimeout:  conf.Duration(10 * time.Second),
 		WriteTimeout: conf.Duration(10 * time.Second),
 		AuthManager:  test.NilAuthManager,
 		Parent:       &testParent{conf: cnf},
 	}
-	err := api.Initialize()
+	err := a.Initialize()
 	require.NoError(t, err)
-	defer api.Close()
+	defer a.Close()
 
 	tr := &http.Transport{}
 	defer tr.CloseIdleConnections()

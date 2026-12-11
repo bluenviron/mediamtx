@@ -2,10 +2,13 @@ package srt
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"reflect"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -21,10 +24,23 @@ import (
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/defs"
 	"github.com/bluenviron/mediamtx/internal/externalcmd"
+	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/stream"
 	"github.com/bluenviron/mediamtx/internal/test"
 	"github.com/bluenviron/mediamtx/internal/unit"
 )
+
+type logRecorder struct {
+	test.ServerParent
+	mutex sync.Mutex
+	logs  bytes.Buffer
+}
+
+func (l *logRecorder) Log(_ logger.Level, format string, args ...any) {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+	fmt.Fprintf(&l.logs, format+"\n", args...)
+}
 
 func TestServerListenError(t *testing.T) {
 	for _, mode := range []string{"error", "close", "close during callback"} {
@@ -34,7 +50,7 @@ func TestServerListenError(t *testing.T) {
 				Address:           "127.0.0.1:0",
 				ReadTimeout:       conf.Duration(time.Second),
 				WriteTimeout:      conf.Duration(time.Second),
-				UDPMaxPayloadSize: 1472,
+				UDPMaxPayloadSize: 1462,
 				Parent: &test.ServerParent{
 					OnFatalErrorImpl: func(ctx context.Context, err error) {
 						received <- err
@@ -101,7 +117,7 @@ func TestServerReadExpiration(t *testing.T) {
 	strm := &stream.Stream{
 		OrigDesc:          desc,
 		WriteQueueSize:    512,
-		RTPMaxPayloadSize: 1450,
+		UDPMaxPayloadSize: 1462,
 		Parent:            test.NilLogger,
 	}
 	require.NoError(t, strm.Initialize())
@@ -120,7 +136,7 @@ func TestServerReadExpiration(t *testing.T) {
 		Address:           "127.0.0.1:8890",
 		ReadTimeout:       conf.Duration(10 * time.Second),
 		WriteTimeout:      conf.Duration(10 * time.Second),
-		UDPMaxPayloadSize: 1472,
+		UDPMaxPayloadSize: 1462,
 		PathManager:       pathManager,
 		Parent:            test.NilLogger,
 	}
@@ -162,7 +178,7 @@ func TestServerPublishExpiration(t *testing.T) {
 		Address:           "127.0.0.1:8890",
 		ReadTimeout:       conf.Duration(10 * time.Second),
 		WriteTimeout:      conf.Duration(10 * time.Second),
-		UDPMaxPayloadSize: 1472,
+		UDPMaxPayloadSize: 1462,
 		PathManager:       pathManager,
 		Parent:            test.NilLogger,
 	}
@@ -246,6 +262,64 @@ func TestAuthError(t *testing.T) {
 	}
 }
 
+func TestServerDoesNotLogStreamID(t *testing.T) {
+	for _, ca := range []struct {
+		name     string
+		streamID string
+		closeLog string
+	}{
+		{
+			name:     "valid",
+			streamID: "publish:teststream:testuser:stream-id-secret:query=stream-id-query",
+			closeLog: "closed: path rejected",
+		},
+		{
+			name:     "invalid custom syntax",
+			streamID: "invalid:teststream:testuser:stream-id-secret",
+			closeLog: "closed: invalid stream ID:",
+		},
+		{
+			name:     "invalid standard mode",
+			streamID: "#!::r=teststream,u=testuser,s=stream-id-secret,m=stream-id-mode",
+			closeLog: "closed: invalid stream ID: unsupported mode",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			logs := &logRecorder{}
+			s := &Server{
+				Address:           "127.0.0.1:8890",
+				ReadTimeout:       conf.Duration(time.Second),
+				WriteTimeout:      conf.Duration(time.Second),
+				UDPMaxPayloadSize: 1462,
+				PathManager: &test.PathManager{
+					FindPathConfImpl: func(_ defs.PathFindPathConfReq) (*defs.PathFindPathConfRes, error) {
+						return nil, errors.New("path rejected")
+					},
+				},
+				Parent: logs,
+			}
+			require.NoError(t, s.Initialize())
+
+			clientConf := srt.DefaultConfig()
+			clientConf.StreamId = ca.streamID
+			clientConf.ConnectionTimeout = time.Second
+			client, err := srt.Dial("srt", s.Address, clientConf)
+			if client != nil {
+				client.Close()
+			}
+			s.Close()
+			require.Error(t, err)
+
+			output := logs.logs.String()
+			require.NotContains(t, output, ca.streamID)
+			require.NotContains(t, output, "stream-id-secret")
+			require.NotContains(t, output, "stream-id-query")
+			require.NotContains(t, output, "stream-id-mode")
+			require.Contains(t, output, ca.closeLog)
+		})
+	}
+}
+
 func TestServerPublish(t *testing.T) {
 	externalCmdPool := &externalcmd.Pool{}
 	externalCmdPool.Initialize()
@@ -279,7 +353,7 @@ func TestServerPublish(t *testing.T) {
 			strm = &stream.Stream{
 				OrigDesc:          req.Desc,
 				WriteQueueSize:    512,
-				RTPMaxPayloadSize: 1450,
+				UDPMaxPayloadSize: 1462,
 				Parent:            test.NilLogger,
 			}
 			err := strm.Initialize()
@@ -472,7 +546,7 @@ func TestServerRead(t *testing.T) {
 	strm := &stream.Stream{
 		OrigDesc:          desc,
 		WriteQueueSize:    512,
-		RTPMaxPayloadSize: 1450,
+		UDPMaxPayloadSize: 1462,
 		Parent:            test.NilLogger,
 	}
 	err := strm.Initialize()
@@ -647,7 +721,7 @@ func TestServerRead(t *testing.T) {
 	}, list)
 }
 
-// listenerUDPConn extracts the underlying *net.UDPConn from a gosrt.Listener
+// listenerUDPConn extracts the underlying *net.UDPConn from a srt.Listener
 // by reaching through the unexported *listener → *packetConn → PacketConn chain.
 func listenerUDPConn(ln srt.Listener) *net.UDPConn {
 	v := reflect.ValueOf(ln).Elem()
@@ -677,7 +751,7 @@ func TestUDPBufferSize(t *testing.T) {
 				Address:           "127.0.0.1:0",
 				ReadTimeout:       conf.Duration(10 * time.Second),
 				WriteTimeout:      conf.Duration(10 * time.Second),
-				UDPMaxPayloadSize: 1472,
+				UDPMaxPayloadSize: 1462,
 				ExternalCmdPool:   externalCmdPool,
 				PathManager:       &test.PathManager{},
 				Parent:            test.NilLogger,

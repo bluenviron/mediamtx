@@ -137,7 +137,7 @@ func TestDest(t *testing.T) {
 	strm := &stream.Stream{
 		OrigDesc:          desc,
 		WriteQueueSize:    512,
-		RTPMaxPayloadSize: 1450,
+		UDPMaxPayloadSize: 1462,
 		Parent:            test.NilLogger,
 	}
 	require.NoError(t, strm.Initialize())
@@ -199,5 +199,29 @@ func TestDest(t *testing.T) {
 		require.Error(t, runErr)
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for WHIP destination to stop")
+	}
+}
+
+func TestDestInvalidResolvedDest(t *testing.T) {
+	for _, ca := range []struct {
+		name        string
+		dest        string
+		expectedErr string
+	}{
+		{"unsupported scheme", "http://localhost:9003/my/resource", "unsupported scheme"},
+		{"uppercase scheme", "WHIP://localhost:9003/my/resource", "unsupported scheme"},
+		{"missing hostname", "whip:///my/resource", "missing hostname"},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			dest := &forwardwebrtc.Dest{
+				Stream:      &stream.Stream{},
+				Dest:        ca.dest,
+				ReadTimeout: conf.Duration(10 * time.Second),
+				Parent:      test.NilLogger,
+			}
+
+			err := dest.Run(context.Background())
+			require.EqualError(t, err, ca.expectedErr)
+		})
 	}
 }

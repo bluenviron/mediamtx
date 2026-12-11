@@ -3,22 +3,27 @@ package httpp
 import (
 	"net"
 	"net/http"
-	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 func isOriginAllowed(origin string, allowOrigins []string) bool {
+	// '*' allows every origin, including a missing or opaque ("null") one.
+	if slices.Contains(allowOrigins, "*") {
+		return true
+	}
+
 	if len(allowOrigins) == 0 {
 		return false
 	}
 
-	originURL, err := url.Parse(origin)
-	if err != nil || originURL.Scheme == "" {
+	originURL, err := ParseURL(origin)
+	if err != nil {
 		return false
 	}
 
-	if originURL.Port() == "" && originURL.Scheme != "" {
+	if originURL.Port() == "" {
 		switch originURL.Scheme {
 		case "http":
 			originURL.Host = net.JoinHostPort(originURL.Host, "80")
@@ -28,11 +33,7 @@ func isOriginAllowed(origin string, allowOrigins []string) bool {
 	}
 
 	for _, o := range allowOrigins {
-		if o == "*" {
-			return true
-		}
-
-		allowedURL, errAllowed := url.Parse(o)
+		allowedURL, errAllowed := ParseURL(o)
 		if errAllowed != nil {
 			continue
 		}

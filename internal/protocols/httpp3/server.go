@@ -160,7 +160,9 @@ func (s *Server) Initialize() error {
 			CheckOrigin: func(_ *http.Request) bool { return true },
 
 			// advertise WebTransport limits explicitly.
-			// This is required by iOS Safari (iOS 26.6).
+			// They are required by iOS Safari (iOS 26.6).
+			// They never come into effect, because the underlying QUIC connection
+			// has much stricter default limits.
 			Config: &webtransport.Config{
 				MaxIncomingStreams:    1 << 20,
 				MaxIncomingUniStreams: 1 << 20,

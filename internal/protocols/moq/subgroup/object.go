@@ -11,15 +11,24 @@ import (
 const (
 	maxPropsLen    = 128 * 1024
 	maxPayloadSize = 10 * 1024 * 1024
+)
 
+// Object status codes.
+// spec:
+// - draft-16/17, section 10.2.1.1
+// - draft-18/19/20, section 11.2.1.1
+// - draft-21, section 11.1.2
+// - draft-22, section 11.1.1
+const (
 	objectStatusEndOfGroup = 0x03
 	objectStatusEndOfTrack = 0x04
 )
 
 // Object is an object of a subgroup stream.
 // spec:
-// * draft-17, section 10.4.2
-// * draft-18/19, section 11.4.2
+// - draft-16/17, section 10.4.2
+// - draft-18/19/20, section 11.4.2
+// - draft-21/22, section 11.3.1
 type Object struct {
 	IDDelta    uint64
 	Properties property.Properties
@@ -91,7 +100,8 @@ func (o *Object) read(r io.Reader, header *Header) error {
 	return nil
 }
 
-func (o Object) marshalSize(header *Header) int {
+// MarshalSize returns the encoded size of the object.
+func (o Object) MarshalSize(header *Header) int {
 	propsFieldSize := 0
 	if header.HasProperties {
 		propsLen := o.Properties.MarshalSize()
@@ -108,7 +118,8 @@ func (o Object) marshalSize(header *Header) int {
 		len(o.Payload)
 }
 
-func (o Object) marshalTo(buf []byte, header *Header) int {
+// MarshalTo encodes the object into buf and returns the number of bytes written.
+func (o Object) MarshalTo(buf []byte, header *Header) int {
 	n := varint.Varint(o.IDDelta).MarshalTo(buf)
 
 	if header.HasProperties {

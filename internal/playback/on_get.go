@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 	"github.com/bluenviron/mediamtx/internal/recordstore"
 )
 
@@ -28,6 +30,7 @@ func parseDuration(raw string) (time.Duration, error) {
 }
 
 func seekAndMux(
+	ctx context.Context,
 	recordFormat conf.RecordFormat,
 	segments []*recordstore.Segment,
 	start time.Time,
@@ -35,27 +38,45 @@ func seekAndMux(
 	m muxer,
 ) error {
 	if recordFormat == conf.RecordFormatFMP4 {
-		f, err := os.Open(segments[0].Fpath)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
+		var f *os.File
+		var firstInit *fmp4.Init
 
-		firstInit, _, err := recordstore.SegmentFMP4ReadHeader(f)
-		if err != nil {
-			return err
+		for len(segments) != 0 {
+			var err error
+			f, err = os.Open(segments[0].Fpath)
+			if err != nil {
+				return err
+			}
+
+			firstInit, _, err = recordstore.SegmentFMP4ReadHeader(f)
+			if err == nil {
+				break
+			}
+			f.Close()
+
+			if !errors.Is(err, recordstore.ErrNoCompleteFragments) {
+				return err
+			}
+
+			segments = segments[1:]
 		}
+
+		if len(segments) == 0 {
+			return recordstore.ErrNoSegmentsFound
+		}
+
+		defer f.Close()
 
 		m.writeInit(&fmp4.Init{
 			Tracks: firstInit.Tracks,
 		})
 
 		firstMtxi := findMtxi(firstInit.UserData)
-		startOffset := segments[0].Start.Sub(start) // this is negative
+		startOffset := segments[0].Start.Sub(start)
 		dts := startOffset
 		prevInit := firstInit
 
-		segmentDuration, err := segmentFMP4MuxParts(f, dts, duration, firstInit.Tracks, m)
+		segmentDuration, err := segmentFMP4MuxParts(ctx, f, dts, duration, firstInit.Tracks, m)
 		if err != nil {
 			return err
 		}
@@ -67,13 +88,17 @@ func seekAndMux(
 			if err != nil {
 				return err
 			}
-			defer f.Close()
 
 			var init *fmp4.Init
 			init, _, err = recordstore.SegmentFMP4ReadHeader(f)
 			if err != nil {
+				f.Close()
+				if errors.Is(err, recordstore.ErrNoCompleteFragments) {
+					break
+				}
 				return err
 			}
+			defer f.Close()
 
 			if !segmentFMP4CanBeConcatenated(prevInit, segmentEnd, init, seg.Start) {
 				break
@@ -86,7 +111,7 @@ func seekAndMux(
 				dts = seg.Start.Sub(start) // this is positive
 			}
 
-			segmentDuration, err = segmentFMP4MuxParts(f, dts, duration, firstInit.Tracks, m)
+			segmentDuration, err = segmentFMP4MuxParts(ctx, f, dts, duration, firstInit.Tracks, m)
 			if err != nil {
 				return err
 			}
@@ -169,20 +194,33 @@ func (s *Server) onGet(ctx *gin.Context) {
 	}
 
 	end := start.Add(duration)
-	segments, err := recordstore.FindSegments(pathConf, pathName, &start, &end)
+	segments, err := recordstore.FindSegments(ctx.Request.Context(), pathConf, pathName, &start, &end)
 	if err != nil {
+		// user aborted the request
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+
 		if errors.Is(err, recordstore.ErrNoSegmentsFound) {
 			s.writeError(ctx, http.StatusNotFound, err)
 		} else {
-			s.writeError(ctx, http.StatusBadRequest, err)
+			s.writeError(ctx, http.StatusInternalServerError, err)
 		}
 		return
 	}
 
-	err = seekAndMux(pathConf.RecordFormat, segments, start, duration, m)
+	// browsers stop reading when they have buffered enough data
+	// and resume when they need more.
+	// Write timeout needs to be disabled.
+	httpp.DisableWriteTimeout(ctx.Writer)
+
+	err = seekAndMux(ctx.Request.Context(), pathConf.RecordFormat, segments, start, duration, m)
 	if err != nil {
 		// user aborted the download
 		if _, ok := errors.AsType[*net.OpError](err); ok {
+			return
+		}
+		if errors.Is(err, context.Canceled) {
 			return
 		}
 
@@ -191,7 +229,7 @@ func (s *Server) onGet(ctx *gin.Context) {
 			if errors.Is(err, recordstore.ErrNoSegmentsFound) {
 				s.writeError(ctx, http.StatusNotFound, err)
 			} else {
-				s.writeError(ctx, http.StatusBadRequest, err)
+				s.writeError(ctx, http.StatusInternalServerError, err)
 			}
 			return
 		}

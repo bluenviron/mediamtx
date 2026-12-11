@@ -20,6 +20,7 @@ import (
 	forwardsrt "github.com/bluenviron/mediamtx/internal/forward/srt"
 	forwardwebrtc "github.com/bluenviron/mediamtx/internal/forward/webrtc"
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/protocols/srt"
 	"github.com/bluenviron/mediamtx/internal/stream"
 )
 
@@ -27,13 +28,31 @@ const retryPause = 5 * time.Second
 
 var errTerminated = errors.New("terminated")
 
-func sanitizeDestURL(dest string) string {
+func destURLForLog(dest string) string {
+	if strings.HasPrefix(dest, "srt://") {
+		var u srt.URL
+		err := u.Parse(dest)
+		if err != nil {
+			return "<invalid URL>"
+		}
+
+		u.Query.Del("streamid")
+		u.Query.Del("passphrase")
+
+		return u.String()
+	}
+
 	u, err := url.Parse(dest)
 	if err != nil {
-		return dest
+		return "<invalid URL>"
 	}
 	u.User = nil
-	u.Fragment = ""
+
+	switch u.Scheme {
+	case "rtmp", "rtmps":
+		u.Fragment = ""
+	}
+
 	return u.String()
 }
 
@@ -52,7 +71,9 @@ func destType(dest string) defs.APIForwardDestType {
 	case strings.HasPrefix(dest, "rtmp://"), strings.HasPrefix(dest, "rtmps://"):
 		return defs.APIForwardDestTypeRTMP
 
-	case strings.HasPrefix(dest, "rtsp://"), strings.HasPrefix(dest, "rtsps://"):
+	case strings.HasPrefix(dest, "rtsp://"), strings.HasPrefix(dest, "rtsps://"),
+		strings.HasPrefix(dest, "rtsp+http://"), strings.HasPrefix(dest, "rtsps+http://"),
+		strings.HasPrefix(dest, "rtsp+ws://"), strings.HasPrefix(dest, "rtsps+ws://"):
 		return defs.APIForwardDestTypeRTSP
 
 	case strings.HasPrefix(dest, "srt://"):
@@ -77,10 +98,12 @@ func destProtocol(dest string) defs.APIForwardDestProtocol { //nolint:staticchec
 	case strings.HasPrefix(dest, "rtmps://"):
 		return defs.APIForwardDestProtocolRTMPS
 
-	case strings.HasPrefix(dest, "rtsp://"):
+	case strings.HasPrefix(dest, "rtsp://"), strings.HasPrefix(dest, "rtsp+http://"),
+		strings.HasPrefix(dest, "rtsp+ws://"):
 		return defs.APIForwardDestProtocolRTSP
 
-	case strings.HasPrefix(dest, "rtsps://"):
+	case strings.HasPrefix(dest, "rtsps://"), strings.HasPrefix(dest, "rtsps+http://"),
+		strings.HasPrefix(dest, "rtsps+ws://"):
 		return defs.APIForwardDestProtocolRTSPS
 
 	case strings.HasPrefix(dest, "srt://"):
@@ -249,6 +272,8 @@ func (h *DestHandler) runOnce(strm *stream.Stream) error {
 			Dest:              resolvedDest,
 			DestFingerprint:   h.Conf.DestFingerprint,
 			Transport:         h.Conf.MoQTransport,
+			ReadTimeout:       h.ReadTimeout,
+			WriteTimeout:      h.WriteTimeout,
 			UDPMaxPayloadSize: h.UDPMaxPayloadSize,
 			Parent:            h,
 		}
@@ -268,7 +293,7 @@ func (h *DestHandler) runOnce(strm *stream.Stream) error {
 		panic("should not happen")
 	}
 
-	h.Log(logger.Info, "forwarding to '%s'", sanitizeDestURL(resolvedDest))
+	h.Log(logger.Info, "forwarding to '%s'", destURLForLog(resolvedDest))
 
 	h.mutex.Lock()
 	h.activeDest = dest

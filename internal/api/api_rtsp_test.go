@@ -1,4 +1,4 @@
-package api //nolint:revive
+package api_test
 
 import (
 	"encoding/json"
@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bluenviron/mediamtx/internal/api"
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/defs"
 	"github.com/bluenviron/mediamtx/internal/servers/rtsp"
@@ -35,6 +36,10 @@ func (s *testRTSPServer) APIConnsGet(id uuid.UUID) (*defs.APIRTSPConn, error) {
 		return nil, rtsp.ErrConnNotFound
 	}
 	return conn, nil
+}
+
+func (s *testRTSPServer) APIConnsKick(uuid.UUID) error {
+	panic("unused")
 }
 
 func (s *testRTSPServer) APISessionsList() (*defs.APIRTSPSessionList, error) {
@@ -111,7 +116,7 @@ func TestRTSPConnsList(t *testing.T) {
 				},
 			}
 
-			api := API{
+			a := api.API{
 				Address:      "localhost:9997",
 				ReadTimeout:  conf.Duration(10 * time.Second),
 				WriteTimeout: conf.Duration(10 * time.Second),
@@ -119,13 +124,13 @@ func TestRTSPConnsList(t *testing.T) {
 				Parent:       &testParent{},
 			}
 			if ca.secure {
-				api.RTSPSServer = rtspServer
+				a.RTSPSServer = rtspServer
 			} else {
-				api.RTSPServer = rtspServer
+				a.RTSPServer = rtspServer
 			}
-			err := api.Initialize()
+			err := a.Initialize()
 			require.NoError(t, err)
-			defer api.Close()
+			defer a.Close()
 
 			tr := &http.Transport{}
 			defer tr.CloseIdleConnections()
@@ -190,7 +195,7 @@ func TestRTSPConnsGet(t *testing.T) {
 				},
 			}
 
-			api := API{
+			a := api.API{
 				Address:      "localhost:9997",
 				ReadTimeout:  conf.Duration(10 * time.Second),
 				WriteTimeout: conf.Duration(10 * time.Second),
@@ -198,13 +203,13 @@ func TestRTSPConnsGet(t *testing.T) {
 				Parent:       &testParent{},
 			}
 			if ca.secure {
-				api.RTSPSServer = rtspServer
+				a.RTSPSServer = rtspServer
 			} else {
-				api.RTSPServer = rtspServer
+				a.RTSPServer = rtspServer
 			}
-			err := api.Initialize()
+			err := a.Initialize()
 			require.NoError(t, err)
-			defer api.Close()
+			defer a.Close()
 
 			tr := &http.Transport{}
 			defer tr.CloseIdleConnections()
@@ -268,8 +273,8 @@ func TestRTSPSessionsList(t *testing.T) {
 						State:                          defs.APIRTSPSessionStatePublish,
 						Path:                           "stream1",
 						Query:                          "token=abc",
-						Transport:                      &transport,
-						Profile:                        &profile,
+						TransportProtocol:              &transport,
+						TransportProfile:               &profile,
 						InboundBytes:                   1000,
 						InboundRTPPackets:              100,
 						InboundRTPPacketsLost:          5,
@@ -326,7 +331,7 @@ func TestRTSPSessionsList(t *testing.T) {
 				},
 			}
 
-			api := API{
+			a := api.API{
 				Address:      "localhost:9997",
 				ReadTimeout:  conf.Duration(10 * time.Second),
 				WriteTimeout: conf.Duration(10 * time.Second),
@@ -334,13 +339,13 @@ func TestRTSPSessionsList(t *testing.T) {
 				Parent:       &testParent{},
 			}
 			if ca.secure {
-				api.RTSPSServer = rtspServer
+				a.RTSPSServer = rtspServer
 			} else {
-				api.RTSPServer = rtspServer
+				a.RTSPServer = rtspServer
 			}
-			err := api.Initialize()
+			err := a.Initialize()
 			require.NoError(t, err)
-			defer api.Close()
+			defer a.Close()
 
 			tr := &http.Transport{}
 			defer tr.CloseIdleConnections()
@@ -399,8 +404,8 @@ func TestRTSPSessionsGet(t *testing.T) {
 						State:                          defs.APIRTSPSessionStatePublish,
 						Path:                           "mystream",
 						Query:                          "key=value",
-						Transport:                      &transport,
-						Profile:                        &profile,
+						TransportProtocol:              &transport,
+						TransportProfile:               &profile,
 						InboundBytes:                   999999,
 						InboundRTPPackets:              10000,
 						InboundRTPPacketsLost:          50,
@@ -426,7 +431,7 @@ func TestRTSPSessionsGet(t *testing.T) {
 				},
 			}
 
-			api := API{
+			a := api.API{
 				Address:      "localhost:9997",
 				ReadTimeout:  conf.Duration(10 * time.Second),
 				WriteTimeout: conf.Duration(10 * time.Second),
@@ -434,13 +439,13 @@ func TestRTSPSessionsGet(t *testing.T) {
 				Parent:       &testParent{},
 			}
 			if ca.secure {
-				api.RTSPSServer = rtspServer
+				a.RTSPSServer = rtspServer
 			} else {
-				api.RTSPServer = rtspServer
+				a.RTSPServer = rtspServer
 			}
-			err := api.Initialize()
+			err := a.Initialize()
 			require.NoError(t, err)
-			defer api.Close()
+			defer a.Close()
 
 			tr := &http.Transport{}
 			defer tr.CloseIdleConnections()
@@ -470,8 +475,8 @@ func TestRTSPSessionsGet(t *testing.T) {
 			require.Equal(t, uint64(20000), out.OutboundRTPPackets)
 			require.Equal(t, uint64(25), out.OutboundRTPPacketsReportedLost)
 			require.Equal(t, uint64(999999), out.BytesReceived)
-			require.NotNil(t, out.Transport)
-			require.Equal(t, "UDP", *out.Transport)
+			require.NotNil(t, out.TransportProtocol)
+			require.Equal(t, "UDP", *out.TransportProtocol)
 		})
 	}
 }
@@ -524,7 +529,7 @@ func TestRTSPSessionsKick(t *testing.T) {
 				},
 			}
 
-			api := API{
+			a := api.API{
 				Address:      "localhost:9997",
 				ReadTimeout:  conf.Duration(10 * time.Second),
 				WriteTimeout: conf.Duration(10 * time.Second),
@@ -532,13 +537,13 @@ func TestRTSPSessionsKick(t *testing.T) {
 				Parent:       &testParent{},
 			}
 			if ca.secure {
-				api.RTSPSServer = rtspServer
+				a.RTSPSServer = rtspServer
 			} else {
-				api.RTSPServer = rtspServer
+				a.RTSPServer = rtspServer
 			}
-			err := api.Initialize()
+			err := a.Initialize()
 			require.NoError(t, err)
-			defer api.Close()
+			defer a.Close()
 
 			tr := &http.Transport{}
 			defer tr.CloseIdleConnections()

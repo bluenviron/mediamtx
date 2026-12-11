@@ -1,0 +1,59 @@
+package conn
+
+import (
+	"bufio"
+	"io"
+	"time"
+
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/controlmessage"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/rawconn"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/subgroup"
+)
+
+// IncomingUniStream reads control messages or subgroups.
+type IncomingUniStream struct {
+	stream rawconn.ReceiveStream
+	reader *bufio.Reader
+	conn   *Conn
+}
+
+// SetReadDeadline sets the deadline for reads from the stream.
+func (s *IncomingUniStream) SetReadDeadline(t time.Time) error {
+	return s.stream.SetReadDeadline(t)
+}
+
+// IsSubGroup reports whether the stream begins with a subgroup header.
+func (s *IncomingUniStream) IsSubGroup() (bool, error) {
+	first, err := s.reader.Peek(1)
+	if err != nil {
+		return false, err
+	}
+	return first[0]&0x90 == 0x10, nil
+}
+
+// ReadMessage reads and logs a control message.
+func (s *IncomingUniStream) ReadMessage() (controlmessage.Message, error) {
+	return readControlMessage(s.reader, s.conn)
+}
+
+// ReadSubGroupHeader reads the header of a subgroup.
+func (s *IncomingUniStream) ReadSubGroupHeader() (subgroup.Header, error) {
+	var h subgroup.Header
+	err := h.Read(s.reader)
+	return h, err
+}
+
+// ReadSubGroupObjects reads the objects of a subgroup, after its header has been read.
+func (s *IncomingUniStream) ReadSubGroupObjects(h subgroup.Header) (subgroup.Objects, error) {
+	var objs subgroup.Objects
+	if err := objs.Read(s.reader, &h); err != nil {
+		return nil, err
+	}
+	return objs, nil
+}
+
+// Drain discards any remaining bytes on the stream.
+func (s *IncomingUniStream) Drain() error {
+	_, err := io.Copy(io.Discard, s.reader)
+	return err
+}

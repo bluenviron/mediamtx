@@ -17,7 +17,7 @@ func (c *Credentials) FromHTTP(h *http.Request) {
 	for _, auth := range h.Header["Authorization"] {
 		if strings.HasPrefix(auth, "Bearer ") {
 			// user:pass in Authorization Bearer
-			if parts := strings.Split(auth[len("Bearer "):], ":"); len(parts) == 2 {
+			if parts := strings.SplitN(auth[len("Bearer "):], ":", 2); len(parts) == 2 {
 				c.User = parts[0]
 				c.Pass = parts[1]
 				return

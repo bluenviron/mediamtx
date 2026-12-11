@@ -9,6 +9,12 @@ import (
 
 const typeSetup varint.Varint = 0x2F00
 
+// SETUP option types.
+// spec:
+// - draft-16, section 9.3.1
+// - draft-17, section 9.4.1
+// - draft-18/19/20, section 10.3.1
+// - draft-21/22, section 9.1
 const (
 	setupOptionPath      varint.Varint = 0x01
 	setupOptionAuthority varint.Varint = 0x05
@@ -16,8 +22,10 @@ const (
 
 // Setup is the SETUP control message.
 // spec:
-// * draft-17, section 9.4
-// * draft-18/19, section 10.3
+// - draft-16, section 9.3
+// - draft-17, section 9.4
+// - draft-18/19/20, section 10.3
+// - draft-21/22, section 9.1
 type Setup struct {
 	Path      string
 	Authority string

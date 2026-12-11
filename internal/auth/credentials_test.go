@@ -49,6 +49,25 @@ func TestCredentials(t *testing.T) {
 		}, c)
 	})
 
+	t.Run("user and pass with colon in bearer", func(t *testing.T) {
+		h := &http.Request{
+			URL: &url.URL{},
+			Header: http.Header{
+				"Authorization": []string{
+					"Bearer myuser:my:pass",
+				},
+			},
+		}
+
+		c := &auth.Credentials{}
+		c.FromHTTP(h)
+
+		require.Equal(t, &auth.Credentials{
+			User: "myuser",
+			Pass: "my:pass",
+		}, c)
+	})
+
 	t.Run("token in bearer", func(t *testing.T) {
 		h := &http.Request{
 			URL: &url.URL{},
