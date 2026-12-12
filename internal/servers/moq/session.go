@@ -427,7 +427,7 @@ func (s *session) runBidiStream(
 			return s.onPublishCatalog(errGroupCtx, errGroup, wstream, m)
 		}
 
-		return s.onPublishTrack(wstream)
+		return s.onPublishTrack(wstream, m)
 
 	default:
 		return fmt.Errorf("unsupported message type: %T", msg)
@@ -441,11 +441,17 @@ func (s *session) getPathNameAndQuery() (string, string) {
 	return s.pathName, s.query
 }
 
-func (s *session) rejectRequest(wstream *conn.ControlStream, code controlmessage.RequestErrorCode, err error) error {
+func (s *session) rejectRequest(
+	wstream *conn.ControlStream,
+	requestID uint64,
+	code controlmessage.RequestErrorCode,
+	err error,
+) error {
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
 	if writeErr := wstream.WriteMessage(&controlmessage.RequestError{
-		Code:   code,
-		Reason: err.Error(),
+		RequestID: requestID,
+		Code:      code,
+		Reason:    err.Error(),
 	}); writeErr != nil {
 		return err
 	}
@@ -499,7 +505,7 @@ func (s *session) onSubscribeCatalog(
 			code = controlmessage.RequestErrorCodeNotSupported
 		}
 
-		return s.rejectRequest(wstream, code, err)
+		return s.rejectRequest(wstream, m.RequestID, code, err)
 	}
 
 	if addRes.AuthRes.ExpiresAt != nil {
@@ -530,7 +536,7 @@ func (s *session) onSubscribeCatalog(
 	s.Log(logger.Info, "is reading from path %s", pathName)
 
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-	err = wstream.WriteMessage(&controlmessage.SubscribeOk{TrackAlias: m.RequestID})
+	err = wstream.WriteMessage(&controlmessage.SubscribeOk{RequestID: m.RequestID, TrackAlias: m.RequestID})
 	if err != nil {
 		return err
 	}
@@ -640,7 +646,7 @@ func (s *session) onSubscribeTrack(
 	defer s.stream.RemoveReader(r)
 
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-	err = wstream.WriteMessage(&controlmessage.SubscribeOk{TrackAlias: m.RequestID})
+	err = wstream.WriteMessage(&controlmessage.SubscribeOk{RequestID: m.RequestID, TrackAlias: m.RequestID})
 	if err != nil {
 		return err
 	}
@@ -679,14 +685,14 @@ func (s *session) onPublishCatalog(
 	case payload := <-s.catalogReceived:
 		cat, err := parseCatalog(payload)
 		if err != nil {
-			return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+			return s.rejectRequest(wstream, m.RequestID, controlmessage.RequestErrorCodeUninterested, err)
 		}
 
 		var subStream *stream.SubStream
 
 		medias, writeFuncs, err := moq.ToStream(cat, &subStream)
 		if err != nil {
-			return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+			return s.rejectRequest(wstream, m.RequestID, controlmessage.RequestErrorCodeUninterested, err)
 		}
 
 		s.inboundTracks = make(map[uint64]*inboundTrack)
@@ -730,7 +736,7 @@ func (s *session) onPublishCatalog(
 				code = controlmessage.RequestErrorCodeUninterested
 			}
 
-			return s.rejectRequest(wstream, code, err)
+			return s.rejectRequest(wstream, m.RequestID, code, err)
 		}
 
 		if addRes.AuthRes.ExpiresAt != nil {
@@ -763,7 +769,7 @@ func (s *session) onPublishCatalog(
 
 	var ack controlmessage.Message
 	if s.conn.Version == version.Draft16 || s.conn.Version == version.Draft17 {
-		ack = &controlmessage.PublishOk{}
+		ack = &controlmessage.PublishOk{RequestID: m.RequestID}
 	} else {
 		ack = &controlmessage.RequestOk{}
 	}
@@ -780,7 +786,7 @@ func (s *session) onPublishCatalog(
 	return fmt.Errorf("PUBLISH catalog stream closed")
 }
 
-func (s *session) onPublishTrack(wstream *conn.ControlStream) error {
+func (s *session) onPublishTrack(wstream *conn.ControlStream, m *controlmessage.Publish) error {
 	s.mutex.Lock()
 	if s.state != defs.APIMoQSessionStatePublish {
 		s.mutex.Unlock()
@@ -790,7 +796,7 @@ func (s *session) onPublishTrack(wstream *conn.ControlStream) error {
 
 	var ack controlmessage.Message
 	if s.conn.Version == version.Draft16 || s.conn.Version == version.Draft17 {
-		ack = &controlmessage.PublishOk{}
+		ack = &controlmessage.PublishOk{RequestID: m.RequestID}
 	} else {
 		ack = &controlmessage.RequestOk{}
 	}

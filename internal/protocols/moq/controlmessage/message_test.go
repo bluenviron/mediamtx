@@ -288,6 +288,65 @@ func TestString(t *testing.T) {
 	}
 }
 
+func TestRequestID(t *testing.T) {
+	for _, ca := range []struct {
+		name    string
+		msg     controlmessage.Message
+		draft16 []byte
+		decoded controlmessage.Message // without RequestID
+		draft17 []byte
+	}{
+		{
+			name:    "subscribe_ok",
+			msg:     &controlmessage.SubscribeOk{RequestID: 2, TrackAlias: 1},
+			draft16: []byte{0x04, 0x00, 0x03, 0x02, 0x01, 0x00},
+			decoded: &controlmessage.SubscribeOk{TrackAlias: 1},
+			draft17: []byte{0x04, 0x00, 0x02, 0x01, 0x00},
+		},
+		{
+			name: "request_error",
+			msg: &controlmessage.RequestError{
+				RequestID: 2,
+				Code:      controlmessage.RequestErrorCodeUnauthorized,
+				Reason:    "foo",
+			},
+			draft16: []byte{0x05, 0x00, 0x07, 0x02, 0x01, 0x00, 0x03, 0x66, 0x6f, 0x6f},
+			decoded: &controlmessage.RequestError{Code: controlmessage.RequestErrorCodeUnauthorized, Reason: "foo"},
+			draft17: []byte{0x05, 0x00, 0x06, 0x01, 0x00, 0x03, 0x66, 0x6f, 0x6f},
+		},
+		{
+			name:    "publish_ok",
+			msg:     &controlmessage.PublishOk{RequestID: 2},
+			draft16: []byte{0x1e, 0x00, 0x02, 0x02, 0x00},
+			decoded: &controlmessage.PublishOk{},
+			draft17: []byte{0x1e, 0x00, 0x01, 0x00},
+		},
+		{
+			name:    "request_ok",
+			msg:     &controlmessage.RequestOk{RequestID: 2},
+			draft16: []byte{0x07, 0x00, 0x02, 0x02, 0x00},
+			decoded: &controlmessage.RequestOk{},
+			draft17: []byte{0x07, 0x00, 0x01, 0x00},
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			require.Equal(t, ca.draft16, ca.msg.Marshal(version.Draft16))
+
+			dec, err := controlmessage.Read(bytes.NewReader(ca.draft16), version.Draft16)
+			require.NoError(t, err)
+			require.Equal(t, ca.msg, dec)
+
+			for _, ver := range []version.Version{version.Draft17, version.Draft19, version.Draft22} {
+				require.Equal(t, ca.draft17, ca.msg.Marshal(ver))
+
+				dec, err = controlmessage.Read(bytes.NewReader(ca.draft17), ver)
+				require.NoError(t, err)
+				require.Equal(t, ca.decoded, dec)
+			}
+		})
+	}
+}
+
 func FuzzUnmarshal(f *testing.F) {
 	for _, ca := range cases {
 		f.Add(ca.enc)
