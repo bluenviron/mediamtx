@@ -498,6 +498,19 @@ func TestDraft16SetupCountMismatch(t *testing.T) {
 	}
 }
 
+func TestDraft16SetupOptionTypeOverflow(t *testing.T) {
+	option := []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe, 0x00} // delta type = 2^62-2, value = 0
+	payload := make([]byte, 0, 1+len(option)*5)
+	payload = append(payload, 0x05)
+	for range 5 {
+		payload = append(payload, option...)
+	}
+
+	msg := append([]byte{0x20, 0x00, byte(len(payload))}, payload...)
+	_, err := controlmessage.Read(bytes.NewReader(msg), version.Draft16)
+	require.EqualError(t, err, "setup option type overflow")
+}
+
 func FuzzUnmarshal(f *testing.F) {
 	for _, ca := range cases {
 		f.Add(ca.enc)

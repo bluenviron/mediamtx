@@ -78,6 +78,8 @@ func (m *Setup) unmarshalWithCount(buf []byte, ver version.Version) error {
 	return nil
 }
 
+const maxVarint = 1<<62 - 1
+
 func (m *Setup) unmarshalOption(buf []byte, previousType *uint64, ver version.Version) (int, error) {
 	pos := 0
 
@@ -87,6 +89,10 @@ func (m *Setup) unmarshalOption(buf []byte, previousType *uint64, ver version.Ve
 		return 0, err
 	}
 	pos += n
+
+	if uint64(deltaType) > maxVarint-*previousType {
+		return 0, fmt.Errorf("setup option type overflow")
+	}
 
 	currentType := *previousType + uint64(deltaType)
 	*previousType = currentType
