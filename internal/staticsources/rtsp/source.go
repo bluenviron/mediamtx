@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/url"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/bluenviron/gortsplib/v5"
@@ -74,7 +73,6 @@ func createRangeHeader(cnf *conf.Path) (*headers.Range, error) {
 type parent interface {
 	logger.Writer
 	SetReady(req defs.PathSourceStaticSetReadyReq) defs.PathSourceStaticSetReadyRes
-	SetNotReady(req defs.PathSourceStaticSetNotReadyReq)
 }
 
 // Source is a RTSP static source.
@@ -341,14 +339,6 @@ func (s *Source) runInner(
 		if mpegtsFormat != nil {
 			s.Log(logger.Info, "MPEG-TS demux mode enabled")
 
-			var streamReady atomic.Bool
-
-			defer func() {
-				if streamReady.Load() {
-					s.Parent.SetNotReady(defs.PathSourceStaticSetNotReadyReq{})
-				}
-			}()
-
 			onTracks := func(desc *description.Session) (*stream.SubStream, error) {
 				res := s.Parent.SetReady(defs.PathSourceStaticSetReadyReq{
 					Desc:          desc,
@@ -358,8 +348,6 @@ func (s *Source) runInner(
 				if res.Err != nil {
 					return nil, res.Err
 				}
-
-				streamReady.Store(true)
 
 				return res.SubStream, nil
 			}
@@ -399,18 +387,26 @@ func (s *Source) runInner(
 			return res.Err
 		}
 
-		defer s.Parent.SetNotReady(defs.PathSourceStaticSetNotReadyReq{})
-
 		subStream = res.SubStream
 	}
 
 	rangeHeader, err := createRangeHeader(pathConf)
 	if err != nil {
+		if demuxer != nil {
+			demuxer.Close()
+			demuxer.Wait(ctx) //nolint:errcheck
+		}
+
 		return err
 	}
 
 	_, err = c.Play(rangeHeader)
 	if err != nil {
+		if demuxer != nil {
+			demuxer.Close()
+			demuxer.Wait(ctx) //nolint:errcheck
+		}
+
 		return err
 	}
 

@@ -36,7 +36,6 @@ func whepToHTTP(source string) (string, string, error) {
 type parent interface {
 	logger.Writer
 	SetReady(req defs.PathSourceStaticSetReadyReq) defs.PathSourceStaticSetReadyRes
-	SetNotReady(req defs.PathSourceStaticSetNotReadyReq)
 }
 
 // Source is a WebRTC static source.
@@ -168,8 +167,6 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 		client.Close() //nolint:errcheck
 		return rres.Err
 	}
-
-	defer s.Parent.SetNotReady(defs.PathSourceStaticSetNotReadyReq{})
 
 	subStream = rres.SubStream
 

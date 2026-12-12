@@ -24,7 +24,6 @@ import (
 type parent interface {
 	logger.Writer
 	SetReady(req defs.PathSourceStaticSetReadyReq) defs.PathSourceStaticSetReadyRes
-	SetNotReady(req defs.PathSourceStaticSetNotReadyReq)
 }
 
 // Source is a RTMP static source.
@@ -170,8 +169,6 @@ func (s *Source) runReader(conn *gortmplib.Client) error {
 	if res.Err != nil {
 		return res.Err
 	}
-
-	defer s.Parent.SetNotReady(defs.PathSourceStaticSetNotReadyReq{})
 
 	subStream = res.SubStream
 
