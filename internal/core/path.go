@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -482,6 +483,7 @@ func (pa *path) doReloadConf(newConf *conf.Path) {
 			newConf.RecordMaxPartSize != oldConf.RecordMaxPartSize ||
 			newConf.RecordSegmentDuration != oldConf.RecordSegmentDuration ||
 			newConf.RecordDeleteAfter != oldConf.RecordDeleteAfter ||
+			!slices.Equal(newConf.RecordTracks, oldConf.RecordTracks) ||
 			newConf.AlwaysAvailableRecorded != oldConf.AlwaysAvailableRecorded) {
 		pa.recorder.Close()
 		pa.recorder = nil
@@ -1063,6 +1065,7 @@ func (pa *path) startRecording() {
 		PartDuration:    time.Duration(pa.conf.RecordPartDuration),
 		MaxPartSize:     pa.conf.RecordMaxPartSize,
 		SegmentDuration: time.Duration(pa.conf.RecordSegmentDuration),
+		Tracks:          pa.conf.RecordTracks,
 		PathName:        pa.name,
 		Stream:          pa.stream,
 		OnSegmentCreate: func(segmentPath string) {

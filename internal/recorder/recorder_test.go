@@ -1535,3 +1535,142 @@ func TestRecorderTimeDriftDetector(t *testing.T) {
 		})
 	}
 }
+
+func TestRecorderTracks(t *testing.T) {
+	for _, ca := range []string{"fmp4", "mpegts"} {
+		t.Run(ca, func(t *testing.T) {
+			desc := &description.Session{Medias: []*description.Media{
+				{
+					Type: description.MediaTypeVideo,
+					Formats: []rtspformat.Format{&rtspformat.H264{
+						PayloadTyp:        96,
+						PacketizationMode: 1,
+					}},
+				},
+				{
+					Type: description.MediaTypeAudio,
+					Formats: []rtspformat.Format{&rtspformat.MPEG4Audio{
+						PayloadTyp: 96,
+						Config: &mpeg4audio.AudioSpecificConfig{
+							Type:          2,
+							SampleRate:    44100,
+							ChannelConfig: 2,
+							ChannelCount:  2, //nolint:staticcheck
+						},
+						SizeLength:       13,
+						IndexLength:      3,
+						IndexDeltaLength: 3,
+					}},
+				},
+			}}
+
+			strm := &stream.Stream{
+				OrigDesc:          desc,
+				WriteQueueSize:    512,
+				UDPMaxPayloadSize: 1462,
+				Parent:            test.NilLogger,
+			}
+			err := strm.Initialize()
+			require.NoError(t, err)
+			defer strm.Close()
+
+			subStream := &stream.SubStream{
+				Stream:        strm,
+				UseRTPPackets: false,
+			}
+			err = subStream.Initialize()
+			require.NoError(t, err)
+
+			dir := t.TempDir()
+
+			recordPath := filepath.Join(dir, "%path/%Y-%m-%d_%H-%M-%S-%f")
+
+			var f conf.RecordFormat
+			if ca == "fmp4" {
+				f = conf.RecordFormatFMP4
+			} else {
+				f = conf.RecordFormatMPEGTS
+			}
+
+			type segment struct {
+				path     string
+				duration time.Duration
+			}
+
+			segDone := make(chan segment, 1)
+
+			w := &Recorder{
+				location:        time.UTC,
+				PathFormat:      recordPath,
+				Format:          f,
+				PartDuration:    100 * time.Millisecond,
+				MaxPartSize:     50 * 1024 * 1024,
+				SegmentDuration: 6 * time.Second,
+				Tracks:          []string{"video"},
+				PathName:        "mypath",
+				Stream:          strm,
+				OnSegmentComplete: func(segPath string, du time.Duration) {
+					select {
+					case segDone <- segment{segPath, du}:
+					default:
+					}
+				},
+				Parent: test.NilLogger,
+			}
+			w.Initialize()
+			defer w.Close()
+
+			startDTS := int64(50 * 90000)
+			startNTP := time.Date(2008, 5, 20, 22, 15, 25, 0, time.UTC)
+
+			for i := range 70 {
+				pts := startDTS + int64(i)*100*90000/1000
+				ntp := startNTP.Add(time.Duration(i*100) * time.Millisecond)
+
+				subStream.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0], &unit.Unit{
+					PTS: pts,
+					NTP: ntp,
+					Payload: unit.PayloadH264{
+						test.FormatH264.SPS,
+						test.FormatH264.PPS,
+						{5}, // IDR
+					},
+				})
+
+				// audio clock runs at 1/10 of real time, drifting from absolute time
+				subStream.WriteUnit(desc.Medias[1], desc.Medias[1].Formats[0], &unit.Unit{
+					PTS:     (startDTS + (pts-startDTS)/10) * int64(desc.Medias[1].Formats[0].ClockRate()) / 90000,
+					NTP:     ntp,
+					Payload: unit.PayloadMPEG4Audio{{1, 2, 3, 4}},
+				})
+			}
+
+			var seg segment
+			select {
+			case seg = <-segDone:
+			case <-time.After(2 * time.Second):
+				t.Fatal("timeout waiting for segment completion")
+			}
+
+			require.Equal(t, 6*time.Second, seg.duration)
+
+			fi, err := os.Open(seg.path)
+			require.NoError(t, err)
+			defer fi.Close()
+
+			if ca == "fmp4" {
+				var init fmp4.Init
+				err = init.Unmarshal(fi)
+				require.NoError(t, err)
+				require.Len(t, init.Tracks, 1)
+				require.IsType(t, &mcodecs.H264{}, init.Tracks[0].Codec)
+			} else {
+				r := &mpegts.Reader{R: fi}
+				err = r.Initialize()
+				require.NoError(t, err)
+				require.Len(t, r.Tracks(), 1)
+				require.IsType(t, &tscodecs.H264{}, r.Tracks()[0].Codec)
+			}
+		})
+	}
+}
