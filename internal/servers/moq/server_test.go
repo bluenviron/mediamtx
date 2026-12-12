@@ -509,7 +509,7 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 	require.NoError(t, err)
 
 	var catalogHeader subgroup.Header
-	err = catalogHeader.Read(catalogDataStream)
+	err = catalogHeader.Read(catalogDataStream, version.Draft19)
 	require.NoError(t, err)
 	var catalogObjs subgroup.Objects
 	err = catalogObjs.Read(catalogDataStream, &catalogHeader)
@@ -538,7 +538,7 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 		require.NoError(t, acceptErr)
 
 		var frameSG receivedSubGroup
-		readErr := frameSG.header.Read(frameStream)
+		readErr := frameSG.header.Read(frameStream, version.Draft19)
 		require.NoError(t, readErr)
 		readErr = frameSG.objects.Read(frameStream, &frameSG.header)
 		require.NoError(t, readErr)
@@ -1122,7 +1122,7 @@ func TestServerAuthError(t *testing.T) {
 
 					catalogHeader := subgroup.Header{IsFirstObject: true, TrackAlias: 0, GroupID: 0}
 					catalogObjs := subgroup.Objects{{Payload: cat}}
-					_, err = catalogData.Write(append(catalogHeader.Marshal(), catalogObjs.Marshal(&catalogHeader)...))
+					_, err = catalogData.Write(append(catalogHeader.Marshal(version.Draft19), catalogObjs.Marshal(&catalogHeader)...))
 					require.NoError(t, err)
 					catalogData.Close() //nolint:errcheck
 
