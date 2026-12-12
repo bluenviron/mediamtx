@@ -561,6 +561,8 @@ func TestServerPublish(t *testing.T) {
 		WriteTimeout:          conf.Duration(10 * time.Second),
 		LocalUDPAddress:       "127.0.0.1:8887",
 		LocalTCPAddress:       "127.0.0.1:8887",
+		UDPReadBufferSize:     100000,
+		UDPWriteBufferSize:    100000,
 		IPsFromInterfaces:     true,
 		IPsFromInterfacesList: []string{},
 		AdditionalHosts:       []string{},

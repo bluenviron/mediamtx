@@ -18,8 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bluenviron/gortsplib/v5/pkg/readbuffer"
-	"github.com/bluenviron/gortsplib/v5/pkg/writebuffer"
+	"github.com/bluenviron/gortsplib/v5/pkg/udpbufsize"
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
 	"github.com/quic-go/webtransport-go"
@@ -111,7 +110,7 @@ func (s *Server) Initialize() error {
 	}
 
 	if s.UDPReadBufferSize != 0 {
-		err = readbuffer.SetReadBuffer(s.ln.(*net.UDPConn), int(s.UDPReadBufferSize))
+		err = udpbufsize.SetReadSize(s.ln.(*net.UDPConn), int(s.UDPReadBufferSize))
 		if err != nil {
 			s.ln.Close()
 			return err
@@ -119,7 +118,7 @@ func (s *Server) Initialize() error {
 	}
 
 	if s.UDPWriteBufferSize != 0 {
-		err = writebuffer.SetWriteBuffer(s.ln.(*net.UDPConn), int(s.UDPWriteBufferSize))
+		err = udpbufsize.SetWriteSize(s.ln.(*net.UDPConn), int(s.UDPWriteBufferSize))
 		if err != nil {
 			s.ln.Close()
 			return err
