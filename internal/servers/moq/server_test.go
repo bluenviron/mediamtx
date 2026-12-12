@@ -81,7 +81,9 @@ func performWTSetup(ctx context.Context, t *testing.T, sx *webtransport.Session,
 		setupBidi, err := sx.OpenStreamSync(ctx)
 		require.NoError(t, err)
 
-		_, err = setupBidi.Write(controlmessage.ClientSetup(controlmessage.Setup{}).Marshal(version.Draft16))
+		marshaled1, err := controlmessage.ClientSetup(controlmessage.Setup{}).Marshal(version.Draft16)
+		require.NoError(t, err)
+		_, err = setupBidi.Write(marshaled1)
 		require.NoError(t, err)
 
 		setupMsg, err := controlmessage.Read(setupBidi, version.Draft16)
@@ -100,7 +102,9 @@ func performWTSetup(ctx context.Context, t *testing.T, sx *webtransport.Session,
 	clientSetup, err := sx.OpenUniStreamSync(ctx)
 	require.NoError(t, err)
 
-	_, err = clientSetup.Write(controlmessage.Setup{}.Marshal(versio))
+	marshaled2, err := controlmessage.Setup{}.Marshal(versio)
+	require.NoError(t, err)
+	_, err = clientSetup.Write(marshaled2)
 	require.NoError(t, err)
 }
 
@@ -489,10 +493,13 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 		bidi, openErr := sx.OpenStreamSync(ctx)
 		require.NoError(t, openErr)
 
-		_, writeErr := bidi.Write(controlmessage.Subscribe{
+		marshaled3, marshalErr := controlmessage.Subscribe{
 			RequestID: requestID,
 			TrackName: trackName,
-		}.Marshal(version.Draft19))
+		}.Marshal(version.Draft19)
+		require.NoError(t, marshalErr)
+
+		_, writeErr := bidi.Write(marshaled3)
 		require.NoError(t, writeErr)
 
 		msg, readErr := controlmessage.Read(bidi, version.Draft19)
@@ -512,7 +519,7 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 	err = catalogHeader.Read(catalogDataStream, version.Draft19)
 	require.NoError(t, err)
 	var catalogObjs subgroup.Objects
-	err = catalogObjs.Read(catalogDataStream, &catalogHeader)
+	err = catalogObjs.Read(catalogDataStream, &catalogHeader, version.Draft19)
 	require.NoError(t, err)
 
 	var cat catalog.Catalog
@@ -540,7 +547,7 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 		var frameSG receivedSubGroup
 		readErr := frameSG.header.Read(frameStream, version.Draft19)
 		require.NoError(t, readErr)
-		readErr = frameSG.objects.Read(frameStream, &frameSG.header)
+		readErr = frameSG.objects.Read(frameStream, &frameSG.header, version.Draft19)
 		require.NoError(t, readErr)
 		return frameSG
 	}
@@ -741,7 +748,10 @@ func TestServerNativeQUICSetupStream(t *testing.T) {
 				var bidi *quic.Stream
 				bidi, err = c.OpenStreamSync(ctx)
 				require.NoError(t, err)
-				_, err = bidi.Write(controlmessage.ClientSetup{Path: "/teststream"}.Marshal(ca))
+				var marshaled5 []byte
+				marshaled5, err = controlmessage.ClientSetup{Path: "/teststream"}.Marshal(ca)
+				require.NoError(t, err)
+				_, err = bidi.Write(marshaled5)
 				require.NoError(t, err)
 
 				var msg controlmessage.Message
@@ -754,7 +764,10 @@ func TestServerNativeQUICSetupStream(t *testing.T) {
 				var w *quic.SendStream
 				w, err = c.OpenUniStreamSync(ctx)
 				require.NoError(t, err)
-				_, err = w.Write(controlmessage.Setup{Path: "/teststream"}.Marshal(ca))
+				var marshaled6 []byte
+				marshaled6, err = controlmessage.Setup{Path: "/teststream"}.Marshal(ca)
+				require.NoError(t, err)
+				_, err = w.Write(marshaled6)
 				require.NoError(t, err)
 
 				var r *quic.ReceiveStream
@@ -1082,7 +1095,7 @@ func TestServerAuthError(t *testing.T) {
 					catalogBidi, err = sx.OpenStreamSync(ctx)
 					require.NoError(t, err)
 
-					_, err = catalogBidi.Write(controlmessage.Subscribe{
+					marshaled7, marshalErr := controlmessage.Subscribe{
 						RequestID: 1,
 						TrackName: "catalog",
 						Parameters: parameter.Parameters{
@@ -1092,7 +1105,10 @@ func TestServerAuthError(t *testing.T) {
 								TokenValue: []byte("Basic bXl1c2VyOm15cGFzcw=="),
 							},
 						},
-					}.Marshal(version.Draft19))
+					}.Marshal(version.Draft19)
+					require.NoError(t, marshalErr)
+
+					_, err = catalogBidi.Write(marshaled7)
 					require.NoError(t, err)
 
 					var msg controlmessage.Message
@@ -1122,7 +1138,13 @@ func TestServerAuthError(t *testing.T) {
 
 					catalogHeader := subgroup.Header{IsFirstObject: true, TrackAlias: 0, GroupID: 0}
 					catalogObjs := subgroup.Objects{{Payload: cat}}
-					_, err = catalogData.Write(append(catalogHeader.Marshal(version.Draft19), catalogObjs.Marshal(&catalogHeader)...))
+					var marshaled9 []byte
+					marshaled9, err = catalogHeader.Marshal(version.Draft19)
+					require.NoError(t, err)
+					var marshaled8 []byte
+					marshaled8, err = catalogObjs.Marshal(&catalogHeader, version.Draft19)
+					require.NoError(t, err)
+					_, err = catalogData.Write(append(marshaled9, marshaled8...))
 					require.NoError(t, err)
 					catalogData.Close() //nolint:errcheck
 
@@ -1130,7 +1152,7 @@ func TestServerAuthError(t *testing.T) {
 					catalogBidi, err = sx.OpenStreamSync(ctx)
 					require.NoError(t, err)
 
-					_, err = catalogBidi.Write(controlmessage.Publish{
+					marshaled10, marshalErr := controlmessage.Publish{
 						RequestID:  1,
 						TrackName:  "catalog",
 						TrackAlias: 0,
@@ -1141,7 +1163,10 @@ func TestServerAuthError(t *testing.T) {
 								TokenValue: []byte("Basic bXl1c2VyOm15cGFzcw=="),
 							},
 						},
-					}.Marshal(version.Draft19))
+					}.Marshal(version.Draft19)
+					require.NoError(t, marshalErr)
+
+					_, err = catalogBidi.Write(marshaled10)
 					require.NoError(t, err)
 
 					var msg controlmessage.Message

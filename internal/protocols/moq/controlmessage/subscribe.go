@@ -30,9 +30,9 @@ func (m Subscribe) String() string {
 	return fmt.Sprintf("SUBSCRIBE requestID=%d namespace=%s trackName=%s", m.RequestID, m.Namespace, m.TrackName)
 }
 
-func (m *Subscribe) unmarshal(buf []byte, version version.Version) error {
+func (m *Subscribe) unmarshal(buf []byte, ver version.Version) error {
 	var requestID varint.Varint
-	n, err := requestID.Unmarshal(buf)
+	n, err := requestID.Unmarshal(buf, ver)
 	if err != nil {
 		return err
 	}
@@ -40,14 +40,14 @@ func (m *Subscribe) unmarshal(buf []byte, version version.Version) error {
 
 	m.RequestID = uint64(requestID)
 
-	n, err = m.Namespace.Unmarshal(buf)
+	n, err = m.Namespace.Unmarshal(buf, ver)
 	if err != nil {
 		return err
 	}
 	buf = buf[n:]
 
 	var tnLen varint.Varint
-	n, err = tnLen.Unmarshal(buf)
+	n, err = tnLen.Unmarshal(buf, ver)
 	if err != nil {
 		return err
 	}
@@ -61,13 +61,13 @@ func (m *Subscribe) unmarshal(buf []byte, version version.Version) error {
 	buf = buf[int(tnLen):]
 
 	var paramCount varint.Varint
-	n, err = paramCount.Unmarshal(buf)
+	n, err = paramCount.Unmarshal(buf, ver)
 	if err != nil {
 		return err
 	}
 	buf = buf[n:]
 
-	n, err = m.Parameters.Unmarshal(int(paramCount), buf, version)
+	n, err = m.Parameters.Unmarshal(int(paramCount), buf, ver)
 	if err != nil {
 		return err
 	}
@@ -79,39 +79,66 @@ func (m *Subscribe) unmarshal(buf []byte, version version.Version) error {
 	return nil
 }
 
-func (m Subscribe) marshalSize() int {
-	payloadSize := varint.Varint(m.RequestID).MarshalSize() +
-		m.Namespace.MarshalSize() +
-		varint.Varint(len(m.TrackName)).MarshalSize() + len(m.TrackName) +
-		varint.Varint(len(m.Parameters)).MarshalSize() +
-		m.Parameters.MarshalSize()
+func (m Subscribe) marshalSize(ver version.Version) int {
+	payloadSize := varint.Varint(m.RequestID).MarshalSize(ver) +
+		m.Namespace.MarshalSize(ver) +
+		varint.Varint(len(m.TrackName)).MarshalSize(ver) + len(m.TrackName) +
+		varint.Varint(len(m.Parameters)).MarshalSize(ver) +
+		m.Parameters.MarshalSize(ver)
 
-	return marshalTypeAndPayloadSizeSize(typeSubscribe) + payloadSize
+	return marshalTypeAndPayloadSizeSize(typeSubscribe, ver) + payloadSize
 }
 
-func (m Subscribe) marshalTo(buf []byte, versio version.Version) int {
-	payloadSize := varint.Varint(m.RequestID).MarshalSize() +
-		m.Namespace.MarshalSize() +
-		varint.Varint(len(m.TrackName)).MarshalSize() + len(m.TrackName) +
-		varint.Varint(len(m.Parameters)).MarshalSize() +
-		m.Parameters.MarshalSize()
+func (m Subscribe) marshalTo(buf []byte, ver version.Version) (int, error) {
+	var k int
+	payloadSize := varint.Varint(m.RequestID).MarshalSize(ver) +
+		m.Namespace.MarshalSize(ver) +
+		varint.Varint(len(m.TrackName)).MarshalSize(ver) + len(m.TrackName) +
+		varint.Varint(len(m.Parameters)).MarshalSize(ver) +
+		m.Parameters.MarshalSize(ver)
 
-	n := marshalTypeAndPayloadSize(typeSubscribe, payloadSize, buf)
+	n, err := marshalTypeAndPayloadSize(typeSubscribe, payloadSize, buf, ver)
+	if err != nil {
+		return 0, err
+	}
 
-	n += varint.Varint(m.RequestID).MarshalTo(buf[n:])
-	n += m.Namespace.MarshalTo(buf[n:])
-	n += varint.Varint(len(m.TrackName)).MarshalTo(buf[n:])
+	k, err = varint.Varint(m.RequestID).MarshalTo(buf[n:], ver)
+	if err != nil {
+		return 0, err
+	}
+	n += k
+	k, err = m.Namespace.MarshalTo(buf[n:], ver)
+	if err != nil {
+		return 0, err
+	}
+	n += k
+	k, err = varint.Varint(len(m.TrackName)).MarshalTo(buf[n:], ver)
+	if err != nil {
+		return 0, err
+	}
+	n += k
 	n += copy(buf[n:], m.TrackName)
 
-	n += varint.Varint(len(m.Parameters)).MarshalTo(buf[n:])
-	n += m.Parameters.MarshalTo(buf[n:], versio)
+	k, err = varint.Varint(len(m.Parameters)).MarshalTo(buf[n:], ver)
+	if err != nil {
+		return 0, err
+	}
+	n += k
+	k, err = m.Parameters.MarshalTo(buf[n:], ver)
+	if err != nil {
+		return 0, err
+	}
+	n += k
 
-	return n
+	return n, nil
 }
 
 // Marshal implements Message.
-func (m Subscribe) Marshal(versio version.Version) []byte {
-	buf := make([]byte, m.marshalSize())
-	m.marshalTo(buf, versio)
-	return buf
+func (m Subscribe) Marshal(ver version.Version) ([]byte, error) {
+	buf := make([]byte, m.marshalSize(ver))
+	_, err := m.marshalTo(buf, ver)
+	if err != nil {
+		return nil, err
+	}
+	return buf, nil
 }

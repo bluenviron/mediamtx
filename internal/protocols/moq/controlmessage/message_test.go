@@ -236,7 +236,9 @@ func TestUnmarshal(t *testing.T) {
 			m, err := controlmessage.Read(bytes.NewReader(ca.enc), version.Draft19)
 			require.NoError(t, err)
 			require.Equal(t, ca.dec, m)
-			require.NotEmpty(t, m.Marshal(version.Draft19))
+			marshaled1, err := m.Marshal(version.Draft19)
+			require.NoError(t, err)
+			require.NotEmpty(t, marshaled1)
 		})
 	}
 }
@@ -247,7 +249,9 @@ func TestPublishStateNotify(t *testing.T) {
 		msg, err := controlmessage.Read(bytes.NewReader(encoded), versio)
 		require.NoError(t, err)
 		require.Equal(t, &controlmessage.PublishStateNotify{}, msg)
-		require.Equal(t, encoded, msg.Marshal(versio))
+		marshaled2, err := msg.Marshal(versio)
+		require.NoError(t, err)
+		require.Equal(t, encoded, marshaled2)
 	}
 }
 
@@ -270,7 +274,8 @@ func TestVersionedSubscribeParameters(t *testing.T) {
 func TestMarshal(t *testing.T) {
 	for _, ca := range cases {
 		t.Run(ca.name, func(t *testing.T) {
-			buf := ca.dec.Marshal(version.Draft19)
+			buf, err := ca.dec.Marshal(version.Draft19)
+			require.NoError(t, err)
 			require.Equal(t, ca.enc, buf)
 		})
 	}
@@ -347,19 +352,47 @@ func TestRequestID(t *testing.T) {
 		},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
-			require.Equal(t, ca.draft16, ca.msg.Marshal(version.Draft16))
+			marshaled, err := ca.msg.Marshal(version.Draft16)
+			require.NoError(t, err)
+			require.Equal(t, ca.draft16, marshaled)
 
 			dec, err := controlmessage.Read(bytes.NewReader(ca.draft16), version.Draft16)
 			require.NoError(t, err)
 			require.Equal(t, ca.msg, dec)
 
 			for _, ver := range []version.Version{version.Draft17, version.Draft19, version.Draft22} {
-				require.Equal(t, ca.draft17, ca.msg.Marshal(ver))
+				marshaled, err = ca.msg.Marshal(ver)
+				require.NoError(t, err)
+				require.Equal(t, ca.draft17, marshaled)
 
 				dec, err = controlmessage.Read(bytes.NewReader(ca.draft17), ver)
 				require.NoError(t, err)
 				require.Equal(t, ca.decoded, dec)
 			}
+		})
+	}
+}
+
+func TestVersionSpecificVarint(t *testing.T) {
+	for _, ca := range []struct {
+		name    string
+		version version.Version
+		encoded []byte
+	}{
+		{"draft-16", version.Draft16, []byte{0x03, 0x00, 0x05, 0x40, 0xc8, 0x00, 0x00, 0x00}},
+		{"draft-17", version.Draft17, []byte{0x03, 0x00, 0x05, 0x80, 0xc8, 0x00, 0x00, 0x00}},
+		{"draft-22", version.Draft22, []byte{0x03, 0x00, 0x05, 0x80, 0xc8, 0x00, 0x00, 0x00}},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			msg, err := controlmessage.Read(bytes.NewReader(ca.encoded), ca.version)
+			require.NoError(t, err)
+			require.Equal(t, &controlmessage.Subscribe{
+				RequestID: 200,
+				Namespace: namespace.Namespace{},
+			}, msg)
+			marshaled3, err := msg.Marshal(ca.version)
+			require.NoError(t, err)
+			require.Equal(t, ca.encoded, marshaled3)
 		})
 	}
 }
@@ -393,12 +426,13 @@ func FuzzUnmarshal(f *testing.F) {
 		f.Add(ca.enc)
 	}
 
-	f.Fuzz(func(_ *testing.T, buf []byte) {
+	f.Fuzz(func(t *testing.T, buf []byte) {
 		m, err := controlmessage.Read(bytes.NewReader(buf), version.Draft19)
 		if err != nil {
 			return
 		}
 
-		m.Marshal(version.Draft19)
+		_, err = m.Marshal(version.Draft19)
+		require.NoError(t, err)
 	})
 }

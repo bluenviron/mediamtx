@@ -23,14 +23,14 @@ func (*LocationFilter) isParameter() {}
 
 func (*LocationFilter) paramType() uint64 { return typeLocationFilter }
 
-func (p *LocationFilter) unmarshal(buf []byte, versio version.Version) (int, error) {
+func (p *LocationFilter) unmarshal(buf []byte, ver version.Version) (int, error) {
 	var first varint.Varint
-	n, err := first.Unmarshal(buf)
+	n, err := first.Unmarshal(buf, ver)
 	if err != nil {
 		return 0, err
 	}
 
-	if versio >= version.Draft22 {
+	if ver >= version.Draft22 {
 		counts := []int{0, 1, 2, 3, 4, 0}
 		if first >= varint.Varint(len(counts)) {
 			return 0, fmt.Errorf("invalid location filter type: %d", first)
@@ -38,7 +38,7 @@ func (p *LocationFilter) unmarshal(buf []byte, versio version.Version) (int, err
 		p.Type = uint64(first)
 		for range counts[first] {
 			var field varint.Varint
-			used, readErr := field.Unmarshal(buf[n:])
+			used, readErr := field.Unmarshal(buf[n:], ver)
 			if readErr != nil {
 				return 0, readErr
 			}
@@ -57,7 +57,7 @@ func (p *LocationFilter) unmarshal(buf []byte, versio version.Version) (int, err
 			return 0, fmt.Errorf("too many location filter fields")
 		}
 		var field varint.Varint
-		used, readErr := field.Unmarshal(buf[n:end])
+		used, readErr := field.Unmarshal(buf[n:end], ver)
 		if readErr != nil {
 			return 0, readErr
 		}
@@ -67,32 +67,44 @@ func (p *LocationFilter) unmarshal(buf []byte, versio version.Version) (int, err
 	return n, nil
 }
 
-func (p LocationFilter) marshalSize(versio version.Version) int {
+func (p LocationFilter) marshalSize(ver version.Version) int {
 	n := 0
 	for _, field := range p.Fields {
-		n += varint.Varint(field).MarshalSize()
+		n += varint.Varint(field).MarshalSize(ver)
 	}
-	if versio >= version.Draft22 {
-		return varint.Varint(p.Type).MarshalSize() + n
+	if ver >= version.Draft22 {
+		return varint.Varint(p.Type).MarshalSize(ver) + n
 	}
-	return varint.Varint(n).MarshalSize() + n
+	return varint.Varint(n).MarshalSize(ver) + n
 }
 
-func (p LocationFilter) marshalTo(buf []byte, versio version.Version) int {
+func (p LocationFilter) marshalTo(buf []byte, ver version.Version) (int, error) {
+	var k int
+	var err error
 	var n int
-	if versio >= version.Draft22 {
-		n = varint.Varint(p.Type).MarshalTo(buf)
+	if ver >= version.Draft22 {
+		n, err = varint.Varint(p.Type).MarshalTo(buf, ver)
+		if err != nil {
+			return 0, err
+		}
 	} else {
 		length := 0
 		for _, field := range p.Fields {
-			length += varint.Varint(field).MarshalSize()
+			length += varint.Varint(field).MarshalSize(ver)
 		}
-		n = varint.Varint(length).MarshalTo(buf)
+		n, err = varint.Varint(length).MarshalTo(buf, ver)
+		if err != nil {
+			return 0, err
+		}
 	}
 
 	for _, field := range p.Fields {
-		n += varint.Varint(field).MarshalTo(buf[n:])
+		k, err = varint.Varint(field).MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
 	}
 
-	return n
+	return n, nil
 }

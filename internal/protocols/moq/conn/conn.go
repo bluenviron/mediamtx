@@ -31,7 +31,12 @@ func writeControlMessage(w io.Writer, conn *Conn, msg controlmessage.Message) er
 	} else {
 		conn.Log.Log(logger.Debug, "[c->s] %s", msg)
 	}
-	_, err := w.Write(msg.Marshal(conn.Version))
+	buf, err := msg.Marshal(conn.Version)
+	if err != nil {
+		return err
+	}
+
+	_, err = w.Write(buf)
 	return err
 }
 
