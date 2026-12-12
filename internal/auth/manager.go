@@ -283,6 +283,7 @@ func (m *Manager) authenticateHTTP(req *Request, token string) (*Result, error) 
 		Action    string     `json:"action"`
 		Path      string     `json:"path"`
 		Protocol  string     `json:"protocol"`
+		TLS       bool       `json:"tls,omitempty"`
 		ID        *uuid.UUID `json:"id"`
 		Query     string     `json:"query"`
 		UserAgent string     `json:"userAgent"`
@@ -294,6 +295,7 @@ func (m *Manager) authenticateHTTP(req *Request, token string) (*Result, error) 
 		Action:    string(req.Action),
 		Path:      req.Path,
 		Protocol:  string(req.Protocol),
+		TLS:       req.TLS,
 		ID:        req.ID,
 		Query:     req.Query,
 		UserAgent: req.UserAgent,

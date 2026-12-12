@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"crypto/tls"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -386,6 +387,69 @@ func TestAuthHTTP(t *testing.T) {
 				require.EqualError(t, err2.Wrapped, "server replied with code 400")
 				require.False(t, err2.AskCredentials)
 			}
+		})
+	}
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestAuthHTTPTLS(t *testing.T) {
+	for _, ca := range []struct {
+		name         string
+		tls          bool
+		expectedBody string
+	}{
+		{
+			name:         "tls",
+			tls:          true,
+			expectedBody: `{"ip":"127.0.0.1","user":"testpublisher","password":"testpass","token":"testpass","action":"publish","path":"teststream","protocol":"rtmp","tls":true,"id":null,"query":"","userAgent":""}`,
+		},
+		{
+			name:         "no tls",
+			tls:          false,
+			expectedBody: `{"ip":"127.0.0.1","user":"testpublisher","password":"testpass","token":"testpass","action":"publish","path":"teststream","protocol":"rtmp","id":null,"query":"","userAgent":""}`,
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			var received string
+
+			m := Manager{
+				Parent:      nilLogger{},
+				Method:      conf.AuthMethodHTTP,
+				HTTPAddress: "http://auth.invalid/auth",
+			}
+			m.Initialize()
+			m.wrapTransport = func(http.RoundTripper) http.RoundTripper {
+				return roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					buf, err := io.ReadAll(req.Body)
+					require.NoError(t, err)
+					received = string(buf)
+
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(bytes.NewReader(nil)),
+						Request:    req,
+					}, nil
+				})
+			}
+
+			_, err := m.Authenticate(&Request{
+				Action:   conf.AuthActionPublish,
+				Path:     "teststream",
+				Protocol: ProtocolRTMP,
+				TLS:      ca.tls,
+				Credentials: &Credentials{
+					User: "testpublisher",
+					Pass: "testpass",
+				},
+				IP: net.ParseIP("127.0.0.1"),
+			})
+			require.Nil(t, err)
+			require.JSONEq(t, ca.expectedBody, received)
 		})
 	}
 }

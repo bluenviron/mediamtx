@@ -98,6 +98,8 @@ Each time a user needs to be authenticated, the specified URL will be requested 
 }
 ```
 
+For RTMPS publish and read requests, `protocol` remains `rtmp` and the payload includes `"tls": true`. This describes the client connection, not the connection to the authentication server. The field is omitted in all other cases.
+
 If the URL returns a status code that begins with `20` (i.e. `200`), authentication is successful, otherwise it fails.
 
 An optional JSON response body can set the expiration time of the authenticated session:
