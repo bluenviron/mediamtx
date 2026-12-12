@@ -61,6 +61,9 @@ func (p *Parameters) Unmarshal(count int, buf []byte, ver version.Version) (int,
 		case typeIncludeProperties:
 			param = &IncludeProperties{}
 
+		case typeLargestObject:
+			param = &LargestObject{}
+
 		default:
 			return 0, fmt.Errorf("unsupported parameter type: %d", currentType)
 		}
