@@ -1031,7 +1031,7 @@ func (m *Metrics) onMetrics(ctx *gin.Context) {
 		if len(data) != 0 {
 			out.WriteString("# SRTLA groups\n")
 			for _, i := range data {
-				ta := tags(map[string]string{
+				ta := formatLabels(map[string]string{
 					"id":   i.ID,
 					"path": i.Path,
 				})
