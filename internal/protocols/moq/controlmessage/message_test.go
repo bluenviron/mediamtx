@@ -21,15 +21,32 @@ var cases = []struct {
 		name: "draft-16 client setup",
 		enc: []byte{
 			0x20,       // type 0x20
-			0x00, 0x00, // length = 0
+			0x00, 0x01, // length = 1
+			0x00, // Number of Parameters = 0
 		},
 		dec: &controlmessage.ClientSetup{},
+	},
+	{
+		name: "draft-16 client setup with path and authority",
+		enc: []byte{
+			0x20,       // type 0x20
+			0x00, 0x0a, // length = 10
+			0x02,                   // Number of Parameters = 2
+			0x01,                   // delta type = PATH (0x01)
+			0x04,                   // len
+			0x2F, 0x66, 0x6F, 0x6F, // "/foo"
+			0x04, // delta type = AUTHORITY (0x05)
+			0x01, // len
+			0x61, // "a"
+		},
+		dec: &controlmessage.ClientSetup{Path: "/foo", Authority: "a"},
 	},
 	{
 		name: "draft-16 server setup",
 		enc: []byte{
 			0x21,       // type 0x21
-			0x00, 0x00, // length = 0
+			0x00, 0x01, // length = 1
+			0x00, // Number of Parameters = 0
 		},
 		dec: &controlmessage.ServerSetup{},
 	},
@@ -344,6 +361,30 @@ func TestRequestID(t *testing.T) {
 				require.Equal(t, ca.decoded, dec)
 			}
 		})
+	}
+}
+
+func TestDraft16SetupUnknownParameters(t *testing.T) {
+	msg, err := controlmessage.Read(bytes.NewReader([]byte{
+		0x21, 0x00, 0x03, // SERVER_SETUP, length = 3
+		0x01, // Number of Parameters = 1
+		0x02, // delta type = 2 (even, varint value)
+		0x05, // value
+	}), version.Draft16)
+	require.NoError(t, err)
+	require.Equal(t, &controlmessage.ServerSetup{}, msg)
+}
+
+func TestDraft16SetupCountMismatch(t *testing.T) {
+	for _, enc := range [][]byte{
+		{0x20, 0x00, 0x01, 0x01},
+		{0x21, 0x00, 0x01, 0x01},
+		{0x20, 0x00, 0x04, 0x00, 0x01, 0x01, 0x61},
+		{0x21, 0x00, 0x04, 0x00, 0x01, 0x01, 0x61},
+		{0x20, 0x00, 0x00},
+	} {
+		_, err := controlmessage.Read(bytes.NewReader(enc), version.Draft16)
+		require.Error(t, err)
 	}
 }
 
