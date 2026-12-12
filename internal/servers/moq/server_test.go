@@ -1384,3 +1384,68 @@ func TestServerPreAuthTrackDataNotRead(t *testing.T) {
 	case <-time.After(time.Second):
 	}
 }
+
+func TestServerRefuseUnsupportedRequest(t *testing.T) {
+	pm := &test.PathManager{
+		FindPathConfImpl: func(_ defs.PathFindPathConfReq) (*defs.PathFindPathConfRes, error) {
+			return &defs.PathFindPathConfRes{Conf: &conf.Path{}, AuthRes: &auth.Result{}}, nil
+		},
+	}
+
+	serverCertFile := test.CreateTempFile(t, test.TLSCertPub)
+	serverKeyFile := test.CreateTempFile(t, test.TLSCertKey)
+
+	s := &moq.Server{
+		HTTP2Address:   "127.0.0.1:19895",
+		HTTP3Address:   "127.0.0.1:19896",
+		QUICAddress:    "127.0.0.1:19897",
+		ServerCert:     serverCertFile,
+		ServerKey:      serverKeyFile,
+		AllowOrigins:   []string{"*"},
+		TrustedProxies: conf.IPNetworks{},
+		ReadTimeout:    conf.Duration(10 * time.Second),
+		WriteTimeout:   conf.Duration(10 * time.Second),
+		PathManager:    pm,
+		Parent:         test.NilLogger,
+	}
+	err := s.Initialize()
+	require.NoError(t, err)
+	defer s.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	c, err := quic.DialAddr(ctx, "127.0.0.1:19897", &tls.Config{
+		InsecureSkipVerify: true, //nolint:gosec
+		NextProtos:         []string{version.Draft22.String()},
+	}, nil)
+	require.NoError(t, err)
+	defer c.CloseWithError(0, "") //nolint:errcheck
+
+	setupWriter, err := c.OpenUniStreamSync(ctx)
+	require.NoError(t, err)
+	_, err = setupWriter.Write(controlmessage.Setup{Path: "/teststream"}.Marshal(version.Draft22))
+	require.NoError(t, err)
+
+	// refusals must not end the session, and must release their stream.
+	// 101 requests exceed the default limit of concurrent incoming streams (100).
+	for i := range 101 {
+		bidi, err2 := c.OpenStreamSync(ctx)
+		require.NoError(t, err2)
+
+		_, err2 = bidi.Write([]byte{
+			0x50,       // type = SUBSCRIBE_NAMESPACE
+			0x00, 0x04, // length = 4
+			0x80, byte(i * 2), // Request ID
+			0x00, // Track Namespace Prefix = empty
+			0x00, // Number of Parameters = 0
+		})
+		require.NoError(t, err2)
+
+		msg, err2 := controlmessage.Read(bidi, version.Draft22)
+		require.NoError(t, err2)
+		require.Equal(t, controlmessage.RequestErrorCodeNotSupported, msg.(*controlmessage.RequestError).Code)
+
+		require.NoError(t, bidi.Close())
+	}
+}
