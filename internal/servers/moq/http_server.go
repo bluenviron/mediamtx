@@ -44,10 +44,6 @@ const (
 	wtAvailableProtocolsHeader = "WT-Available-Protocols"
 )
 
-type ginUnwrapper interface {
-	Unwrap() http.ResponseWriter
-}
-
 func selectMoqtVersion(header string) (version.Version, bool) {
 	available := make(map[string]struct{})
 
@@ -88,11 +84,15 @@ func sanitizedLocationWithSlash(rawPath string, rawQuery string) string {
 }
 
 func certFingerprint(cert *tls.Certificate) (string, error) {
-	if len(cert.Certificate) == 0 {
+	if cert == nil || len(cert.Certificate) == 0 {
 		return "", fmt.Errorf("empty certificate")
 	}
 	sum := sha256.Sum256(cert.Certificate[0])
 	return hex.EncodeToString(sum[:]), nil
+}
+
+type ginUnwrapper interface {
+	Unwrap() http.ResponseWriter
 }
 
 type httpServerParent interface {
@@ -120,47 +120,59 @@ type httpServer struct {
 }
 
 func (s *httpServer) initialize() error {
-	routerHTTP2 := gin.New()
-	routerHTTP2.SetTrustedProxies(s.trustedProxies.ToTrustedProxies()) //nolint:errcheck
-	routerHTTP2.Use(s.middlewarePreflightRequests)
-	routerHTTP2.Use(s.onRequestHTTPS2)
+	innerHTTP3 := &httpp3.Server{
+		Address:            s.http3Address,
+		UDPReadBufferSize:  s.udpReadBufferSize,
+		UDPWriteBufferSize: s.udpWriteBufferSize,
+		UDPMaxPayloadSize:  s.udpMaxPayloadSize,
+		EnableWebTransport: true,
+		Parent:             s,
+		OnListenError:      s.parent.onListenError,
+	}
+	innerHTTP3.Handler = s.http3Handler(innerHTTP3)
+	err := innerHTTP3.Initialize()
+	if err != nil {
+		return err
+	}
+	s.innerHTTP3 = innerHTTP3
 
-	s.innerHTTP2 = &httpp.Server{
+	// The TCP router can serve the HTTP/3 certificate as soon as it starts.
+	innerHTTP2 := &httpp.Server{
 		Address:        s.http2Address,
 		AllowOrigins:   s.allowOrigins,
 		ReadTimeout:    time.Duration(s.readTimeout),
 		WriteTimeout:   time.Duration(s.writeTimeout),
 		Encryption:     true,
 		GetCertificate: s.getCertificate,
-		Handler:        routerHTTP2,
+		Handler:        s.http2Handler(innerHTTP3),
 		Parent:         s,
 		OnListenError:  s.parent.onListenError,
 	}
-	err := s.innerHTTP2.Initialize()
+	err = innerHTTP2.Initialize()
 	if err != nil {
 		return err
 	}
-
-	routerHTTP3 := gin.New()
-	routerHTTP3.Use(s.onRequestHTTPS3)
-
-	s.innerHTTP3 = &httpp3.Server{
-		Address:            s.http3Address,
-		UDPReadBufferSize:  s.udpReadBufferSize,
-		UDPWriteBufferSize: s.udpWriteBufferSize,
-		UDPMaxPayloadSize:  s.udpMaxPayloadSize,
-		EnableWebTransport: true,
-		Handler:            routerHTTP3,
-		Parent:             s,
-		OnListenError:      s.parent.onListenError,
-	}
-	err = s.innerHTTP3.Initialize()
-	if err != nil {
-		s.innerHTTP2.Close()
-		return err
-	}
+	s.innerHTTP2 = innerHTTP2
 
 	return nil
+}
+
+func (s *httpServer) http2Handler(listener *httpp3.Server) http.Handler {
+	router := gin.New()
+	router.SetTrustedProxies(s.trustedProxies.ToTrustedProxies()) //nolint:errcheck
+	router.Use(s.middlewarePreflightRequests)
+	router.Use(func(ctx *gin.Context) {
+		s.onRequestHTTPS2(ctx, listener)
+	})
+	return router
+}
+
+func (s *httpServer) http3Handler(listener *httpp3.Server) http.Handler {
+	router := gin.New()
+	router.Use(func(ctx *gin.Context) {
+		s.onRequestHTTPS3(ctx, listener)
+	})
+	return router
 }
 
 // Log implements logger.Writer.
@@ -169,8 +181,12 @@ func (s *httpServer) Log(level logger.Level, format string, args ...any) {
 }
 
 func (s *httpServer) close() {
-	s.innerHTTP3.Close()
-	s.innerHTTP2.Close()
+	if s.innerHTTP3 != nil {
+		s.innerHTTP3.Close()
+	}
+	if s.innerHTTP2 != nil {
+		s.innerHTTP2.Close()
+	}
 }
 
 func (s *httpServer) middlewarePreflightRequests(ctx *gin.Context) {
@@ -269,8 +285,8 @@ func (s *httpServer) onAuthMirror(ctx *gin.Context) {
 	})
 }
 
-func (s *httpServer) onFingerprint(ctx *gin.Context) {
-	fp, err := certFingerprint(s.innerHTTP3.Certificate())
+func (s *httpServer) onFingerprint(ctx *gin.Context, listener *httpp3.Server) {
+	fp, err := certFingerprint(listener.Certificate())
 	if err != nil {
 		s.writeErrorNoLog(ctx, http.StatusInternalServerError, err)
 		return
@@ -279,14 +295,14 @@ func (s *httpServer) onFingerprint(ctx *gin.Context) {
 	ctx.String(http.StatusOK, fp)
 }
 
-func (s *httpServer) onRequestHTTPS2(ctx *gin.Context) {
+func (s *httpServer) onRequestHTTPS2(ctx *gin.Context, listener *httpp3.Server) {
 	if ctx.Request.Method == http.MethodGet {
 		switch {
 		case strings.HasSuffix(ctx.Request.URL.Path, "/authmirror"):
 			s.onAuthMirror(ctx)
 
 		case strings.HasSuffix(ctx.Request.URL.Path, "/fingerprint"):
-			s.onFingerprint(ctx)
+			s.onFingerprint(ctx, listener)
 
 		case strings.HasSuffix(ctx.Request.URL.Path, "/reader.js"):
 			ctx.Header("Cache-Control", "max-age=3600")
@@ -318,12 +334,12 @@ func (s *httpServer) onRequestHTTPS2(ctx *gin.Context) {
 	}
 }
 
-func (s *httpServer) onRequestHTTPS3(ctx *gin.Context) {
+func (s *httpServer) onRequestHTTPS3(ctx *gin.Context, listener *httpp3.Server) {
 	if ctx.Request.Method != http.MethodConnect {
 		return
 	}
 
-	pathName := ctx.Request.URL.Path[1:]
+	pathName := strings.TrimPrefix(ctx.Request.URL.Path, "/")
 
 	// support legacy /moq suffix
 	if strings.HasSuffix(pathName, "/moq") && len(pathName) > len("/moq") {
@@ -351,7 +367,7 @@ func (s *httpServer) onRequestHTTPS3(ctx *gin.Context) {
 	w := ctx.Writer.(ginUnwrapper).Unwrap()
 	w.Header().Set(wtProtocolHeader, `"`+version.String()+`"`)
 
-	wt, err := s.innerHTTP3.Upgrade(w, ctx.Request)
+	wt, err := listener.Upgrade(w, ctx.Request)
 	if err != nil {
 		s.writeErrorNoLog(ctx, http.StatusBadRequest, fmt.Errorf("webtransport upgrade failed: %w", err))
 		return

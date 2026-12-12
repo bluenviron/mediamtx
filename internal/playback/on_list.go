@@ -79,7 +79,7 @@ func parseSegments(ctx context.Context, segments []*recordstore.Segment) ([]*par
 	return parsed, nil
 }
 
-func urlScheme(ctx *gin.Context, trustedProxies conf.IPNetworks, encryption bool) string {
+func urlScheme(ctx *gin.Context, trustedProxies conf.IPNetworks) string {
 	if trustedProxies.Contains(net.ParseIP(ctx.RemoteIP())) {
 		xForwardedProto := ctx.Request.Header.Get("X-Forwarded-Proto")
 		if xForwardedProto != "" {
@@ -87,7 +87,7 @@ func urlScheme(ctx *gin.Context, trustedProxies conf.IPNetworks, encryption bool
 		}
 	}
 
-	if encryption {
+	if ctx.Request.TLS != nil {
 		return "https"
 	}
 
@@ -262,7 +262,8 @@ func (s *Server) onList(ctx *gin.Context) {
 		}
 	}
 
-	scheme := urlScheme(ctx, s.TrustedProxies, s.Encryption)
+	scheme := urlScheme(ctx, s.TrustedProxies)
+	getPath := httpp.PathPrefix(ctx.Request) + "/get"
 
 	_, err = httpp.ParseURL(scheme + "://" + ctx.Request.Host)
 	if err != nil {
@@ -278,7 +279,7 @@ func (s *Server) onList(ctx *gin.Context) {
 		u := &url.URL{
 			Scheme:   scheme,
 			Host:     ctx.Request.Host,
-			Path:     "/get",
+			Path:     getPath,
 			RawQuery: v.Encode(),
 		}
 		entries[i].URL = u.String()
