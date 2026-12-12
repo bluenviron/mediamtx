@@ -126,3 +126,40 @@ func FuzzUnmarshal(f *testing.F) {
 		require.NoError(t, err)
 	})
 }
+
+func TestLargestObject(t *testing.T) {
+	for _, ca := range []struct {
+		name string
+		ver  version.Version
+		enc  []byte
+	}{
+		{
+			name: "draft-16",
+			ver:  version.Draft16,
+			enc:  []byte{0x09, 0x03, 0x40, 0xff, 0x05},
+		},
+		{
+			name: "draft-17",
+			ver:  version.Draft17,
+			enc:  []byte{0x09, 0x80, 0xff, 0x05},
+		},
+		{
+			name: "draft-22",
+			ver:  version.Draft22,
+			enc:  []byte{0x09, 0x80, 0xff, 0x05},
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			var params parameter.Parameters
+			n, err := params.Unmarshal(1, ca.enc, ca.ver)
+			require.NoError(t, err)
+			require.Equal(t, len(ca.enc), n)
+			require.Equal(t, parameter.Parameters{&parameter.LargestObject{Group: 255, Object: 5}}, params)
+
+			buf := make([]byte, params.MarshalSize(ca.ver))
+			n, err = params.MarshalTo(buf, ca.ver)
+			require.NoError(t, err)
+			require.Equal(t, ca.enc, buf[:n])
+		})
+	}
+}
