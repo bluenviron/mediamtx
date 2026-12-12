@@ -90,6 +90,7 @@ func TestConfFromFile(t *testing.T) {
 			Forward:                    conf.Forward{},
 			AlwaysAvailableTracks:      []conf.AlwaysAvailableTrack{},
 			AlwaysAvailableRecorded:    true,
+			FallbackSourceMode:         "preconnect",
 			RecordPath:                 "./recordings/%path/%Y-%m-%d_%H-%M-%S-%f_%z",
 			RecordFormat:               conf.RecordFormatFMP4,
 			RecordPartDuration:         conf.Duration(1 * time.Second),
@@ -885,6 +886,21 @@ func TestConfErrors(t *testing.T) {
 				"  my_path:\n" +
 				"    fallback: rtsp://user:pass@localhost/other",
 			`'fallback': RTSP redirect URLs must not contain a username or password`,
+		},
+		{
+			"unsupported fallback source",
+			"paths:\n" +
+				"  my_path:\n" +
+				"    fallbackSource: rtps://localhost/other",
+			`invalid 'fallbackSource': 'source': unsupported source type`,
+		},
+		{
+			"fallback source with run on demand",
+			"paths:\n" +
+				"  my_path:\n" +
+				"    fallbackSource: rtsp://localhost/other\n" +
+				"    runOnDemand: cmd",
+			`'runOnDemand' and 'runOnUnDemand' cannot be used with 'fallbackSource'`,
 		},
 		{
 			"invalid source redirect",

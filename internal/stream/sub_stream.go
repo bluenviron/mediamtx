@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
@@ -113,14 +114,25 @@ type SubStream struct {
 	InDesc        *description.Session
 	UseRTPPackets bool
 
+	// Standby makes Initialize skip the activation.
+	// The SubStream then becomes active through ScheduleActivation.
+	Standby bool
+
+	// OnActivated is called after a scheduled activation took place.
+	OnActivated func()
+
 	medias map[*description.Media]*subStreamMedia
 
 	firstUnitOnce sync.Once
+
+	pendingActivation  atomic.Bool
+	activationDeadline atomic.Int64
+	closed             bool
 }
 
 // Initialize initializes the SubStream.
 func (ss *SubStream) Initialize() error {
-	if !ss.Stream.AlwaysAvailable {
+	if !ss.Stream.AlwaysAvailable && !ss.Standby {
 		if ss.Stream.subStream != nil {
 			panic("should not happen")
 		}
@@ -139,11 +151,14 @@ func (ss *SubStream) Initialize() error {
 		}
 	}
 
-	if !ss.Stream.AlwaysAvailable {
+	if !ss.Stream.AlwaysAvailable && !ss.Standby {
 		ss.InDesc = ss.Stream.OrigDesc
 	}
 
 	ss.medias = make(map[*description.Media]*subStreamMedia)
+
+	// stream formats are shared with the sub stream that is currently writing.
+	ss.Stream.mutex.Lock()
 
 	for i, inMedia := range ss.InDesc.Medias {
 		origMedia := ss.Stream.OrigDesc.Medias[i]
@@ -155,10 +170,13 @@ func (ss *SubStream) Initialize() error {
 		}
 		err := ssm.initialize()
 		if err != nil {
+			ss.Stream.mutex.Unlock()
 			return err
 		}
 		ss.medias[inMedia] = ssm
 	}
+
+	ss.Stream.mutex.Unlock()
 
 	if ss.Stream.AlwaysAvailable {
 		if ss.Stream.offlineSubStream != nil {
@@ -174,6 +192,10 @@ func (ss *SubStream) Initialize() error {
 		}
 	}
 
+	if ss.Standby {
+		return nil
+	}
+
 	ss.Stream.mutex.Lock()
 	defer ss.Stream.mutex.Unlock()
 
@@ -184,25 +206,52 @@ func (ss *SubStream) Initialize() error {
 
 // WriteUnit writes a Unit.
 func (ss *SubStream) WriteUnit(inMedia *description.Media, inFormat format.Format, u *unit.Unit) {
+	if ss.pendingActivation.Load() {
+		if !ss.isActivationPoint(inMedia, inFormat, u) {
+			return
+		}
+		ss.activateIfPending()
+	}
+
 	ss.Stream.mutex.RLock()
 	defer ss.Stream.mutex.RUnlock()
 
-	if ss.Stream.subStream != ss {
+	if ss.Stream.subStream != ss || ss.closed {
 		return
 	}
 
 	// In always-available streams, offsets are computed when the first unit
 	// is received, in order to take into account the time elapsed since the
 	// previous sub stream. Other writers wait until offsets are ready.
-	if ss.Stream.AlwaysAvailable {
+	if ss.Stream.AlwaysAvailable || ss.Stream.Swappable {
 		ss.firstUnitOnce.Do(func() {
 			lastPTS, lastSystemTime, timeInitialized := lastStreamTime(ss.Stream.medias)
+
+			// with absolute timestamps, the new source is placed on the clock of the previous one.
+			if ss.Stream.Swappable && !ss.Stream.ReplaceNTP && !u.NTP.IsZero() {
+				sf := ss.medias[inMedia].formats[inFormat].streamFormat
+				if pts, ok := sf.ntpEstimator.PTSAt(u.NTP); ok {
+					elapsed := multiplyAndDivide2(time.Duration(pts), time.Second, time.Duration(sf.outFormat.ClockRate())) - lastPTS
+
+					// a clock far ahead of the arrival time is not followed.
+					if elapsed-time.Since(lastSystemTime) <= maxClockLead {
+						lastSystemTime = time.Now().Add(-elapsed)
+					}
+				}
+			}
+
+			// the last frame of the previous sub stream lasts at least one frame duration.
+			if ss.Stream.Swappable {
+				if t := time.Now().Add(-lastFrameDuration(ss.Stream.medias)); t.Before(lastSystemTime) {
+					lastSystemTime = t
+				}
+			}
 
 			firstPTS := multiplyAndDivide2(time.Duration(u.PTS), time.Second, time.Duration(inFormat.ClockRate()))
 
 			for _, ssm := range ss.medias {
 				for _, ssf := range ssm.formats {
-					ssf.initialize2(timeInitialized, lastPTS, lastSystemTime, firstPTS)
+					ssf.initialize2(timeInitialized, lastPTS, lastSystemTime, firstPTS, u.NTP)
 				}
 			}
 		})

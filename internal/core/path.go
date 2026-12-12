@@ -25,6 +25,47 @@ import (
 	"github.com/bluenviron/mediamtx/internal/stream"
 )
 
+type fallbackHandlerParent struct {
+	pa *path
+}
+
+func (f *fallbackHandlerParent) Log(level logger.Level, format string, args ...any) {
+	f.pa.Log(level, "[fallback] "+format, args...)
+}
+
+func (f *fallbackHandlerParent) StaticSourceHandlerSetReady(ctx context.Context, req defs.PathSourceStaticSetReadyReq) {
+	select {
+	case f.pa.chFallbackSourceSetReady <- req:
+	case <-f.pa.ctx.Done():
+		req.Res <- defs.PathSourceStaticSetReadyRes{Err: fmt.Errorf("terminated")}
+	case <-ctx.Done():
+		req.Res <- defs.PathSourceStaticSetReadyRes{Err: fmt.Errorf("terminated")}
+	}
+}
+
+func (f *fallbackHandlerParent) StaticSourceHandlerSetNotReady(
+	ctx context.Context, req defs.PathSourceStaticSetNotReadyReq,
+) {
+	select {
+	case f.pa.chFallbackSourceSetNotReady <- req:
+	case <-f.pa.ctx.Done():
+		close(req.Res)
+	case <-ctx.Done():
+		close(req.Res)
+	}
+}
+
+const (
+	// the fallback has no data until it is activated, so the wait is short.
+	fallbackKeyframeMaxWait = 2 * time.Second
+
+	// the fallback keeps the path running until the primary is activated.
+	primaryKeyframeMaxWait = 10 * time.Second
+
+	// in ondemand mode, readers are closed when the fallback does not connect in time.
+	fallbackConnectTimeout = 10 * time.Second
+)
+
 func emptyTimer() *time.Timer {
 	t := time.NewTimer(0)
 	<-t.C
@@ -156,6 +197,16 @@ type path struct {
 	onDemandPublisherReadyTimer    *time.Timer
 	onDemandPublisherCloseTimer    *time.Timer
 
+	// fallback source
+	fallbackHandler             *staticsources.Handler
+	fallbackHandlerRunning      bool
+	fallbackSubStream           *stream.SubStream
+	fallbackStartTimer          *time.Timer
+	primarySubStream            *stream.SubStream
+	chFallbackSourceSetReady    chan defs.PathSourceStaticSetReadyReq
+	chFallbackSourceSetNotReady chan defs.PathSourceStaticSetNotReadyReq
+	chPrimaryActivated          chan *stream.SubStream
+
 	// in
 	chReloadConf              chan *conf.Path
 	chStaticSourceSetReady    chan defs.PathSourceStaticSetReadyReq
@@ -184,6 +235,10 @@ func (pa *path) initialize() {
 	pa.onDemandStaticSourceCloseTimer = emptyTimer()
 	pa.onDemandPublisherReadyTimer = emptyTimer()
 	pa.onDemandPublisherCloseTimer = emptyTimer()
+	pa.fallbackStartTimer = emptyTimer()
+	pa.chFallbackSourceSetReady = make(chan defs.PathSourceStaticSetReadyReq)
+	pa.chFallbackSourceSetNotReady = make(chan defs.PathSourceStaticSetNotReadyReq)
+	pa.chPrimaryActivated = make(chan *stream.SubStream)
 	pa.chReloadConf = make(chan *conf.Path)
 	pa.chStaticSourceSetReady = make(chan defs.PathSourceStaticSetReadyReq)
 	pa.chStaticSourceSetNotReady = make(chan defs.PathSourceStaticSetNotReadyReq)
@@ -276,6 +331,34 @@ func (pa *path) run() {
 		}
 	}
 
+	if pa.conf.HasFallbackSource() {
+		fallbackConf := *pa.conf
+		fallbackConf.Source = pa.conf.FallbackSource
+		// packets are not held back until the first sender report; the stream estimates their time.
+		fallbackConf.UseAbsoluteTimestamp = false
+		pa.fallbackHandler = &staticsources.Handler{
+			Conf:               &fallbackConf,
+			LogLevel:           pa.logLevel,
+			DumpPackets:        pa.dumpPackets,
+			ReadTimeout:        pa.readTimeout,
+			WriteTimeout:       pa.writeTimeout,
+			WriteQueueSize:     pa.writeQueueSize,
+			UDPReadBufferSize:  pa.udpReadBufferSize,
+			UDPWriteBufferSize: pa.udpWriteBufferSize,
+			UDPMaxPayloadSize:  pa.udpMaxPayloadSize,
+			RTSPEncryption:     pa.rtspEncryption,
+			SupportsIPv6:       pa.supportsIPv6,
+			Matches:            pa.matches,
+			PathManager:        pa.parent,
+			Parent:             &fallbackHandlerParent{pa: pa},
+		}
+		pa.fallbackHandler.Initialize()
+
+		// there is no publisher yet, so the fallback is needed in both modes.
+		pa.fallbackHandler.Start(false, "")
+		pa.fallbackHandlerRunning = true
+	}
+
 	onUnInitHook := hooks.OnInit(hooks.OnInitParams{
 		Logger:          pa,
 		ExternalCmdPool: pa.externalCmdPool,
@@ -294,6 +377,7 @@ func (pa *path) run() {
 	pa.onDemandStaticSourceCloseTimer.Stop()
 	pa.onDemandPublisherReadyTimer.Stop()
 	pa.onDemandPublisherCloseTimer.Stop()
+	pa.fallbackStartTimer.Stop()
 
 	onUnInitHook()
 
@@ -303,6 +387,10 @@ func (pa *path) run() {
 
 	for _, req := range pa.readerAddRequestsOnHold {
 		req.Res <- defs.PathAddReaderRes{Err: fmt.Errorf("terminated")}
+	}
+
+	if pa.fallbackHandlerRunning {
+		pa.stopFallback("path is closing")
 	}
 
 	if pa.source != nil {
@@ -365,6 +453,18 @@ func (pa *path) runInner() error {
 			if pa.shouldClose() {
 				pa.parent.closePathIfIdle(pa)
 			}
+
+		case req := <-pa.chFallbackSourceSetReady:
+			pa.doFallbackSourceSetReady(req)
+
+		case req := <-pa.chFallbackSourceSetNotReady:
+			pa.doFallbackSourceSetNotReady(req)
+
+		case <-pa.fallbackStartTimer.C:
+			pa.doFallbackStartTimer()
+
+		case ss := <-pa.chPrimaryActivated:
+			pa.doPrimaryActivated(ss)
 
 		case req := <-pa.chDescribe:
 			pa.doDescribe(req)
@@ -553,6 +653,117 @@ func (pa *path) doSourceStaticSetNotReady(req defs.PathSourceStaticSetNotReadyRe
 	}
 }
 
+func (pa *path) doFallbackSourceSetReady(req defs.PathSourceStaticSetReadyReq) {
+	if pa.stream == nil {
+		err := pa.setAvailable(nil, "", req.Desc, req.ReplaceNTP)
+		if err != nil {
+			req.Res <- defs.PathSourceStaticSetReadyRes{Err: err}
+			return
+		}
+	}
+
+	ss := &stream.SubStream{
+		Stream:        pa.stream,
+		InDesc:        req.Desc,
+		UseRTPPackets: req.UseRTPPackets,
+		Standby:       true,
+	}
+	err := ss.Initialize()
+	if err != nil {
+		req.Res <- defs.PathSourceStaticSetReadyRes{Err: err}
+		return
+	}
+
+	pa.fallbackSubStream = ss
+	pa.fallbackStartTimer.Stop()
+
+	if pa.source == nil {
+		ss.ScheduleActivation(fallbackKeyframeMaxWait)
+		pa.Log(logger.Info, "fallback source connected, activating on next keyframe")
+	} else {
+		pa.Log(logger.Debug, "fallback source connected and parked (primary is active)")
+	}
+
+	pa.consumeOnHoldRequests()
+	req.Res <- defs.PathSourceStaticSetReadyRes{SubStream: ss}
+}
+
+func (pa *path) doFallbackSourceSetNotReady(req defs.PathSourceStaticSetNotReadyReq) {
+	wasActive := pa.fallbackSubStream != nil && pa.source == nil
+
+	if pa.fallbackSubStream != nil {
+		pa.fallbackSubStream.Close()
+		pa.fallbackSubStream = nil
+	}
+
+	if wasActive {
+		pa.Log(logger.Warn, "fallback source disconnected while active")
+		pa.setNotAvailable()
+	}
+
+	close(req.Res)
+}
+
+// addPrimary hands the path over to a new primary publisher.
+func (pa *path) addPrimary(ss *stream.SubStream) {
+	pa.primarySubStream = ss
+	pa.fallbackStartTimer.Stop()
+
+	if !ss.Standby {
+		if pa.conf.FallbackSourceMode == "ondemand" && pa.fallbackHandlerRunning {
+			pa.stopFallback("primary publisher connected")
+		}
+		return
+	}
+
+	// the fallback keeps playing until the primary reaches a keyframe.
+	if pa.fallbackSubStream != nil {
+		pa.fallbackSubStream.CancelActivation()
+	}
+
+	if pa.conf.FallbackSourceMode == "ondemand" {
+		ss.OnActivated = func() {
+			go func() {
+				select {
+				case pa.chPrimaryActivated <- ss:
+				case <-pa.ctx.Done():
+				}
+			}()
+		}
+	}
+
+	ss.ScheduleActivation(primaryKeyframeMaxWait)
+	pa.Log(logger.Info, "primary publisher connected, activating on next keyframe")
+}
+
+func (pa *path) doPrimaryActivated(ss *stream.SubStream) {
+	if ss == pa.primarySubStream && pa.fallbackHandlerRunning {
+		pa.stopFallback("primary publisher is active")
+	}
+}
+
+func (pa *path) doFallbackStartTimer() {
+	if pa.source != nil || pa.fallbackSubStream != nil || pa.stream == nil {
+		return
+	}
+
+	pa.Log(logger.Warn, "fallback source did not connect in time")
+	pa.setNotAvailable()
+}
+
+// stopFallback stops the fallback source. Its sub stream is dropped here,
+// since the handler does not report SetNotReady once it is stopped.
+func (pa *path) stopFallback(reason string) {
+	pa.fallbackHandler.Stop(reason)
+	pa.fallbackHandlerRunning = false
+	pa.fallbackStartTimer.Stop()
+
+	if pa.fallbackSubStream != nil {
+		pa.fallbackSubStream.Close()
+		pa.fallbackSubStream = nil
+	}
+}
+
 func (pa *path) doDescribe(req defs.PathDescribeReq) {
 	if _, ok := pa.source.(*sourceRedirect); ok {
 		req.Res <- defs.PathDescribeRes{
@@ -618,7 +829,10 @@ func (pa *path) doAddPublisher(req defs.PathAddPublisherReq) {
 		pa.executeRemovePublisher()
 	}
 
-	if !pa.conf.AlwaysAvailable {
+	// with a fallback source, a stream may exist already and the publisher joins it.
+	swap := pa.conf.HasFallbackSource() && pa.stream != nil
+
+	if !pa.conf.AlwaysAvailable && !swap {
 		err := pa.setAvailable(req.Author, req.AccessRequest.Query, req.Desc, req.ReplaceNTP)
 		if err != nil {
 			req.Res <- defs.PathAddPublisherRes{Err: err}
@@ -629,9 +843,10 @@ func (pa *path) doAddPublisher(req defs.PathAddPublisherReq) {
 	subStream := &stream.SubStream{
 		Stream:        pa.stream,
 		UseRTPPackets: req.UseRTPPackets,
+		Standby:       swap,
 	}
 
-	if pa.conf.AlwaysAvailable {
+	if pa.conf.AlwaysAvailable || swap {
 		subStream.InDesc = req.Desc
 	}
 
@@ -642,6 +857,10 @@ func (pa *path) doAddPublisher(req defs.PathAddPublisherReq) {
 	}
 
 	pa.source = req.Author
+
+	if pa.conf.HasFallbackSource() {
+		pa.addPrimary(subStream)
+	}
 
 	req.Author.Log(logger.Info, "is publishing to path '%s'",
 		pa.name)
@@ -964,11 +1183,17 @@ func (pa *path) setAvailable(
 	desc *description.Session,
 	replaceNTP bool,
 ) error {
+	// the sources of a fallback path can differ, therefore the path decides.
+	if pa.conf.HasFallbackSource() {
+		replaceNTP = !pa.conf.UseAbsoluteTimestamp
+	}
+
 	strm := &stream.Stream{
 		OrigDesc:              desc,
 		AlwaysAvailable:       pa.conf.AlwaysAvailable,
 		AlwaysAvailableTracks: pa.conf.AlwaysAvailableTracks,
 		AlwaysAvailableFile:   pa.conf.AlwaysAvailableFile,
+		Swappable:             pa.conf.HasFallbackSource(),
 		WriteQueueSize:        pa.writeQueueSize,
 		UDPMaxPayloadSize:     pa.udpMaxPayloadSize,
 		RTSPEncryption:        pa.rtspEncryption,
@@ -1108,6 +1333,35 @@ func (pa *path) executeRemoveReader(r defs.Reader) {
 }
 
 func (pa *path) executeRemovePublisher() {
+	if pa.conf.HasFallbackSource() {
+		pa.source = nil
+
+		if pa.primarySubStream != nil {
+			pa.primarySubStream.Close()
+			pa.primarySubStream = nil
+		}
+
+		switch {
+		case pa.fallbackSubStream != nil:
+			pa.fallbackSubStream.ScheduleActivation(fallbackKeyframeMaxWait)
+			pa.Log(logger.Info, "primary publisher dropped, activating fallback source on next keyframe")
+
+		case pa.conf.FallbackSourceMode == "ondemand":
+			if !pa.fallbackHandlerRunning {
+				pa.fallbackHandler.Start(false, "")
+				pa.fallbackHandlerRunning = true
+			}
+			pa.fallbackStartTimer.Stop()
+			pa.fallbackStartTimer = time.NewTimer(fallbackConnectTimeout)
+			pa.Log(logger.Info, "primary publisher dropped, starting fallback source")
+
+		default:
+			pa.Log(logger.Warn, "primary publisher dropped, waiting for fallback source to connect")
+			pa.setNotAvailable()
+		}
+		return
+	}
+
 	if !pa.conf.AlwaysAvailable {
 		pa.setNotAvailable()
 	} else {
