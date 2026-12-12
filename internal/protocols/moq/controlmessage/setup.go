@@ -37,10 +37,10 @@ func (m Setup) String() string {
 	return fmt.Sprintf("SETUP path=%s authority=%s", m.Path, m.Authority)
 }
 
-func (m *Setup) unmarshal(buf []byte, _ version.Version) error {
+func (m *Setup) unmarshal(buf []byte, ver version.Version) error {
 	var previousType uint64
 	for len(buf) > 0 {
-		n, err := m.unmarshalOption(buf, &previousType)
+		n, err := m.unmarshalOption(buf, &previousType, ver)
 		if err != nil {
 			return err
 		}
@@ -49,9 +49,9 @@ func (m *Setup) unmarshal(buf []byte, _ version.Version) error {
 	return nil
 }
 
-func (m *Setup) unmarshalWithCount(buf []byte) error {
+func (m *Setup) unmarshalWithCount(buf []byte, ver version.Version) error {
 	var count varint.Varint
-	n, err := count.Unmarshal(buf)
+	n, err := count.Unmarshal(buf, ver)
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func (m *Setup) unmarshalWithCount(buf []byte) error {
 
 	var previousType uint64
 	for i := uint64(0); i < uint64(count); i++ {
-		n, err = m.unmarshalOption(buf, &previousType)
+		n, err = m.unmarshalOption(buf, &previousType, ver)
 		if err != nil {
 			return err
 		}
@@ -78,11 +78,11 @@ func (m *Setup) unmarshalWithCount(buf []byte) error {
 	return nil
 }
 
-func (m *Setup) unmarshalOption(buf []byte, previousType *uint64) (int, error) {
+func (m *Setup) unmarshalOption(buf []byte, previousType *uint64, ver version.Version) (int, error) {
 	pos := 0
 
 	var deltaType varint.Varint
-	n, err := deltaType.Unmarshal(buf[pos:])
+	n, err := deltaType.Unmarshal(buf[pos:], ver)
 	if err != nil {
 		return 0, err
 	}
@@ -93,7 +93,7 @@ func (m *Setup) unmarshalOption(buf []byte, previousType *uint64) (int, error) {
 
 	if currentType%2 == 0 { // even type: single varint value
 		var v varint.Varint
-		n, err = v.Unmarshal(buf[pos:])
+		n, err = v.Unmarshal(buf[pos:], ver)
 		if err != nil {
 			return 0, err
 		}
@@ -102,7 +102,7 @@ func (m *Setup) unmarshalOption(buf []byte, previousType *uint64) (int, error) {
 
 	// odd type: length-prefixed byte field
 	var l varint.Varint
-	n, err = l.Unmarshal(buf[pos:])
+	n, err = l.Unmarshal(buf[pos:], ver)
 	if err != nil {
 		return 0, err
 	}
@@ -137,67 +137,94 @@ func (m Setup) optionCount() int {
 	return n
 }
 
-func (m Setup) optionsSize() int {
+func (m Setup) optionsSize(ver version.Version) int {
 	size := 0
 	var previousType varint.Varint
 
 	if m.Path != "" {
 		delta := setupOptionPath - previousType
-		size += delta.MarshalSize() +
-			varint.Varint(len(m.Path)).MarshalSize() +
+		size += delta.MarshalSize(ver) +
+			varint.Varint(len(m.Path)).MarshalSize(ver) +
 			len(m.Path)
 		previousType = setupOptionPath
 	}
 
 	if m.Authority != "" {
 		delta := setupOptionAuthority - previousType
-		size += delta.MarshalSize() +
-			varint.Varint(len(m.Authority)).MarshalSize() +
+		size += delta.MarshalSize(ver) +
+			varint.Varint(len(m.Authority)).MarshalSize(ver) +
 			len(m.Authority)
 	}
 
 	return size
 }
 
-func (m Setup) marshalSize(t varint.Varint, withCount bool) int {
-	size := marshalTypeAndPayloadSizeSize(t) + m.optionsSize()
+func (m Setup) marshalSize(t varint.Varint, withCount bool, ver version.Version) int {
+	size := marshalTypeAndPayloadSizeSize(t, ver) + m.optionsSize(ver)
 	if withCount {
-		size += varint.Varint(m.optionCount()).MarshalSize()
+		size += varint.Varint(m.optionCount()).MarshalSize(ver)
 	}
 	return size
 }
 
-func (m Setup) marshalTo(buf []byte, t varint.Varint, withCount bool) int {
-	payloadSize := len(buf) - marshalTypeAndPayloadSizeSize(t)
-	n := marshalTypeAndPayloadSize(t, payloadSize, buf)
+func (m Setup) marshalTo(buf []byte, t varint.Varint, withCount bool, ver version.Version) (int, error) {
+	var k int
+	payloadSize := len(buf) - marshalTypeAndPayloadSizeSize(t, ver)
+	n, err := marshalTypeAndPayloadSize(t, payloadSize, buf, ver)
+	if err != nil {
+		return 0, err
+	}
 
 	if withCount {
-		n += varint.Varint(m.optionCount()).MarshalTo(buf[n:])
+		k, err = varint.Varint(m.optionCount()).MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
 	}
 
 	var previousType varint.Varint
 
 	if m.Path != "" {
 		delta := setupOptionPath - previousType
-		n += delta.MarshalTo(buf[n:])
-		n += varint.Varint(len(m.Path)).MarshalTo(buf[n:])
+		k, err = delta.MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
+		k, err = varint.Varint(len(m.Path)).MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
 		n += copy(buf[n:], m.Path)
 		previousType = setupOptionPath
 	}
 
 	if m.Authority != "" {
 		delta := setupOptionAuthority - previousType
-		n += delta.MarshalTo(buf[n:])
-		n += varint.Varint(len(m.Authority)).MarshalTo(buf[n:])
+		k, err = delta.MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
+		k, err = varint.Varint(len(m.Authority)).MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
 		n += copy(buf[n:], m.Authority)
 	}
 
-	return n
+	return n, nil
 }
 
 // Marshal implements Message.
-func (m Setup) Marshal(_ version.Version) []byte {
-	buf := make([]byte, m.marshalSize(typeSetup, false))
-	m.marshalTo(buf, typeSetup, false)
-	return buf
+func (m Setup) Marshal(ver version.Version) ([]byte, error) {
+	buf := make([]byte, m.marshalSize(typeSetup, false, ver))
+	_, err := m.marshalTo(buf, typeSetup, false, ver)
+	if err != nil {
+		return nil, err
+	}
+	return buf, nil
 }

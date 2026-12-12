@@ -3,6 +3,8 @@ package subgroup
 import (
 	"fmt"
 	"io"
+
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
 
 // Objects is a list of subgroup objects.
@@ -12,11 +14,11 @@ import (
 // - draft-21/22, section 11.3.1
 type Objects []Object
 
-func (os *Objects) Read(r io.Reader, h *Header) error {
+func (os *Objects) Read(r io.Reader, h *Header, ver version.Version) error {
 	// for the moment, support reading a single object only.
 
 	var o1 Object
-	err := o1.read(r, h)
+	err := o1.read(r, h, ver)
 	if err != nil {
 		return err
 	}
@@ -27,7 +29,7 @@ func (os *Objects) Read(r io.Reader, h *Header) error {
 	}
 
 	var o2 Object
-	err = o2.read(r, h)
+	err = o2.read(r, h, ver)
 	if err != nil {
 		return err
 	}
@@ -40,34 +42,47 @@ func (os *Objects) Read(r io.Reader, h *Header) error {
 }
 
 // MarshalSize returns the encoded size of the objects, including the end marker.
-func (os Objects) MarshalSize(h *Header) int {
+func (os Objects) MarshalSize(h *Header, ver version.Version) int {
 	n := 0
 
 	for _, o := range os {
-		n += o.MarshalSize(h)
+		n += o.MarshalSize(h, ver)
 	}
 
-	n += Object{Payload: nil}.MarshalSize(h)
+	n += Object{Payload: nil}.MarshalSize(h, ver)
 
 	return n
 }
 
 // MarshalTo encodes the objects and end marker into buf and returns the number of bytes written.
-func (os Objects) MarshalTo(buf []byte, h *Header) int {
+func (os Objects) MarshalTo(buf []byte, h *Header, ver version.Version) (int, error) {
+	var k int
+	var err error
 	n := 0
 
 	for _, o := range os {
-		n += o.MarshalTo(buf[n:], h)
+		k, err = o.MarshalTo(buf[n:], h, ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
 	}
 
-	n += Object{Payload: nil}.MarshalTo(buf[n:], h)
+	k, err = Object{Payload: nil}.MarshalTo(buf[n:], h, ver)
+	if err != nil {
+		return 0, err
+	}
+	n += k
 
-	return n
+	return n, nil
 }
 
 // Marshal encodes Objects.
-func (os Objects) Marshal(h *Header) []byte {
-	buf := make([]byte, os.MarshalSize(h))
-	os.MarshalTo(buf, h)
-	return buf
+func (os Objects) Marshal(h *Header, ver version.Version) ([]byte, error) {
+	buf := make([]byte, os.MarshalSize(h, ver))
+	_, err := os.MarshalTo(buf, h, ver)
+	if err != nil {
+		return nil, err
+	}
+	return buf, nil
 }

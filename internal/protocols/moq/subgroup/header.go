@@ -38,14 +38,14 @@ func (h *Header) Read(r io.Reader, ver version.Version) error {
 	hasPriority := b[0]&0x20 == 0
 
 	var trackAlias varint.Varint
-	err = trackAlias.Read(r)
+	err = trackAlias.Read(r, ver)
 	if err != nil {
 		return err
 	}
 	h.TrackAlias = uint64(trackAlias)
 
 	var groupID varint.Varint
-	err = groupID.Read(r)
+	err = groupID.Read(r, ver)
 	if err != nil {
 		return err
 	}
@@ -53,7 +53,7 @@ func (h *Header) Read(r io.Reader, ver version.Version) error {
 
 	if hasSubgroupID {
 		var subgroupID varint.Varint
-		err = subgroupID.Read(r)
+		err = subgroupID.Read(r, ver)
 		if err != nil {
 			return err
 		}
@@ -83,22 +83,36 @@ func (h Header) subgroupType(ver version.Version) varint.Varint {
 
 // MarshalSize returns the encoded size of the header.
 func (h Header) MarshalSize(ver version.Version) int {
-	return h.subgroupType(ver).MarshalSize() +
-		varint.Varint(h.TrackAlias).MarshalSize() +
-		varint.Varint(h.GroupID).MarshalSize()
+	return h.subgroupType(ver).MarshalSize(ver) +
+		varint.Varint(h.TrackAlias).MarshalSize(ver) +
+		varint.Varint(h.GroupID).MarshalSize(ver)
 }
 
 // MarshalTo encodes the header into buf and returns the number of bytes written.
-func (h Header) MarshalTo(buf []byte, ver version.Version) int {
-	pos := h.subgroupType(ver).MarshalTo(buf)
-	pos += varint.Varint(h.TrackAlias).MarshalTo(buf[pos:])
-	pos += varint.Varint(h.GroupID).MarshalTo(buf[pos:])
-	return pos
+func (h Header) MarshalTo(buf []byte, ver version.Version) (int, error) {
+	pos, err := h.subgroupType(ver).MarshalTo(buf, ver)
+	if err != nil {
+		return 0, err
+	}
+	k, err := varint.Varint(h.TrackAlias).MarshalTo(buf[pos:], ver)
+	if err != nil {
+		return 0, err
+	}
+	pos += k
+	k, err = varint.Varint(h.GroupID).MarshalTo(buf[pos:], ver)
+	if err != nil {
+		return 0, err
+	}
+	pos += k
+	return pos, nil
 }
 
 // Marshal encodes a Header.
-func (h Header) Marshal(ver version.Version) []byte {
+func (h Header) Marshal(ver version.Version) ([]byte, error) {
 	buf := make([]byte, h.MarshalSize(ver))
-	h.MarshalTo(buf, ver)
-	return buf
+	_, err := h.MarshalTo(buf, ver)
+	if err != nil {
+		return nil, err
+	}
+	return buf, nil
 }

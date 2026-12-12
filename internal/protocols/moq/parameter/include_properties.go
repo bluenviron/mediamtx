@@ -31,11 +31,11 @@ func (p *IncludeProperties) unmarshal(buf []byte, _ version.Version) (int, error
 
 func (p IncludeProperties) marshalSize(_ version.Version) int { return 1 }
 
-func (p IncludeProperties) marshalTo(buf []byte, _ version.Version) int {
+func (p IncludeProperties) marshalTo(buf []byte, _ version.Version) (int, error) {
 	if p.Value {
 		buf[0] = 1
 	} else {
 		buf[0] = 0
 	}
-	return 1
+	return 1, nil
 }

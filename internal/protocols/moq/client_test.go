@@ -151,7 +151,13 @@ func (s *testMoqServer) handleSubscribe(conn *quic.Conn, bidi *quic.Stream, sub 
 		return
 	}
 
-	_, err := bidi.Write(controlmessage.SubscribeOk{TrackAlias: s.trackAlias}.Marshal(version.Draft19))
+	marshaled1, err := controlmessage.SubscribeOk{TrackAlias: s.trackAlias}.Marshal(version.Draft19)
+	if err != nil {
+		s.fail(err)
+		return
+	}
+
+	_, err = bidi.Write(marshaled1)
 	if err != nil {
 		s.fail(err)
 		return
@@ -170,7 +176,19 @@ func (s *testMoqServer) handleSubscribe(conn *quic.Conn, bidi *quic.Stream, sub 
 		TrackAlias:    s.subgroupAlias,
 	}
 	objs := subgroup.Objects{{Payload: []byte("payload")}}
-	_, err = uni.Write(append(h.Marshal(testVersion), objs.Marshal(&h)...))
+	marshaledHeader, err := h.Marshal(testVersion)
+	if err != nil {
+		s.fail(err)
+		return
+	}
+
+	marshaledObjs, err := objs.Marshal(&h, testVersion)
+	if err != nil {
+		s.fail(err)
+		return
+	}
+
+	_, err = uni.Write(append(marshaledHeader, marshaledObjs...))
 	if err != nil {
 		s.fail(err)
 		return
@@ -180,7 +198,13 @@ func (s *testMoqServer) handleSubscribe(conn *quic.Conn, bidi *quic.Stream, sub 
 }
 
 func (s *testMoqServer) handlePublish(conn *quic.Conn, bidi *quic.Stream, pub *controlmessage.Publish) {
-	_, err := bidi.Write(controlmessage.RequestOk{}.Marshal(version.Draft19))
+	marshaled4, err := controlmessage.RequestOk{}.Marshal(version.Draft19)
+	if err != nil {
+		s.fail(err)
+		return
+	}
+
+	_, err = bidi.Write(marshaled4)
 	if err != nil {
 		s.fail(err)
 		return
@@ -201,7 +225,7 @@ func (s *testMoqServer) handlePublish(conn *quic.Conn, bidi *quic.Stream, pub *c
 	}
 
 	var objs subgroup.Objects
-	err = objs.Read(uni, &h)
+	err = objs.Read(uni, &h, testVersion)
 	if err != nil {
 		s.fail(err)
 		return
@@ -254,7 +278,12 @@ func (s *testMoqServer) writeSetup(conn *quic.Conn) error {
 		return err
 	}
 
-	_, err = setupWriter.Write(controlmessage.Setup{}.Marshal(version.Draft19))
+	marshaled5, err := controlmessage.Setup{}.Marshal(version.Draft19)
+	if err != nil {
+		return err
+	}
+
+	_, err = setupWriter.Write(marshaled5)
 	return err
 }
 
@@ -353,7 +382,8 @@ func TestClientSetupReadTimeout(t *testing.T) {
 
 	setup, err2 := peer.OpenUniStreamSync(ctx)
 	require.NoError(t, err2)
-	encoded := controlmessage.Setup{}.Marshal(testVersion)
+	encoded, err := controlmessage.Setup{}.Marshal(testVersion)
+	require.NoError(t, err)
 	_, err2 = setup.Write(encoded[:len(encoded)-1])
 	require.NoError(t, err2)
 
@@ -410,7 +440,10 @@ func TestClientSetupStream(t *testing.T) {
 				require.NoError(t, err)
 				_, err = controlmessage.Read(bidi, ca)
 				require.NoError(t, err)
-				_, err = bidi.Write(controlmessage.ServerSetup{}.Marshal(ca))
+				var marshaled6 []byte
+				marshaled6, err = controlmessage.ServerSetup{}.Marshal(ca)
+				require.NoError(t, err)
+				_, err = bidi.Write(marshaled6)
 				require.NoError(t, err)
 				setupReader = bidi
 				setupWriter = bidi
@@ -418,7 +451,10 @@ func TestClientSetupStream(t *testing.T) {
 				var w *quic.SendStream
 				w, err = peer.OpenUniStreamSync(ctx)
 				require.NoError(t, err)
-				_, err = w.Write(controlmessage.Setup{}.Marshal(ca))
+				var marshaled7 []byte
+				marshaled7, err = controlmessage.Setup{}.Marshal(ca)
+				require.NoError(t, err)
+				_, err = w.Write(marshaled7)
 				require.NoError(t, err)
 
 				var r *quic.ReceiveStream
@@ -714,7 +750,9 @@ func TestClientRequestIDs(t *testing.T) {
 
 	setupWriter, err := peer.OpenUniStreamSync(ctx)
 	require.NoError(t, err)
-	_, err = setupWriter.Write(controlmessage.Setup{}.Marshal(testVersion))
+	marshaled8, err := controlmessage.Setup{}.Marshal(testVersion)
+	require.NoError(t, err)
+	_, err = setupWriter.Write(marshaled8)
 	require.NoError(t, err)
 
 	require.NoError(t, <-initialized)
@@ -735,10 +773,13 @@ func TestClientRequestIDs(t *testing.T) {
 		require.NoError(t, err2)
 		require.Equal(t, expected, msg.(*controlmessage.Subscribe).RequestID)
 
-		_, err2 = bidi.Write(controlmessage.RequestError{
+		marshaled9, marshalErr := controlmessage.RequestError{
 			Code:   controlmessage.RequestErrorCodeNotSupported,
 			Reason: "test",
-		}.Marshal(testVersion))
+		}.Marshal(testVersion)
+		require.NoError(t, marshalErr)
+
+		_, err2 = bidi.Write(marshaled9)
 		require.NoError(t, err2)
 		require.Error(t, <-subscribed)
 	}

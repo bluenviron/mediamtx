@@ -22,9 +22,9 @@ func (*FillParameters) isParameter() {}
 
 func (*FillParameters) paramType() uint64 { return typeFillParameters }
 
-func (p *FillParameters) unmarshal(buf []byte, _ version.Version) (int, error) {
+func (p *FillParameters) unmarshal(buf []byte, ver version.Version) (int, error) {
 	var length varint.Varint
-	n, err := length.Unmarshal(buf)
+	n, err := length.Unmarshal(buf, ver)
 	if err != nil {
 		return 0, err
 	}
@@ -35,11 +35,14 @@ func (p *FillParameters) unmarshal(buf []byte, _ version.Version) (int, error) {
 	return n + int(length), nil
 }
 
-func (p FillParameters) marshalSize(_ version.Version) int {
-	return varint.Varint(len(p.Value)).MarshalSize() + len(p.Value)
+func (p FillParameters) marshalSize(ver version.Version) int {
+	return varint.Varint(len(p.Value)).MarshalSize(ver) + len(p.Value)
 }
 
-func (p FillParameters) marshalTo(buf []byte, _ version.Version) int {
-	n := varint.Varint(len(p.Value)).MarshalTo(buf)
-	return n + copy(buf[n:], p.Value)
+func (p FillParameters) marshalTo(buf []byte, ver version.Version) (int, error) {
+	n, err := varint.Varint(len(p.Value)).MarshalTo(buf, ver)
+	if err != nil {
+		return 0, err
+	}
+	return n + copy(buf[n:], p.Value), nil
 }

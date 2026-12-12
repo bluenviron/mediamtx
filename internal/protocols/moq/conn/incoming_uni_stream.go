@@ -46,7 +46,7 @@ func (s *IncomingUniStream) ReadSubGroupHeader() (subgroup.Header, error) {
 // ReadSubGroupObjects reads the objects of a subgroup, after its header has been read.
 func (s *IncomingUniStream) ReadSubGroupObjects(h subgroup.Header) (subgroup.Objects, error) {
 	var objs subgroup.Objects
-	if err := objs.Read(s.reader, &h); err != nil {
+	if err := objs.Read(s.reader, &h, s.conn.Version); err != nil {
 		return nil, err
 	}
 	return objs, nil

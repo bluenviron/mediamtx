@@ -6,6 +6,7 @@ import (
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
 
 const (
@@ -35,9 +36,9 @@ type Object struct {
 	Payload    []byte
 }
 
-func (o *Object) read(r io.Reader, header *Header) error {
+func (o *Object) read(r io.Reader, header *Header, ver version.Version) error {
 	var idDelta varint.Varint
-	if err := idDelta.Read(r); err != nil {
+	if err := idDelta.Read(r, ver); err != nil {
 		return err
 	}
 
@@ -45,7 +46,7 @@ func (o *Object) read(r io.Reader, header *Header) error {
 
 	if header.HasProperties {
 		var propsLen varint.Varint
-		err := propsLen.Read(r)
+		err := propsLen.Read(r, ver)
 		if err != nil {
 			return err
 		}
@@ -61,7 +62,7 @@ func (o *Object) read(r io.Reader, header *Header) error {
 				return err
 			}
 
-			err = o.Properties.Unmarshal(props)
+			err = o.Properties.Unmarshal(props, ver)
 			if err != nil {
 				return err
 			}
@@ -69,14 +70,14 @@ func (o *Object) read(r io.Reader, header *Header) error {
 	}
 
 	var payloadLen varint.Varint
-	err := payloadLen.Read(r)
+	err := payloadLen.Read(r, ver)
 	if err != nil {
 		return err
 	}
 
 	if payloadLen == 0 {
 		var status varint.Varint
-		if err = status.Read(r); err != nil {
+		if err = status.Read(r, ver); err != nil {
 			return err
 		}
 
@@ -101,31 +102,43 @@ func (o *Object) read(r io.Reader, header *Header) error {
 }
 
 // MarshalSize returns the encoded size of the object.
-func (o Object) MarshalSize(header *Header) int {
+func (o Object) MarshalSize(header *Header, ver version.Version) int {
 	propsFieldSize := 0
 	if header.HasProperties {
-		propsLen := o.Properties.MarshalSize()
-		propsFieldSize = varint.Varint(propsLen).MarshalSize() + propsLen
+		propsLen := o.Properties.MarshalSize(ver)
+		propsFieldSize = varint.Varint(propsLen).MarshalSize(ver) + propsLen
 	}
 
 	if len(o.Payload) == 0 {
-		return varint.Varint(o.IDDelta).MarshalSize() + propsFieldSize + 2
+		return varint.Varint(o.IDDelta).MarshalSize(ver) + propsFieldSize + 2
 	}
 
-	return varint.Varint(o.IDDelta).MarshalSize() +
+	return varint.Varint(o.IDDelta).MarshalSize(ver) +
 		propsFieldSize +
-		varint.Varint(len(o.Payload)).MarshalSize() +
+		varint.Varint(len(o.Payload)).MarshalSize(ver) +
 		len(o.Payload)
 }
 
 // MarshalTo encodes the object into buf and returns the number of bytes written.
-func (o Object) MarshalTo(buf []byte, header *Header) int {
-	n := varint.Varint(o.IDDelta).MarshalTo(buf)
+func (o Object) MarshalTo(buf []byte, header *Header, ver version.Version) (int, error) {
+	var k int
+	n, err := varint.Varint(o.IDDelta).MarshalTo(buf, ver)
+	if err != nil {
+		return 0, err
+	}
 
 	if header.HasProperties {
-		propsLen := o.Properties.MarshalSize()
-		n += varint.Varint(propsLen).MarshalTo(buf[n:])
-		n += o.Properties.MarshalTo(buf[n:])
+		propsLen := o.Properties.MarshalSize(ver)
+		k, err = varint.Varint(propsLen).MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
+		k, err = o.Properties.MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
 	}
 
 	if len(o.Payload) == 0 {
@@ -133,11 +146,15 @@ func (o Object) MarshalTo(buf []byte, header *Header) int {
 		n++
 		buf[n] = objectStatusEndOfGroup
 		n++
-		return n
+		return n, nil
 	}
 
-	n += varint.Varint(len(o.Payload)).MarshalTo(buf[n:])
+	k, err = varint.Varint(len(o.Payload)).MarshalTo(buf[n:], ver)
+	if err != nil {
+		return 0, err
+	}
+	n += k
 	n += copy(buf[n:], o.Payload)
 
-	return n
+	return n, nil
 }
