@@ -18,6 +18,7 @@ const typeSubscribeOk varint.Varint = 0x04
 // - draft-18/19/20, section 10.8
 // - draft-21/22, section 9.7
 type SubscribeOk struct {
+	RequestID       uint64 // draft-16 only
 	TrackAlias      uint64
 	Parameters      parameter.Parameters
 	TrackProperties property.Properties
@@ -29,7 +30,18 @@ func (m SubscribeOk) String() string {
 	return fmt.Sprintf("SUBSCRIBE_OK trackAlias=%d", m.TrackAlias)
 }
 
-func (m *SubscribeOk) unmarshal(buf []byte, version version.Version) error {
+func (m *SubscribeOk) unmarshal(buf []byte, versio version.Version) error {
+	if versio == version.Draft16 {
+		var requestID varint.Varint
+		n, err := requestID.Unmarshal(buf)
+		if err != nil {
+			return err
+		}
+		buf = buf[n:]
+
+		m.RequestID = uint64(requestID)
+	}
+
 	var v varint.Varint
 	n, err := v.Unmarshal(buf)
 	if err != nil {
@@ -46,7 +58,7 @@ func (m *SubscribeOk) unmarshal(buf []byte, version version.Version) error {
 	}
 	buf = buf[n:]
 
-	consumed, err := m.Parameters.Unmarshal(int(numParams), buf, version)
+	consumed, err := m.Parameters.Unmarshal(int(numParams), buf, versio)
 	if err != nil {
 		return err
 	}
@@ -55,22 +67,29 @@ func (m *SubscribeOk) unmarshal(buf []byte, version version.Version) error {
 	return m.TrackProperties.Unmarshal(buf)
 }
 
-func (m SubscribeOk) marshalSize() int {
-	payloadSize := varint.Varint(m.TrackAlias).MarshalSize() +
+func (m SubscribeOk) payloadSize(versio version.Version) int {
+	n := varint.Varint(m.TrackAlias).MarshalSize() +
 		varint.Varint(len(m.Parameters)).MarshalSize() +
 		m.Parameters.MarshalSize() +
 		m.TrackProperties.MarshalSize()
 
-	return marshalTypeAndPayloadSizeSize(typeSubscribeOk) + payloadSize
+	if versio == version.Draft16 {
+		n += varint.Varint(m.RequestID).MarshalSize()
+	}
+
+	return n
+}
+
+func (m SubscribeOk) marshalSize(versio version.Version) int {
+	return marshalTypeAndPayloadSizeSize(typeSubscribeOk) + m.payloadSize(versio)
 }
 
 func (m SubscribeOk) marshalTo(buf []byte, versio version.Version) int {
-	payloadSize := varint.Varint(m.TrackAlias).MarshalSize() +
-		varint.Varint(len(m.Parameters)).MarshalSize() +
-		m.Parameters.MarshalSize() +
-		m.TrackProperties.MarshalSize()
+	n := marshalTypeAndPayloadSize(typeSubscribeOk, m.payloadSize(versio), buf)
 
-	n := marshalTypeAndPayloadSize(typeSubscribeOk, payloadSize, buf)
+	if versio == version.Draft16 {
+		n += varint.Varint(m.RequestID).MarshalTo(buf[n:])
+	}
 
 	n += varint.Varint(m.TrackAlias).MarshalTo(buf[n:])
 	n += varint.Varint(len(m.Parameters)).MarshalTo(buf[n:])
@@ -81,7 +100,7 @@ func (m SubscribeOk) marshalTo(buf []byte, versio version.Version) int {
 
 // Marshal implements Message.
 func (m SubscribeOk) Marshal(versio version.Version) []byte {
-	buf := make([]byte, m.marshalSize())
+	buf := make([]byte, m.marshalSize(versio))
 	m.marshalTo(buf, versio)
 	return buf
 }

@@ -16,6 +16,7 @@ const typeRequestOk varint.Varint = 0x07
 // - draft-18/19/20, section 10.5
 // - draft-21/22, section 9.3
 type RequestOk struct {
+	RequestID       uint64 // draft-16 only
 	Parameters      parameter.Parameters
 	TrackProperties property.Properties
 }
@@ -26,7 +27,18 @@ func (RequestOk) String() string {
 	return "REQUEST_OK"
 }
 
-func (m *RequestOk) unmarshal(buf []byte, version version.Version) error {
+func (m *RequestOk) unmarshal(buf []byte, versio version.Version) error {
+	if versio == version.Draft16 {
+		var requestID varint.Varint
+		n, err := requestID.Unmarshal(buf)
+		if err != nil {
+			return err
+		}
+		buf = buf[n:]
+
+		m.RequestID = uint64(requestID)
+	}
+
 	var numParams varint.Varint
 	n, err := numParams.Unmarshal(buf)
 	if err != nil {
@@ -34,7 +46,7 @@ func (m *RequestOk) unmarshal(buf []byte, version version.Version) error {
 	}
 	buf = buf[n:]
 
-	consumed, err := m.Parameters.Unmarshal(int(numParams), buf, version)
+	consumed, err := m.Parameters.Unmarshal(int(numParams), buf, versio)
 	if err != nil {
 		return err
 	}
@@ -43,20 +55,28 @@ func (m *RequestOk) unmarshal(buf []byte, version version.Version) error {
 	return m.TrackProperties.Unmarshal(buf)
 }
 
-func (m RequestOk) marshalSize() int {
-	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize() +
+func (m RequestOk) payloadSize(versio version.Version) int {
+	n := varint.Varint(len(m.Parameters)).MarshalSize() +
 		m.Parameters.MarshalSize() +
 		m.TrackProperties.MarshalSize()
 
-	return marshalTypeAndPayloadSizeSize(typeRequestOk) + payloadSize
+	if versio == version.Draft16 {
+		n += varint.Varint(m.RequestID).MarshalSize()
+	}
+
+	return n
+}
+
+func (m RequestOk) marshalSize(versio version.Version) int {
+	return marshalTypeAndPayloadSizeSize(typeRequestOk) + m.payloadSize(versio)
 }
 
 func (m RequestOk) marshalTo(buf []byte, versio version.Version) int {
-	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize() +
-		m.Parameters.MarshalSize() +
-		m.TrackProperties.MarshalSize()
+	n := marshalTypeAndPayloadSize(typeRequestOk, m.payloadSize(versio), buf)
 
-	n := marshalTypeAndPayloadSize(typeRequestOk, payloadSize, buf)
+	if versio == version.Draft16 {
+		n += varint.Varint(m.RequestID).MarshalTo(buf[n:])
+	}
 
 	n += varint.Varint(len(m.Parameters)).MarshalTo(buf[n:])
 	n += m.Parameters.MarshalTo(buf[n:], versio)
@@ -66,7 +86,7 @@ func (m RequestOk) marshalTo(buf []byte, versio version.Version) int {
 
 // Marshal implements Message.
 func (m RequestOk) Marshal(versio version.Version) []byte {
-	buf := make([]byte, m.marshalSize())
+	buf := make([]byte, m.marshalSize(versio))
 	m.marshalTo(buf, versio)
 	return buf
 }
