@@ -12,6 +12,14 @@ import (
 
 const typePublish varint.Varint = 0x1d
 
+// spec: draft-17, section 9.2
+func checkRequiredRequestIDDelta(requestID uint64, delta uint64) error {
+	if delta > requestID/2 {
+		return fmt.Errorf("invalid required request ID delta: %d (request ID %d)", delta, requestID)
+	}
+	return nil
+}
+
 // Publish is the PUBLISH control message.
 // spec:
 // - draft-16, section 9.13
@@ -20,12 +28,13 @@ const typePublish varint.Varint = 0x1d
 // - draft-20, section 10.11
 // - draft-21/22, section 9.8
 type Publish struct {
-	RequestID       uint64
-	Namespace       namespace.Namespace
-	TrackName       string
-	TrackAlias      uint64
-	Parameters      parameter.Parameters
-	TrackProperties property.Properties
+	RequestID              uint64
+	RequiredRequestIDDelta uint64 // draft-17 only
+	Namespace              namespace.Namespace
+	TrackName              string
+	TrackAlias             uint64
+	Parameters             parameter.Parameters
+	TrackProperties        property.Properties
 }
 
 func (*Publish) isMessage() {}
@@ -44,6 +53,22 @@ func (m *Publish) unmarshal(buf []byte, ver version.Version) error {
 	buf = buf[n:]
 
 	m.RequestID = uint64(requestID)
+
+	if ver == version.Draft17 {
+		var delta varint.Varint
+		n, err = delta.Unmarshal(buf, ver)
+		if err != nil {
+			return err
+		}
+		buf = buf[n:]
+
+		err = checkRequiredRequestIDDelta(m.RequestID, uint64(delta))
+		if err != nil {
+			return err
+		}
+
+		m.RequiredRequestIDDelta = uint64(delta)
+	}
 
 	n, err = m.Namespace.Unmarshal(buf, ver)
 	if err != nil {
@@ -90,8 +115,16 @@ func (m *Publish) unmarshal(buf []byte, ver version.Version) error {
 	return m.TrackProperties.Unmarshal(buf, ver)
 }
 
+func (m Publish) requiredRequestIDDeltaSize(ver version.Version) int {
+	if ver != version.Draft17 {
+		return 0
+	}
+	return varint.Varint(m.RequiredRequestIDDelta).MarshalSize(ver)
+}
+
 func (m Publish) marshalSize(ver version.Version) int {
 	payloadSize := varint.Varint(m.RequestID).MarshalSize(ver) +
+		m.requiredRequestIDDeltaSize(ver) +
 		m.Namespace.MarshalSize(ver) +
 		varint.Varint(len(m.TrackName)).MarshalSize(ver) + len(m.TrackName) +
 		varint.Varint(m.TrackAlias).MarshalSize(ver) +
@@ -105,6 +138,7 @@ func (m Publish) marshalSize(ver version.Version) int {
 func (m Publish) marshalTo(buf []byte, ver version.Version) (int, error) {
 	var k int
 	payloadSize := varint.Varint(m.RequestID).MarshalSize(ver) +
+		m.requiredRequestIDDeltaSize(ver) +
 		m.Namespace.MarshalSize(ver) +
 		varint.Varint(len(m.TrackName)).MarshalSize(ver) + len(m.TrackName) +
 		varint.Varint(m.TrackAlias).MarshalSize(ver) +
@@ -122,6 +156,13 @@ func (m Publish) marshalTo(buf []byte, ver version.Version) (int, error) {
 		return 0, err
 	}
 	n += k
+	if ver == version.Draft17 {
+		k, err = varint.Varint(m.RequiredRequestIDDelta).MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
+	}
 	k, err = m.Namespace.MarshalTo(buf[n:], ver)
 	if err != nil {
 		return 0, err
