@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
 
 // Header is the SUBGROUP_HEADER structure.
@@ -15,19 +16,19 @@ import (
 // - draft-21/22, section 11.3.1
 type Header struct {
 	HasProperties bool
-	IsFirstObject bool
+	IsFirstObject bool // only from draft-18 onwards
 	TrackAlias    uint64
 	GroupID       uint64
 }
 
-func (h *Header) Read(r io.Reader) error {
+func (h *Header) Read(r io.Reader, ver version.Version) error {
 	var b [1]byte
 	_, err := io.ReadFull(r, b[:])
 	if err != nil {
 		return err
 	}
 
-	if b[0]&0x90 != 0x10 || b[0]&0x06 == 0x06 {
+	if b[0]&0x90 != 0x10 || b[0]&0x06 == 0x06 || (b[0]&0x40 != 0 && ver < version.Draft18) {
 		return fmt.Errorf("invalid subgroup type: 0x%x", b[0])
 	}
 
@@ -69,38 +70,35 @@ func (h *Header) Read(r io.Reader) error {
 	return nil
 }
 
-// MarshalSize returns the encoded size of the header.
-func (h Header) MarshalSize() int {
+func (h Header) subgroupType(ver version.Version) varint.Varint {
 	st := varint.Varint(0x30)
 	if h.HasProperties {
 		st |= 0x01
 	}
-	if h.IsFirstObject {
+	if h.IsFirstObject && ver >= version.Draft18 {
 		st |= 0x40
 	}
-	return st.MarshalSize() +
+	return st
+}
+
+// MarshalSize returns the encoded size of the header.
+func (h Header) MarshalSize(ver version.Version) int {
+	return h.subgroupType(ver).MarshalSize() +
 		varint.Varint(h.TrackAlias).MarshalSize() +
 		varint.Varint(h.GroupID).MarshalSize()
 }
 
 // MarshalTo encodes the header into buf and returns the number of bytes written.
-func (h Header) MarshalTo(buf []byte) int {
-	st := varint.Varint(0x30)
-	if h.HasProperties {
-		st |= 0x01
-	}
-	if h.IsFirstObject {
-		st |= 0x40
-	}
-	pos := st.MarshalTo(buf)
+func (h Header) MarshalTo(buf []byte, ver version.Version) int {
+	pos := h.subgroupType(ver).MarshalTo(buf)
 	pos += varint.Varint(h.TrackAlias).MarshalTo(buf[pos:])
 	pos += varint.Varint(h.GroupID).MarshalTo(buf[pos:])
 	return pos
 }
 
 // Marshal encodes a Header.
-func (h Header) Marshal() []byte {
-	buf := make([]byte, h.MarshalSize())
-	h.MarshalTo(buf)
+func (h Header) Marshal(ver version.Version) []byte {
+	buf := make([]byte, h.MarshalSize(ver))
+	h.MarshalTo(buf, ver)
 	return buf
 }

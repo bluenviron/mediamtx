@@ -39,7 +39,7 @@ func (s *IncomingUniStream) ReadMessage() (controlmessage.Message, error) {
 // ReadSubGroupHeader reads the header of a subgroup.
 func (s *IncomingUniStream) ReadSubGroupHeader() (subgroup.Header, error) {
 	var h subgroup.Header
-	err := h.Read(s.reader)
+	err := h.Read(s.reader, s.conn.Version)
 	return h, err
 }
 
