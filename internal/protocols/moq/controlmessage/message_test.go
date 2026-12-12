@@ -1,3 +1,4 @@
+//nolint:dupl
 package controlmessage_test
 
 import (
@@ -373,6 +374,67 @@ func TestRequestID(t *testing.T) {
 	}
 }
 
+func TestRequiredRequestIDDelta(t *testing.T) {
+	for _, ca := range []struct {
+		name    string
+		msg     controlmessage.Message
+		draft17 []byte
+		decoded controlmessage.Message // without RequiredRequestIDDelta
+		other   []byte
+	}{
+		{
+			name: "subscribe",
+			msg: &controlmessage.Subscribe{
+				RequestID:              4,
+				RequiredRequestIDDelta: 1,
+				Namespace:              namespace.Namespace{},
+				TrackName:              "a",
+			},
+			draft17: []byte{0x03, 0x00, 0x06, 0x04, 0x01, 0x00, 0x01, 0x61, 0x00},
+			decoded: &controlmessage.Subscribe{RequestID: 4, Namespace: namespace.Namespace{}, TrackName: "a"},
+			other:   []byte{0x03, 0x00, 0x05, 0x04, 0x00, 0x01, 0x61, 0x00},
+		},
+		{
+			name: "publish",
+			msg: &controlmessage.Publish{
+				RequestID:              4,
+				RequiredRequestIDDelta: 1,
+				Namespace:              namespace.Namespace{},
+				TrackName:              "a",
+				TrackAlias:             7,
+			},
+			draft17: []byte{0x1d, 0x00, 0x07, 0x04, 0x01, 0x00, 0x01, 0x61, 0x07, 0x00},
+			decoded: &controlmessage.Publish{
+				RequestID:  4,
+				Namespace:  namespace.Namespace{},
+				TrackName:  "a",
+				TrackAlias: 7,
+			},
+			other: []byte{0x1d, 0x00, 0x06, 0x04, 0x00, 0x01, 0x61, 0x07, 0x00},
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			marshaled, err := ca.msg.Marshal(version.Draft17)
+			require.NoError(t, err)
+			require.Equal(t, ca.draft17, marshaled)
+
+			dec, err := controlmessage.Read(bytes.NewReader(ca.draft17), version.Draft17)
+			require.NoError(t, err)
+			require.Equal(t, ca.msg, dec)
+
+			for _, ver := range []version.Version{version.Draft16, version.Draft18, version.Draft22} {
+				marshaled, err = ca.msg.Marshal(ver)
+				require.NoError(t, err)
+				require.Equal(t, ca.other, marshaled)
+
+				dec, err = controlmessage.Read(bytes.NewReader(ca.other), ver)
+				require.NoError(t, err)
+				require.Equal(t, ca.decoded, dec)
+			}
+		})
+	}
+}
+
 func TestVersionSpecificVarint(t *testing.T) {
 	for _, ca := range []struct {
 		name    string
@@ -380,7 +442,7 @@ func TestVersionSpecificVarint(t *testing.T) {
 		encoded []byte
 	}{
 		{"draft-16", version.Draft16, []byte{0x03, 0x00, 0x05, 0x40, 0xc8, 0x00, 0x00, 0x00}},
-		{"draft-17", version.Draft17, []byte{0x03, 0x00, 0x05, 0x80, 0xc8, 0x00, 0x00, 0x00}},
+		{"draft-17", version.Draft17, []byte{0x03, 0x00, 0x06, 0x80, 0xc8, 0x00, 0x00, 0x00, 0x00}},
 		{"draft-22", version.Draft22, []byte{0x03, 0x00, 0x05, 0x80, 0xc8, 0x00, 0x00, 0x00}},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
