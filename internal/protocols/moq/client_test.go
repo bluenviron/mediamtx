@@ -170,7 +170,7 @@ func (s *testMoqServer) handleSubscribe(conn *quic.Conn, bidi *quic.Stream, sub 
 		TrackAlias:    s.subgroupAlias,
 	}
 	objs := subgroup.Objects{{Payload: []byte("payload")}}
-	_, err = uni.Write(append(h.Marshal(), objs.Marshal(&h)...))
+	_, err = uni.Write(append(h.Marshal(version.Draft19), objs.Marshal(&h, version.Draft19)...))
 	if err != nil {
 		s.fail(err)
 		return
@@ -194,14 +194,14 @@ func (s *testMoqServer) handlePublish(conn *quic.Conn, bidi *quic.Stream, pub *c
 	}
 
 	var h subgroup.Header
-	err = h.Read(uni)
+	err = h.Read(uni, version.Draft19)
 	if err != nil {
 		s.fail(err)
 		return
 	}
 
 	var objs subgroup.Objects
-	err = objs.Read(uni, &h)
+	err = objs.Read(uni, &h, version.Draft19)
 	if err != nil {
 		s.fail(err)
 		return

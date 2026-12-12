@@ -20,13 +20,13 @@ type Message interface {
 	String() string
 
 	isMessage()
-	unmarshal(buf []byte, version version.Version) error
+	unmarshal(buf []byte, versio version.Version) error
 }
 
 // Read reads a Message from a Reader.
-func Read(r io.Reader, version version.Version) (Message, error) {
+func Read(r io.Reader, versio version.Version) (Message, error) {
 	var t varint.Varint
-	if err := t.Read(r); err != nil {
+	if err := t.Read(r, versio); err != nil {
 		return nil, err
 	}
 
@@ -70,7 +70,7 @@ func Read(r io.Reader, version version.Version) (Message, error) {
 		return nil, fmt.Errorf("unknown message type: 0x%x", t)
 	}
 
-	err = m.unmarshal(payload, version)
+	err = m.unmarshal(payload, versio)
 	if err != nil {
 		return nil, err
 	}
@@ -78,12 +78,12 @@ func Read(r io.Reader, version version.Version) (Message, error) {
 	return m, nil
 }
 
-func marshalTypeAndPayloadSizeSize(typ varint.Varint) int {
-	return typ.MarshalSize() + 2
+func marshalTypeAndPayloadSizeSize(typ varint.Varint, versio version.Version) int {
+	return typ.MarshalSize(versio) + 2
 }
 
-func marshalTypeAndPayloadSize(typ varint.Varint, payloadSize int, buf []byte) int {
-	n := typ.MarshalTo(buf)
+func marshalTypeAndPayloadSize(typ varint.Varint, payloadSize int, buf []byte, versio version.Version) int {
+	n := typ.MarshalTo(buf, versio)
 	buf[n] = byte(payloadSize >> 8)
 	buf[n+1] = byte(payloadSize)
 	n += 2

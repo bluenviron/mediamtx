@@ -45,9 +45,9 @@ func (*AuthorizationToken) paramType() uint64 {
 	return typeAuthorizationToken
 }
 
-func (t *AuthorizationToken) unmarshal(buf []byte, _ version.Version) (int, error) {
+func (t *AuthorizationToken) unmarshal(buf []byte, versio version.Version) (int, error) {
 	var le varint.Varint
-	n1, err := le.Unmarshal(buf)
+	n1, err := le.Unmarshal(buf, versio)
 	if err != nil {
 		return 0, err
 	}
@@ -60,7 +60,7 @@ func (t *AuthorizationToken) unmarshal(buf []byte, _ version.Version) (int, erro
 	buf = buf[:le]
 
 	var aliasType varint.Varint
-	n, err := aliasType.Unmarshal(buf)
+	n, err := aliasType.Unmarshal(buf, versio)
 	if err != nil {
 		return 0, err
 	}
@@ -73,7 +73,7 @@ func (t *AuthorizationToken) unmarshal(buf []byte, _ version.Version) (int, erro
 	}
 
 	var tokenType varint.Varint
-	n, err = tokenType.Unmarshal(buf)
+	n, err = tokenType.Unmarshal(buf, versio)
 	if err != nil {
 		return 0, err
 	}
@@ -84,21 +84,21 @@ func (t *AuthorizationToken) unmarshal(buf []byte, _ version.Version) (int, erro
 	return n1 + int(le), nil
 }
 
-func (t AuthorizationToken) marshalSize(_ version.Version) int {
-	n := varint.Varint(t.AliasType).MarshalSize() +
-		varint.Varint(t.TokenType).MarshalSize() +
+func (t AuthorizationToken) marshalSize(versio version.Version) int {
+	n := varint.Varint(t.AliasType).MarshalSize(versio) +
+		varint.Varint(t.TokenType).MarshalSize(versio) +
 		len(t.TokenValue)
 
-	return varint.Varint(n).MarshalSize() + n
+	return varint.Varint(n).MarshalSize(versio) + n
 }
 
-func (t AuthorizationToken) marshalTo(buf []byte, _ version.Version) int {
-	innerSize := varint.Varint(t.AliasType).MarshalSize() +
-		varint.Varint(t.TokenType).MarshalSize() +
+func (t AuthorizationToken) marshalTo(buf []byte, versio version.Version) int {
+	innerSize := varint.Varint(t.AliasType).MarshalSize(versio) +
+		varint.Varint(t.TokenType).MarshalSize(versio) +
 		len(t.TokenValue)
-	n := varint.Varint(innerSize).MarshalTo(buf)
-	n += varint.Varint(t.AliasType).MarshalTo(buf[n:])
-	n += varint.Varint(t.TokenType).MarshalTo(buf[n:])
+	n := varint.Varint(innerSize).MarshalTo(buf, versio)
+	n += varint.Varint(t.AliasType).MarshalTo(buf[n:], versio)
+	n += varint.Varint(t.TokenType).MarshalTo(buf[n:], versio)
 	n += copy(buf[n:], t.TokenValue)
 	return n
 }

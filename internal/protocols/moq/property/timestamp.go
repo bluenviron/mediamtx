@@ -1,6 +1,9 @@
 package property
 
-import "github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
+import (
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
+)
 
 const timestampPropertyType = 0x06
 
@@ -14,9 +17,9 @@ func (Timestamp) propType() varint.Varint {
 	return timestampPropertyType
 }
 
-func (t *Timestamp) unmarshal(buf []byte) (int, error) {
+func (t *Timestamp) unmarshal(buf []byte, versio version.Version) (int, error) {
 	var val varint.Varint
-	n, err := val.Unmarshal(buf)
+	n, err := val.Unmarshal(buf, versio)
 	if err != nil {
 		return 0, err
 	}
@@ -24,10 +27,10 @@ func (t *Timestamp) unmarshal(buf []byte) (int, error) {
 	return n, nil
 }
 
-func (t Timestamp) marshalSize() int {
-	return varint.Varint(t).MarshalSize()
+func (t Timestamp) marshalSize(versio version.Version) int {
+	return varint.Varint(t).MarshalSize(versio)
 }
 
-func (t Timestamp) marshalTo(buf []byte) int {
-	return varint.Varint(t).MarshalTo(buf)
+func (t Timestamp) marshalTo(buf []byte, versio version.Version) int {
+	return varint.Varint(t).MarshalTo(buf, versio)
 }

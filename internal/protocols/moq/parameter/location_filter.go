@@ -25,7 +25,7 @@ func (*LocationFilter) paramType() uint64 { return typeLocationFilter }
 
 func (p *LocationFilter) unmarshal(buf []byte, versio version.Version) (int, error) {
 	var first varint.Varint
-	n, err := first.Unmarshal(buf)
+	n, err := first.Unmarshal(buf, versio)
 	if err != nil {
 		return 0, err
 	}
@@ -38,7 +38,7 @@ func (p *LocationFilter) unmarshal(buf []byte, versio version.Version) (int, err
 		p.Type = uint64(first)
 		for range counts[first] {
 			var field varint.Varint
-			used, readErr := field.Unmarshal(buf[n:])
+			used, readErr := field.Unmarshal(buf[n:], versio)
 			if readErr != nil {
 				return 0, readErr
 			}
@@ -57,7 +57,7 @@ func (p *LocationFilter) unmarshal(buf []byte, versio version.Version) (int, err
 			return 0, fmt.Errorf("too many location filter fields")
 		}
 		var field varint.Varint
-		used, readErr := field.Unmarshal(buf[n:end])
+		used, readErr := field.Unmarshal(buf[n:end], versio)
 		if readErr != nil {
 			return 0, readErr
 		}
@@ -70,28 +70,28 @@ func (p *LocationFilter) unmarshal(buf []byte, versio version.Version) (int, err
 func (p LocationFilter) marshalSize(versio version.Version) int {
 	n := 0
 	for _, field := range p.Fields {
-		n += varint.Varint(field).MarshalSize()
+		n += varint.Varint(field).MarshalSize(versio)
 	}
 	if versio >= version.Draft22 {
-		return varint.Varint(p.Type).MarshalSize() + n
+		return varint.Varint(p.Type).MarshalSize(versio) + n
 	}
-	return varint.Varint(n).MarshalSize() + n
+	return varint.Varint(n).MarshalSize(versio) + n
 }
 
 func (p LocationFilter) marshalTo(buf []byte, versio version.Version) int {
 	var n int
 	if versio >= version.Draft22 {
-		n = varint.Varint(p.Type).MarshalTo(buf)
+		n = varint.Varint(p.Type).MarshalTo(buf, versio)
 	} else {
 		length := 0
 		for _, field := range p.Fields {
-			length += varint.Varint(field).MarshalSize()
+			length += varint.Varint(field).MarshalSize(versio)
 		}
-		n = varint.Varint(length).MarshalTo(buf)
+		n = varint.Varint(length).MarshalTo(buf, versio)
 	}
 
 	for _, field := range p.Fields {
-		n += varint.Varint(field).MarshalTo(buf[n:])
+		n += varint.Varint(field).MarshalTo(buf[n:], versio)
 	}
 
 	return n

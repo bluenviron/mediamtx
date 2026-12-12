@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
 
 // Property is an object property.
@@ -16,9 +17,9 @@ import (
 type Property interface {
 	isProperty()
 	propType() varint.Varint
-	unmarshal(buf []byte) (int, error)
-	marshalSize() int
-	marshalTo(buf []byte) int
+	unmarshal(buf []byte, versio version.Version) (int, error)
+	marshalSize(versio version.Version) int
+	marshalTo(buf []byte, versio version.Version) int
 }
 
 // Properties are object properties.
@@ -30,12 +31,12 @@ type Property interface {
 type Properties []Property
 
 // Unmarshal decodes properties.
-func (p *Properties) Unmarshal(buf []byte) error {
+func (p *Properties) Unmarshal(buf []byte, versio version.Version) error {
 	var currentType uint64
 
 	for len(buf) != 0 {
 		var delta varint.Varint
-		n, err := delta.Unmarshal(buf)
+		n, err := delta.Unmarshal(buf, versio)
 		if err != nil {
 			return err
 		}
@@ -47,7 +48,7 @@ func (p *Properties) Unmarshal(buf []byte) error {
 		case timestampPropertyType:
 			var ts Timestamp
 			var n2 int
-			n2, err = ts.unmarshal(buf)
+			n2, err = ts.unmarshal(buf, versio)
 			if err != nil {
 				return err
 			}
@@ -58,7 +59,7 @@ func (p *Properties) Unmarshal(buf []byte) error {
 			if currentType%2 == 1 {
 				var length varint.Varint
 				var n2 int
-				n2, err = length.Unmarshal(buf)
+				n2, err = length.Unmarshal(buf, versio)
 				if err != nil {
 					return err
 				}
@@ -71,7 +72,7 @@ func (p *Properties) Unmarshal(buf []byte) error {
 			} else {
 				var skip varint.Varint
 				var n2 int
-				n2, err = skip.Unmarshal(buf)
+				n2, err = skip.Unmarshal(buf, versio)
 				if err != nil {
 					return err
 				}
@@ -84,14 +85,14 @@ func (p *Properties) Unmarshal(buf []byte) error {
 }
 
 // MarshalSize returns the size of marshaled properties.
-func (p Properties) MarshalSize() int {
+func (p Properties) MarshalSize(versio version.Version) int {
 	n := 0
 	var prevType varint.Varint
 
 	for _, prop := range p {
 		t := prop.propType()
 		delta := t - prevType
-		n += delta.MarshalSize() + prop.marshalSize()
+		n += delta.MarshalSize(versio) + prop.marshalSize(versio)
 		prevType = t
 	}
 
@@ -99,15 +100,15 @@ func (p Properties) MarshalSize() int {
 }
 
 // MarshalTo encodes properties.
-func (p Properties) MarshalTo(buf []byte) int {
+func (p Properties) MarshalTo(buf []byte, versio version.Version) int {
 	n := 0
 	var prevType varint.Varint
 
 	for _, prop := range p {
 		t := prop.propType()
 		delta := t - prevType
-		n += delta.MarshalTo(buf[n:])
-		n += prop.marshalTo(buf[n:])
+		n += delta.MarshalTo(buf[n:], versio)
+		n += prop.marshalTo(buf[n:], versio)
 		prevType = t
 	}
 

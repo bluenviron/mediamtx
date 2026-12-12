@@ -48,9 +48,9 @@ func (m RequestError) String() string {
 	return fmt.Sprintf("REQUEST_ERROR code=%d reason=%s", m.Code, m.Reason)
 }
 
-func (m *RequestError) unmarshal(buf []byte, _ version.Version) error {
+func (m *RequestError) unmarshal(buf []byte, versio version.Version) error {
 	var code varint.Varint
-	n, err := code.Unmarshal(buf)
+	n, err := code.Unmarshal(buf, versio)
 	if err != nil {
 		return err
 	}
@@ -59,14 +59,14 @@ func (m *RequestError) unmarshal(buf []byte, _ version.Version) error {
 	m.Code = RequestErrorCode(code)
 
 	var retry varint.Varint
-	n, err = retry.Unmarshal(buf)
+	n, err = retry.Unmarshal(buf, versio)
 	if err != nil {
 		return err
 	}
 	buf = buf[n:]
 
 	var l varint.Varint
-	n, err = l.Unmarshal(buf)
+	n, err = l.Unmarshal(buf, versio)
 	if err != nil {
 		return err
 	}
@@ -81,30 +81,29 @@ func (m *RequestError) unmarshal(buf []byte, _ version.Version) error {
 	return nil
 }
 
-func (m RequestError) marshalSize() int {
-	payloadSize := varint.Varint(m.Code).MarshalSize() + 1 +
-		varint.Varint(len(m.Reason)).MarshalSize() + len(m.Reason)
+func (m RequestError) marshalSize(versio version.Version) int {
+	payloadSize := varint.Varint(m.Code).MarshalSize(versio) + 1 +
+		varint.Varint(len(m.Reason)).MarshalSize(versio) + len(m.Reason)
 
-	return marshalTypeAndPayloadSizeSize(typeRequestError) + payloadSize
+	return marshalTypeAndPayloadSizeSize(typeRequestError, versio) + payloadSize
 }
 
-func (m RequestError) marshalTo(buf []byte) int {
-	payloadSize := varint.Varint(m.Code).MarshalSize() + 1 +
-		varint.Varint(len(m.Reason)).MarshalSize() + len(m.Reason)
+func (m RequestError) marshalTo(buf []byte, versio version.Version) int {
+	payloadSize := varint.Varint(m.Code).MarshalSize(versio) + 1 +
+		varint.Varint(len(m.Reason)).MarshalSize(versio) + len(m.Reason)
 
-	n := marshalTypeAndPayloadSize(typeRequestError, payloadSize, buf)
+	n := marshalTypeAndPayloadSize(typeRequestError, payloadSize, buf, versio)
 
-	n += varint.Varint(m.Code).MarshalTo(buf[n:])
-	buf[n] = 0x00
-	n++
-	n += varint.Varint(len(m.Reason)).MarshalTo(buf[n:])
+	n += varint.Varint(m.Code).MarshalTo(buf[n:], versio)
+	n += varint.Varint(0).MarshalTo(buf[n:], versio)
+	n += varint.Varint(len(m.Reason)).MarshalTo(buf[n:], versio)
 	n += copy(buf[n:], m.Reason)
 	return n
 }
 
 // Marshal implements Message.
-func (m RequestError) Marshal(_ version.Version) []byte {
-	buf := make([]byte, m.marshalSize())
-	m.marshalTo(buf)
+func (m RequestError) Marshal(versio version.Version) []byte {
+	buf := make([]byte, m.marshalSize(versio))
+	m.marshalTo(buf, versio)
 	return buf
 }

@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
 
 // Header is the SUBGROUP_HEADER structure.
@@ -20,48 +21,43 @@ type Header struct {
 	GroupID       uint64
 }
 
-func (h *Header) Read(r io.Reader) error {
-	var b [1]byte
-	_, err := io.ReadFull(r, b[:])
-	if err != nil {
+func (h *Header) Read(r io.Reader, versio version.Version) error {
+	var streamType varint.Varint
+	if err := streamType.Read(r, versio); err != nil {
 		return err
 	}
 
-	if b[0]&0x90 != 0x10 || b[0]&0x06 == 0x06 {
-		return fmt.Errorf("invalid subgroup type: 0x%x", b[0])
+	if streamType&^0x6f != 0x10 || streamType&0x06 == 0x06 {
+		return fmt.Errorf("invalid subgroup type: 0x%x", streamType)
 	}
 
-	h.HasProperties = (b[0] & 0x01) != 0
-	h.IsFirstObject = (b[0] & 0x40) != 0
-	hasSubgroupID := b[0]&0x06 == 0x04
-	hasPriority := b[0]&0x20 == 0
+	h.HasProperties = (streamType & 0x01) != 0
+	h.IsFirstObject = (streamType & 0x40) != 0
+	hasSubgroupID := streamType&0x06 == 0x04
+	hasPriority := streamType&0x20 == 0
 
 	var trackAlias varint.Varint
-	err = trackAlias.Read(r)
-	if err != nil {
+	if err := trackAlias.Read(r, versio); err != nil {
 		return err
 	}
 	h.TrackAlias = uint64(trackAlias)
 
 	var groupID varint.Varint
-	err = groupID.Read(r)
-	if err != nil {
+	if err := groupID.Read(r, versio); err != nil {
 		return err
 	}
 	h.GroupID = uint64(groupID)
 
 	if hasSubgroupID {
 		var subgroupID varint.Varint
-		err = subgroupID.Read(r)
-		if err != nil {
+		if err := subgroupID.Read(r, versio); err != nil {
 			return err
 		}
 	}
 
 	if hasPriority {
 		var priority [1]byte
-		_, err = io.ReadFull(r, priority[:])
-		if err != nil {
+		if _, err := io.ReadFull(r, priority[:]); err != nil {
 			return err
 		}
 	}
@@ -70,7 +66,7 @@ func (h *Header) Read(r io.Reader) error {
 }
 
 // MarshalSize returns the encoded size of the header.
-func (h Header) MarshalSize() int {
+func (h Header) MarshalSize(versio version.Version) int {
 	st := varint.Varint(0x30)
 	if h.HasProperties {
 		st |= 0x01
@@ -78,13 +74,13 @@ func (h Header) MarshalSize() int {
 	if h.IsFirstObject {
 		st |= 0x40
 	}
-	return st.MarshalSize() +
-		varint.Varint(h.TrackAlias).MarshalSize() +
-		varint.Varint(h.GroupID).MarshalSize()
+	return st.MarshalSize(versio) +
+		varint.Varint(h.TrackAlias).MarshalSize(versio) +
+		varint.Varint(h.GroupID).MarshalSize(versio)
 }
 
 // MarshalTo encodes the header into buf and returns the number of bytes written.
-func (h Header) MarshalTo(buf []byte) int {
+func (h Header) MarshalTo(buf []byte, versio version.Version) int {
 	st := varint.Varint(0x30)
 	if h.HasProperties {
 		st |= 0x01
@@ -92,15 +88,15 @@ func (h Header) MarshalTo(buf []byte) int {
 	if h.IsFirstObject {
 		st |= 0x40
 	}
-	pos := st.MarshalTo(buf)
-	pos += varint.Varint(h.TrackAlias).MarshalTo(buf[pos:])
-	pos += varint.Varint(h.GroupID).MarshalTo(buf[pos:])
+	pos := st.MarshalTo(buf, versio)
+	pos += varint.Varint(h.TrackAlias).MarshalTo(buf[pos:], versio)
+	pos += varint.Varint(h.GroupID).MarshalTo(buf[pos:], versio)
 	return pos
 }
 
 // Marshal encodes a Header.
-func (h Header) Marshal() []byte {
-	buf := make([]byte, h.MarshalSize())
-	h.MarshalTo(buf)
+func (h Header) Marshal(versio version.Version) []byte {
+	buf := make([]byte, h.MarshalSize(versio))
+	h.MarshalTo(buf, versio)
 	return buf
 }

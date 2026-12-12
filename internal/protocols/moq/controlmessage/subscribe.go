@@ -30,9 +30,9 @@ func (m Subscribe) String() string {
 	return fmt.Sprintf("SUBSCRIBE requestID=%d namespace=%s trackName=%s", m.RequestID, m.Namespace, m.TrackName)
 }
 
-func (m *Subscribe) unmarshal(buf []byte, version version.Version) error {
+func (m *Subscribe) unmarshal(buf []byte, versio version.Version) error {
 	var requestID varint.Varint
-	n, err := requestID.Unmarshal(buf)
+	n, err := requestID.Unmarshal(buf, versio)
 	if err != nil {
 		return err
 	}
@@ -40,14 +40,14 @@ func (m *Subscribe) unmarshal(buf []byte, version version.Version) error {
 
 	m.RequestID = uint64(requestID)
 
-	n, err = m.Namespace.Unmarshal(buf)
+	n, err = m.Namespace.Unmarshal(buf, versio)
 	if err != nil {
 		return err
 	}
 	buf = buf[n:]
 
 	var tnLen varint.Varint
-	n, err = tnLen.Unmarshal(buf)
+	n, err = tnLen.Unmarshal(buf, versio)
 	if err != nil {
 		return err
 	}
@@ -61,13 +61,13 @@ func (m *Subscribe) unmarshal(buf []byte, version version.Version) error {
 	buf = buf[int(tnLen):]
 
 	var paramCount varint.Varint
-	n, err = paramCount.Unmarshal(buf)
+	n, err = paramCount.Unmarshal(buf, versio)
 	if err != nil {
 		return err
 	}
 	buf = buf[n:]
 
-	n, err = m.Parameters.Unmarshal(int(paramCount), buf, version)
+	n, err = m.Parameters.Unmarshal(int(paramCount), buf, versio)
 	if err != nil {
 		return err
 	}
@@ -79,31 +79,31 @@ func (m *Subscribe) unmarshal(buf []byte, version version.Version) error {
 	return nil
 }
 
-func (m Subscribe) marshalSize() int {
-	payloadSize := varint.Varint(m.RequestID).MarshalSize() +
-		m.Namespace.MarshalSize() +
-		varint.Varint(len(m.TrackName)).MarshalSize() + len(m.TrackName) +
-		varint.Varint(len(m.Parameters)).MarshalSize() +
-		m.Parameters.MarshalSize()
+func (m Subscribe) marshalSize(versio version.Version) int {
+	payloadSize := varint.Varint(m.RequestID).MarshalSize(versio) +
+		m.Namespace.MarshalSize(versio) +
+		varint.Varint(len(m.TrackName)).MarshalSize(versio) + len(m.TrackName) +
+		varint.Varint(len(m.Parameters)).MarshalSize(versio) +
+		m.Parameters.MarshalSize(versio)
 
-	return marshalTypeAndPayloadSizeSize(typeSubscribe) + payloadSize
+	return marshalTypeAndPayloadSizeSize(typeSubscribe, versio) + payloadSize
 }
 
 func (m Subscribe) marshalTo(buf []byte, versio version.Version) int {
-	payloadSize := varint.Varint(m.RequestID).MarshalSize() +
-		m.Namespace.MarshalSize() +
-		varint.Varint(len(m.TrackName)).MarshalSize() + len(m.TrackName) +
-		varint.Varint(len(m.Parameters)).MarshalSize() +
-		m.Parameters.MarshalSize()
+	payloadSize := varint.Varint(m.RequestID).MarshalSize(versio) +
+		m.Namespace.MarshalSize(versio) +
+		varint.Varint(len(m.TrackName)).MarshalSize(versio) + len(m.TrackName) +
+		varint.Varint(len(m.Parameters)).MarshalSize(versio) +
+		m.Parameters.MarshalSize(versio)
 
-	n := marshalTypeAndPayloadSize(typeSubscribe, payloadSize, buf)
+	n := marshalTypeAndPayloadSize(typeSubscribe, payloadSize, buf, versio)
 
-	n += varint.Varint(m.RequestID).MarshalTo(buf[n:])
-	n += m.Namespace.MarshalTo(buf[n:])
-	n += varint.Varint(len(m.TrackName)).MarshalTo(buf[n:])
+	n += varint.Varint(m.RequestID).MarshalTo(buf[n:], versio)
+	n += m.Namespace.MarshalTo(buf[n:], versio)
+	n += varint.Varint(len(m.TrackName)).MarshalTo(buf[n:], versio)
 	n += copy(buf[n:], m.TrackName)
 
-	n += varint.Varint(len(m.Parameters)).MarshalTo(buf[n:])
+	n += varint.Varint(len(m.Parameters)).MarshalTo(buf[n:], versio)
 	n += m.Parameters.MarshalTo(buf[n:], versio)
 
 	return n
@@ -111,7 +111,7 @@ func (m Subscribe) marshalTo(buf []byte, versio version.Version) int {
 
 // Marshal implements Message.
 func (m Subscribe) Marshal(versio version.Version) []byte {
-	buf := make([]byte, m.marshalSize())
+	buf := make([]byte, m.marshalSize(versio))
 	m.marshalTo(buf, versio)
 	return buf
 }

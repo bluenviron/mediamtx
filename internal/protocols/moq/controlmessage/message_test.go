@@ -130,6 +130,21 @@ var cases = []struct {
 		},
 	},
 	{
+		name: "subscribe_ok with largest object",
+		enc: []byte{
+			0x04,       // type 0x04
+			0x00, 0x05, // length = 5
+			0x01,       // TrackAlias = 1
+			0x01,       // Number of Parameters = 1
+			0x09,       // type = LARGEST_OBJECT
+			0x05, 0x00, // Group = 5, Object = 0
+		},
+		dec: &controlmessage.SubscribeOk{
+			TrackAlias: 1,
+			Parameters: parameter.Parameters{&parameter.LargestObject{Group: 5}},
+		},
+	},
+	{
 		name: "request_error",
 		enc: []byte{
 			0x05,       // type 0x05
@@ -250,6 +265,27 @@ func TestVersionedSubscribeParameters(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestVersionedLargestObject(t *testing.T) {
+	for _, ca := range []struct {
+		versio  version.Version
+		encoded []byte
+	}{
+		{version.Draft16, []byte{0x04, 0x00, 0x07, 0x01, 0x01, 0x09, 0x03, 0x40, 0xff, 0x05}},
+		{version.Draft17, []byte{0x04, 0x00, 0x06, 0x01, 0x01, 0x09, 0x80, 0xff, 0x05}},
+		{version.Draft22, []byte{0x04, 0x00, 0x06, 0x01, 0x01, 0x09, 0x80, 0xff, 0x05}},
+	} {
+		t.Run(ca.versio.String(), func(t *testing.T) {
+			msg, err := controlmessage.Read(bytes.NewReader(ca.encoded), ca.versio)
+			require.NoError(t, err)
+			require.Equal(t, &controlmessage.SubscribeOk{
+				TrackAlias: 1,
+				Parameters: parameter.Parameters{&parameter.LargestObject{Group: 255, Object: 5}},
+			}, msg)
+			require.Equal(t, ca.encoded, msg.Marshal(ca.versio))
+		})
+	}
+}
+
 func TestMarshal(t *testing.T) {
 	for _, ca := range cases {
 		t.Run(ca.name, func(t *testing.T) {
@@ -286,6 +322,17 @@ func TestString(t *testing.T) {
 	} {
 		require.Equal(t, ca.want, ca.message.String())
 	}
+}
+
+func TestDraft16VarintsInSubscribe(t *testing.T) {
+	// Request ID 64, one namespace component of 64 bytes, and an empty track name.
+	encoded := append([]byte{0x03, 0x00, 0x47, 0x40, 0x40, 0x01, 0x40, 0x40}, bytes.Repeat([]byte{'a'}, 64)...)
+	encoded = append(encoded, 0x00, 0x00)
+	want := &controlmessage.Subscribe{RequestID: 64, Namespace: namespace.Namespace{string(bytes.Repeat([]byte{'a'}, 64))}}
+	got, err := controlmessage.Read(bytes.NewReader(encoded), version.Draft16)
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+	require.Equal(t, encoded, want.Marshal(version.Draft16))
 }
 
 func FuzzUnmarshal(f *testing.F) {
