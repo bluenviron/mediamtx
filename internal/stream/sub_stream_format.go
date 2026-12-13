@@ -12,9 +12,10 @@ import (
 )
 
 type subStreamFormat struct {
-	inFormat      format.Format
-	streamFormat  *streamFormat
-	useRTPPackets bool
+	inFormat         format.Format
+	streamFormat     *streamFormat
+	useRTPPackets    bool
+	skipInboundBytes bool
 
 	rtpDecoder rtpDecoder
 }
@@ -179,7 +180,9 @@ func (ssf *subStreamFormat) writeUnitInner(u *unit.Unit) error {
 	}
 
 	size := unitSize(u)
-	ssf.streamFormat.inboundBytes.Add(size)
+	if !ssf.skipInboundBytes {
+		ssf.streamFormat.inboundBytes.Add(size)
+	}
 
 	ssf.streamFormat.writeRTSP(u.RTPPackets, u.NTP)
 
