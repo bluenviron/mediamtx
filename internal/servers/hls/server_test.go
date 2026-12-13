@@ -88,7 +88,9 @@ func (pm *dummyPathManager) AddReader(req defs.PathAddReaderReq) (*defs.PathAddR
 	return pm.addReaderImpl(req)
 }
 
-type dummyPath struct{}
+type dummyPath struct {
+	removeReaderImpl func(req defs.PathRemoveReaderReq)
+}
 
 func (pa *dummyPath) Name() string {
 	return "teststream"
@@ -105,7 +107,10 @@ func (pa *dummyPath) ExternalCmdEnv() externalcmd.Environment {
 func (pa *dummyPath) RemovePublisher(_ defs.PathRemovePublisherReq) {
 }
 
-func (pa *dummyPath) RemoveReader(_ defs.PathRemoveReaderReq) {
+func (pa *dummyPath) RemoveReader(req defs.PathRemoveReaderReq) {
+	if pa.removeReaderImpl != nil {
+		pa.removeReaderImpl(req)
+	}
 }
 
 func TestServerPreflightRequest(t *testing.T) {
@@ -362,6 +367,15 @@ func TestServerSessionSecretAfterMuxerClose(t *testing.T) {
 	err := strm.Initialize()
 	require.NoError(t, err)
 
+	sessionReaderRemoved := make(chan struct{})
+	pa := &dummyPath{
+		removeReaderImpl: func(req defs.PathRemoveReaderReq) {
+			if _, ok := req.Author.(*session); ok {
+				close(sessionReaderRemoved)
+			}
+		},
+	}
+
 	s := &Server{
 		Address:         "127.0.0.1:8888",
 		Variant:         conf.HLSVariant(gohlslib.MuxerVariantMPEGTS),
@@ -373,7 +387,7 @@ func TestServerSessionSecretAfterMuxerClose(t *testing.T) {
 		WriteTimeout:    conf.Duration(10 * time.Second),
 		PathManager: &dummyPathManager{
 			addReaderImpl: func(_ defs.PathAddReaderReq) (*defs.PathAddReaderRes, error) {
-				return &defs.PathAddReaderRes{Path: &dummyPath{}, Stream: strm, AuthRes: &auth.Result{}}, nil
+				return &defs.PathAddReaderRes{Path: pa, Stream: strm, AuthRes: &auth.Result{}}, nil
 			},
 		},
 		Parent: test.NilLogger,
@@ -407,7 +421,12 @@ func TestServerSessionSecretAfterMuxerClose(t *testing.T) {
 	require.NotNil(t, mi)
 	mx.Close()
 	<-mi.ctx.Done()
-	time.Sleep(100 * time.Millisecond)
+
+	select {
+	case <-sessionReaderRemoved:
+	case <-time.After(2 * time.Second):
+		t.Fatal("session is still a reader of the path after the muxer was closed")
+	}
 
 	s.sessionsMutex.RLock()
 	currentSession := s.sessionsBySecret[sx.secret]
