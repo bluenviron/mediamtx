@@ -212,7 +212,7 @@ func (s *Server) onList(ctx *gin.Context) {
 		}
 
 		if errors.Is(err, recordstore.ErrNoSegmentsFound) {
-			s.writeError(ctx, http.StatusNotFound, err)
+			s.writeErrorNoLog(ctx, http.StatusNotFound, err)
 		} else {
 			s.writeError(ctx, http.StatusInternalServerError, err)
 		}
@@ -231,7 +231,7 @@ func (s *Server) onList(ctx *gin.Context) {
 	}
 
 	if len(entries) == 0 {
-		s.writeError(ctx, http.StatusNotFound, recordstore.ErrNoSegmentsFound)
+		s.writeErrorNoLog(ctx, http.StatusNotFound, recordstore.ErrNoSegmentsFound)
 		return
 	}
 
@@ -246,7 +246,7 @@ func (s *Server) onList(ctx *gin.Context) {
 			entries = entries[1:]
 
 			if len(entries) == 0 {
-				s.writeError(ctx, http.StatusNotFound, recordstore.ErrNoSegmentsFound)
+				s.writeErrorNoLog(ctx, http.StatusNotFound, recordstore.ErrNoSegmentsFound)
 				return
 			}
 		} else if firstEntry.Start.Before(*start) {

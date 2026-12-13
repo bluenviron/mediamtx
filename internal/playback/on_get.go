@@ -202,7 +202,7 @@ func (s *Server) onGet(ctx *gin.Context) {
 		}
 
 		if errors.Is(err, recordstore.ErrNoSegmentsFound) {
-			s.writeError(ctx, http.StatusNotFound, err)
+			s.writeErrorNoLog(ctx, http.StatusNotFound, err)
 		} else {
 			s.writeError(ctx, http.StatusInternalServerError, err)
 		}
@@ -227,7 +227,7 @@ func (s *Server) onGet(ctx *gin.Context) {
 		// nothing has been written yet; send back JSON
 		if !ww.written {
 			if errors.Is(err, recordstore.ErrNoSegmentsFound) {
-				s.writeError(ctx, http.StatusNotFound, err)
+				s.writeErrorNoLog(ctx, http.StatusNotFound, err)
 			} else {
 				s.writeError(ctx, http.StatusInternalServerError, err)
 			}
