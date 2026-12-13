@@ -1,0 +1,14 @@
+[Unit]
+Description=MediaMTX media server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/mediamtx /etc/mediamtx/mediamtx.yml
+DynamicUser=yes
+StateDirectory=mediamtx
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

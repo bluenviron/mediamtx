@@ -1,0 +1,6 @@
+#!/bin/sh -eu
+
+if [ -d /run/systemd/system ]; then
+    systemctl stop mediamtx.service >/dev/null 2>&1 || true
+    systemctl disable mediamtx.service >/dev/null 2>&1 || true
+fi

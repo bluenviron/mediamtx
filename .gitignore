@@ -1,5 +1,6 @@
 /tmp
 /binaries
+/debs
 /coverage*.txt
 /api/*.html
 /internal/core/VERSION
