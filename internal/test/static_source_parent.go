@@ -65,6 +65,3 @@ func (p *StaticSourceParent) SetReady(req defs.PathSourceStaticSetReadyReq) defs
 
 	return defs.PathSourceStaticSetReadyRes{SubStream: subStream}
 }
-
-// SetNotReady implements parent.
-func (StaticSourceParent) SetNotReady(_ defs.PathSourceStaticSetNotReadyReq) {}

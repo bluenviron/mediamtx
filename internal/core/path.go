@@ -1161,37 +1161,37 @@ func (pa *path) reloadConf(newConf *conf.Path) {
 
 // StaticSourceHandlerSetReady is called by staticsources.Handler.
 func (pa *path) StaticSourceHandlerSetReady(
-	ctx context.Context, req defs.PathSourceStaticSetReadyReq,
-) {
+	ctx context.Context,
+	req defs.PathSourceStaticSetReadyReq,
+) defs.PathSourceStaticSetReadyRes {
+	req.Res = make(chan defs.PathSourceStaticSetReadyRes)
+
 	select {
 	case pa.chStaticSourceSetReady <- req:
+		return <-req.Res
 
+	// avoid invalid requests sent after the source has been terminated
+	// and deadlocks caused by <-done inside stop()
 	case <-pa.ctx.Done():
-		req.Res <- defs.PathSourceStaticSetReadyRes{Err: fmt.Errorf("terminated")}
+		return defs.PathSourceStaticSetReadyRes{Err: fmt.Errorf("terminated")}
 
-	// this avoids:
-	// - invalid requests sent after the source has been terminated
-	// - deadlocks caused by <-done inside stop()
 	case <-ctx.Done():
-		req.Res <- defs.PathSourceStaticSetReadyRes{Err: fmt.Errorf("terminated")}
+		return defs.PathSourceStaticSetReadyRes{Err: fmt.Errorf("terminated")}
 	}
 }
 
 // StaticSourceHandlerSetNotReady is called by staticsources.Handler.
-func (pa *path) StaticSourceHandlerSetNotReady(
-	ctx context.Context, req defs.PathSourceStaticSetNotReadyReq,
-) {
+func (pa *path) StaticSourceHandlerSetNotReady(ctx context.Context) {
+	req := defs.PathSourceStaticSetNotReadyReq{Res: make(chan struct{})}
+
 	select {
 	case pa.chStaticSourceSetNotReady <- req:
+		<-req.Res
 
+	// avoid invalid requests sent after the source has been terminated
+	// and deadlocks caused by <-done inside stop()
 	case <-pa.ctx.Done():
-		close(req.Res)
-
-	// this avoids:
-	// - invalid requests sent after the source has been terminated
-	// - deadlocks caused by <-done inside stop()
 	case <-ctx.Done():
-		close(req.Res)
 	}
 }
 

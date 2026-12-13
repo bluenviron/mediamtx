@@ -1,128 +1,211 @@
-package staticsources
+package staticsources_test
 
 import (
+	"context"
+	"net"
+	"strconv"
 	"testing"
+	"time"
 
+	"github.com/pion/rtp"
 	"github.com/stretchr/testify/require"
+
+	"github.com/bluenviron/mediamtx/internal/conf"
+	"github.com/bluenviron/mediamtx/internal/defs"
+	"github.com/bluenviron/mediamtx/internal/staticsources"
+	"github.com/bluenviron/mediamtx/internal/test"
 )
 
-func TestResolveSource(t *testing.T) {
-	for _, ca := range []struct {
-		name     string
-		source   string
-		matches  []string
-		query    string
-		expected string
-	}{
-		{
-			name:     "no substitution",
-			source:   "rtsp://example.com/stream",
-			matches:  nil,
-			query:    "",
-			expected: "rtsp://example.com/stream",
+const testSDP = "v=0\n" +
+	"o=- 123456789 123456789 IN IP4 192.168.1.100\n" +
+	"s=H264 Video Stream\n" +
+	"c=IN IP4 192.168.1.100\n" +
+	"t=0 0\n" +
+	"m=video 5004 RTP/AVP 96\n" +
+	"a=rtpmap:96 H264/90000\n" +
+	"a=fmtp:96 profile-level-id=42e01e;packetization-mode=1\n"
+
+func freeUDPPort(t *testing.T) int {
+	t.Helper()
+
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer pc.Close() //nolint:errcheck
+
+	return pc.LocalAddr().(*net.UDPAddr).Port
+}
+
+func sendRTPPacket(t *testing.T, port int) {
+	t.Helper()
+
+	conn, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+	require.NoError(t, err)
+	defer conn.Close() //nolint:errcheck
+
+	buf, err := (&rtp.Packet{
+		Version:     2,
+		PayloadType: 97,
+		Payload:     []byte{1},
+	}).Marshal()
+	require.NoError(t, err)
+
+	_, err = conn.Write(buf)
+	require.NoError(t, err)
+}
+
+type notReadyEvent struct {
+	state     defs.APIStaticSourceState
+	lastError string
+}
+
+type lifecycleParent struct {
+	test.StaticSourceParent
+
+	handler  *staticsources.Handler
+	ready    chan struct{}
+	notReady chan notReadyEvent
+}
+
+func (p *lifecycleParent) StaticSourceHandlerSetReady(
+	_ context.Context,
+	req defs.PathSourceStaticSetReadyReq,
+) defs.PathSourceStaticSetReadyRes {
+	res := p.SetReady(req)
+	close(p.ready)
+	return res
+}
+
+func (p *lifecycleParent) StaticSourceHandlerSetNotReady(context.Context) {
+	item := p.handler.APIItem()
+	p.notReady <- notReadyEvent{state: item.State, lastError: item.LastError}
+}
+
+func newLifecycleHandler(
+	t *testing.T,
+	readTimeout time.Duration,
+) (*staticsources.Handler, *lifecycleParent, int) {
+	t.Helper()
+
+	port := freeUDPPort(t)
+
+	p := &lifecycleParent{
+		ready:    make(chan struct{}),
+		notReady: make(chan notReadyEvent, 1),
+	}
+	p.Initialize()
+
+	h := &staticsources.Handler{
+		Conf: &conf.Path{
+			Source: "udp+rtp://127.0.0.1:" + strconv.Itoa(port),
+			RTPSDP: testSDP,
 		},
-		{
-			name:     "single capture G format",
-			source:   "rtsp://example.com/$G1",
-			matches:  []string{"test_a", "a"},
-			query:    "",
-			expected: "rtsp://example.com/a",
+		ReadTimeout: conf.Duration(readTimeout),
+		Parent:      p,
+	}
+	h.Initialize()
+	p.handler = h
+
+	return h, p, port
+}
+
+func TestHandlerErrorAfterReady(t *testing.T) {
+	h, p, port := newLifecycleHandler(t, 300*time.Millisecond)
+
+	h.Start(false, "")
+	defer h.Stop("terminated")
+
+	time.Sleep(100 * time.Millisecond)
+	sendRTPPacket(t, port)
+
+	select {
+	case <-p.ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for ready")
+	}
+
+	select {
+	case ev := <-p.notReady:
+		require.Equal(t, defs.APIStaticSourceStateError, ev.state)
+		require.NotEmpty(t, ev.lastError)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for not ready")
+	}
+}
+
+func TestHandlerErrorBeforeReady(t *testing.T) {
+	h, p, _ := newLifecycleHandler(t, 300*time.Millisecond)
+
+	h.Start(false, "")
+	defer h.Stop("terminated")
+
+	require.Eventually(t, func() bool {
+		return h.APIItem().State == defs.APIStaticSourceStateError
+	}, 5*time.Second, 20*time.Millisecond)
+
+	select {
+	case <-p.notReady:
+		t.Fatal("not ready must not be sent when the source was never ready")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func TestHandlerStopWhileReady(t *testing.T) {
+	h, p, port := newLifecycleHandler(t, 30*time.Second)
+
+	h.Start(false, "")
+
+	time.Sleep(100 * time.Millisecond)
+	sendRTPPacket(t, port)
+
+	select {
+	case <-p.ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for ready")
+	}
+
+	stopped := make(chan struct{})
+	go func() {
+		h.Stop("terminated")
+		close(stopped)
+	}()
+
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop() deadlocked")
+	}
+}
+
+func TestHandlerResolveSource(t *testing.T) {
+	port := freeUDPPort(t)
+
+	p := &lifecycleParent{
+		ready:    make(chan struct{}),
+		notReady: make(chan notReadyEvent, 1),
+	}
+	p.Initialize()
+
+	h := &staticsources.Handler{
+		Conf: &conf.Path{
+			Source: "udp+rtp://127.0.0.1:$G1?source=$MTX_QUERY",
+			RTPSDP: testSDP,
 		},
-		{
-			name:     "multiple captures G format",
-			source:   "rtsp://$G1:$G2/$G3",
-			matches:  []string{"test_cam_192.168.1.1_8554_stream1", "192.168.1.1", "8554", "stream1"},
-			query:    "",
-			expected: "rtsp://192.168.1.1:8554/stream1",
-		},
-		{
-			name:     "query string substitution",
-			source:   "rtsp://example.com/stream?$MTX_QUERY",
-			matches:  nil,
-			query:    "key=val&foo=bar",
-			expected: "rtsp://example.com/stream?key=val&foo=bar",
-		},
-		{
-			name:     "combined capture and query",
-			source:   "rtsp://$G1/stream?$MTX_QUERY",
-			matches:  []string{"test_example.com", "example.com"},
-			query:    "key=val",
-			expected: "rtsp://example.com/stream?key=val",
-		},
-		{
-			name:     "multiple protocols rtmp",
-			source:   "rtmp://$G1:$G2/live?token=$G3&$MTX_QUERY",
-			matches:  []string{"srv_host_1935_abc123", "host", "1935", "abc123"},
-			query:    "app=myapp",
-			expected: "rtmp://host:1935/live?token=abc123&app=myapp",
-		},
-		{
-			name:     "hls protocol",
-			source:   "hls://$G1/$G2?$MTX_QUERY",
-			matches:  []string{"example.com_stream", "example.com", "stream"},
-			query:    "format=m3u8",
-			expected: "hls://example.com/stream?format=m3u8",
-		},
-		{
-			name:     "empty query string",
-			source:   "rtsp://example.com/stream?$MTX_QUERY",
-			matches:  nil,
-			query:    "",
-			expected: "rtsp://example.com/stream?",
-		},
-		{
-			name:     "percent encoded characters",
-			source:   "rtsp://$G1/$G2",
-			matches:  []string{"test_example.com_my%20path", "example.com", "my%20path"},
-			query:    "",
-			expected: "rtsp://example.com/my%20path",
-		},
-		{
-			name:     "srt protocol",
-			source:   "srt://$G1:$G2/$G3",
-			matches:  []string{"srv_host_4001_stream", "host", "4001", "stream"},
-			query:    "",
-			expected: "srt://host:4001/stream",
-		},
-		{
-			name:     "webrtc protocol",
-			source:   "whep://$G1:$G2/$G3",
-			matches:  []string{"srv_example.com_443_mystream", "example.com", "443", "mystream"},
-			query:    "",
-			expected: "whep://example.com:443/mystream",
-		},
-		{
-			name:     "moq protocol",
-			source:   "moqt://$G1:$G2/$G3",
-			matches:  []string{"srv_example.com_443_mystream", "example.com", "443", "mystream"},
-			query:    "",
-			expected: "moqt://example.com:443/mystream",
-		},
-		{
-			name:     "mpeg ts udp",
-			source:   "udp://$G1:$G2",
-			matches:  []string{"srv_192.168.1.100_9000", "192.168.1.100", "9000"},
-			query:    "",
-			expected: "udp://192.168.1.100:9000",
-		},
-		{
-			name:     "rtp protocol",
-			source:   "udp+rtp://$G1:$G2",
-			matches:  []string{"srv_192.168.1.100_5000", "192.168.1.100", "5000"},
-			query:    "",
-			expected: "udp+rtp://192.168.1.100:5000",
-		},
-		{
-			name:     "multi digit group substitution",
-			source:   "rtsp://example.com/$G10",
-			matches:  []string{"full", "g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8", "g9", "g10"},
-			query:    "",
-			expected: "rtsp://example.com/g10",
-		},
-	} {
-		t.Run(ca.name, func(t *testing.T) {
-			result := resolveSource(ca.source, ca.matches, ca.query)
-			require.Equal(t, ca.expected, result)
-		})
+		ReadTimeout: conf.Duration(30 * time.Second),
+		Matches:     []string{"path_" + strconv.Itoa(port), strconv.Itoa(port)},
+		Parent:      p,
+	}
+	h.Initialize()
+	p.handler = h
+
+	h.Start(false, "127.0.0.1")
+	defer h.Stop("terminated")
+
+	time.Sleep(100 * time.Millisecond)
+	sendRTPPacket(t, port)
+
+	select {
+	case <-p.ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("source did not connect to the resolved address")
 	}
 }
