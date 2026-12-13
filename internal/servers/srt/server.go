@@ -11,8 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bluenviron/gortsplib/v5/pkg/readbuffer"
-	"github.com/bluenviron/gortsplib/v5/pkg/writebuffer"
+	"github.com/bluenviron/gortsplib/v5/pkg/udpbufsize"
 	srt "github.com/datarhei/gosrt"
 	"github.com/google/uuid"
 
@@ -122,13 +121,13 @@ func (s *Server) Initialize() error {
 	if s.UDPReadBufferSize != 0 || s.UDPWriteBufferSize != 0 {
 		conf.ListenerControl = func(_, _ string, rawConn syscall.RawConn) error {
 			if s.UDPReadBufferSize != 0 {
-				err := readbuffer.SetReadBufferRaw(rawConn, int(s.UDPReadBufferSize))
+				err := udpbufsize.SetReadSizeRaw(rawConn, int(s.UDPReadBufferSize))
 				if err != nil {
 					return err
 				}
 			}
 			if s.UDPWriteBufferSize != 0 {
-				return writebuffer.SetWriteBufferRaw(rawConn, int(s.UDPWriteBufferSize))
+				return udpbufsize.SetWriteSizeRaw(rawConn, int(s.UDPWriteBufferSize))
 			}
 			return nil
 		}
