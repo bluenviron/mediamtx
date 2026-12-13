@@ -1,6 +1,7 @@
 package stream_test
 
 import (
+	"encoding/hex"
 	"testing"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
@@ -18,6 +19,7 @@ func TestUnitRemuxer(t *testing.T) {
 		"h265",
 		"h264",
 		"h264-recovery-point",
+		"h264-malformed-sei",
 		"mpeg4video",
 	} {
 		t.Run(ca, func(t *testing.T) {
@@ -103,6 +105,25 @@ func TestUnitRemuxer(t *testing.T) {
 				expectedPayload = unit.PayloadH264{
 					sps,
 					pps,
+					sei,
+					{0x41, 0xe0, 0x04},
+				}
+
+			case "h264-malformed-sei":
+				forma = &format.H264{PacketizationMode: 1}
+				sei := []byte{0x06, 0x06, 0x01, 0xc4, 0x80}
+				malformedSEI, err := hex.DecodeString(
+					"0605a4210000030000030000030001000101f40000030000030000030001000003000100000300010000270f" +
+						"0000030000270f0000270f270f00000300000300000300000300000300000300000300000300000300000300" +
+						"000300000300000300000300000300000300000300000300000300000300000300000300000300000400000300" +
+						"070000030007000003000003000003000003000003000003000003000003000080")
+				require.NoError(t, err)
+				inputPayload = unit.PayloadH264{
+					malformedSEI,
+					sei,
+					{0x41, 0xe0, 0x04},
+				}
+				expectedPayload = unit.PayloadH264{
 					sei,
 					{0x41, 0xe0, 0x04},
 				}
