@@ -3,6 +3,7 @@ package parameter
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
@@ -32,16 +33,24 @@ type Parameters []Parameter
 
 // Unmarshal decodes parameters. Returns the number of bytes consumed.
 func (p *Parameters) Unmarshal(count int, buf []byte, ver version.Version) (int, error) {
+	if count < 0 || count > len(buf)/2 {
+		return 0, fmt.Errorf("invalid parameter count: %d", count)
+	}
+
 	var currentType uint64
 	total := 0
 
-	for range uint64(count) {
+	for range count {
 		var typeDelta varint.Varint
 		n, err := typeDelta.Unmarshal(buf, ver)
 		if err != nil {
 			return 0, err
 		}
 		buf = buf[n:]
+
+		if uint64(typeDelta) > math.MaxUint64-currentType {
+			return 0, fmt.Errorf("parameter type overflow")
+		}
 
 		total += n
 		currentType += uint64(typeDelta)
