@@ -324,7 +324,7 @@ func TestStreamResizeRTPWithExtensions(t *testing.T) {
 			require.LessOrEqual(t, out.MarshalSize(), 1452)
 			require.Equal(t, original.Timestamp, out.Timestamp)
 			require.Equal(t, original.SequenceNumber+uint16(j), out.SequenceNumber)
-			au, decErr := dec.Decode(out)
+			au, _, decErr := dec.Decode2(out)
 			if j < len(pkts)-1 {
 				require.ErrorIs(t, decErr, rtph265.ErrMorePacketsNeeded)
 			} else {

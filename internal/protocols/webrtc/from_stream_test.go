@@ -474,7 +474,7 @@ func TestFromStreamFilterH264SEIUserDataUnregistered(t *testing.T) {
 
 	var receivedAU [][]byte
 	tracks[0].OnPacketRTP = func(pkt *rtp.Packet) {
-		au, err2 := decoder.Decode(pkt)
+		au, _, err2 := decoder.Decode2(pkt)
 		if err2 != nil || au == nil {
 			return
 		}

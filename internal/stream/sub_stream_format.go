@@ -105,6 +105,30 @@ func (ssf *subStreamFormat) writeUnit(u *unit.Unit) {
 }
 
 func (ssf *subStreamFormat) writeUnitInner(u *unit.Unit) error {
+	var rtpTimestamp uint32
+
+	if len(u.RTPPackets) != 0 {
+		pkt := u.RTPPackets[0]
+		rtpTimestamp = pkt.Timestamp
+
+		if ssf.rtpDecoder != nil {
+			var err error
+			u.Payload, rtpTimestamp, err = ssf.rtpDecoder.decode(pkt)
+			if err != nil {
+				return err
+			}
+
+			// the decoded payload can belong to a previous RTP timestamp.
+			delta := int32(rtpTimestamp - pkt.Timestamp)
+			u.PTS += int64(delta)
+
+			if !u.NTP.IsZero() {
+				u.NTP = u.NTP.Add(time.Duration(multiplyAndDivide(int64(delta),
+					int64(time.Second), int64(ssf.streamFormat.outFormat.ClockRate()))))
+			}
+		}
+	}
+
 	if ssf.streamFormat.alwaysAvailable {
 		u.PTS += ssf.streamFormat.ptsOffset
 
@@ -120,14 +144,6 @@ func (ssf *subStreamFormat) writeUnitInner(u *unit.Unit) error {
 	}
 
 	if len(u.RTPPackets) != 0 {
-		if ssf.rtpDecoder != nil {
-			var err error
-			u.Payload, err = ssf.rtpDecoder.decode(u.RTPPackets[0])
-			if err != nil {
-				return err
-			}
-		}
-
 		if ssf.streamFormat.rtpEncoder == nil {
 			maxPacketSize := ssf.streamFormat.rtspRTPMaxUnencryptedPacketSize
 			for _, pkt := range u.RTPPackets {
@@ -145,7 +161,7 @@ func (ssf *subStreamFormat) writeUnitInner(u *unit.Unit) error {
 						return err
 					}
 
-					ssf.streamFormat.rtpTimeOffset = pkt.Timestamp - uint32(u.PTS)
+					ssf.streamFormat.rtpTimeOffset = rtpTimestamp - uint32(u.PTS)
 
 					ssf.streamFormat.parent.Log(logger.Info,
 						"RTP packets are too big (%d > %d), remuxing them into smaller ones",
