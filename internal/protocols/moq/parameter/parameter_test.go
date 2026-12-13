@@ -1,6 +1,7 @@
 package parameter_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -107,6 +108,31 @@ func TestLocationFilterVersions(t *testing.T) {
 	var params parameter.Parameters
 	_, err := params.Unmarshal(1, []byte{0x21, 0x06}, version.Draft22)
 	require.Error(t, err)
+}
+
+func TestUnmarshalInvalidCount(t *testing.T) {
+	for _, ca := range []struct {
+		name  string
+		count int
+		buf   []byte
+	}{
+		{"negative", -1, []byte{0x35, 0x00}},
+		{"larger than buffer", 2, []byte{0x35, 0x00}},
+		{"huge", math.MaxInt, []byte{0x35, 0x00}},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			var params parameter.Parameters
+			_, err := params.Unmarshal(ca.count, ca.buf, version.Draft22)
+			require.ErrorContains(t, err, "invalid parameter count")
+		})
+	}
+}
+
+func TestUnmarshalTypeOverflow(t *testing.T) {
+	buf := []byte{0x35, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
+	var params parameter.Parameters
+	_, err := params.Unmarshal(2, buf, version.Draft22)
+	require.ErrorContains(t, err, "parameter type overflow")
 }
 
 func FuzzUnmarshal(f *testing.F) {
