@@ -23,14 +23,20 @@ func (*FillParameters) isParameter() {}
 func (*FillParameters) paramType() uint64 { return typeFillParameters }
 
 func (p *FillParameters) unmarshal(buf []byte, ver version.Version) (int, error) {
+	if ver < version.Draft20 {
+		return 0, fmt.Errorf("unsupported parameter type for %s", ver)
+	}
+
 	var length varint.Varint
 	n, err := length.Unmarshal(buf, ver)
 	if err != nil {
 		return 0, err
 	}
+
 	if uint64(len(buf[n:])) < uint64(length) {
 		return 0, fmt.Errorf("invalid fill parameters length: %d", length)
 	}
+
 	p.Value = append(p.Value[:0], buf[n:n+int(length)]...)
 	return n + int(length), nil
 }

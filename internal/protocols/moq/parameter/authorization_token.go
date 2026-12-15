@@ -9,7 +9,7 @@ import (
 
 const typeAuthorizationToken = 0x03
 
-// AuthorizationTokenAliasType is a value of Alias Type.
+// AuthorizationTokenAliasType specifies how the token uses aliases.
 // spec:
 // - draft-16, section 9.2.2.1
 // - draft-17, section 9.3.2
@@ -17,14 +17,8 @@ const typeAuthorizationToken = 0x03
 // - draft-21/22, section 8.9
 type AuthorizationTokenAliasType uint64
 
-// spec:
-// - draft-16, section 9.2.2.1
-// - draft-17, section 9.3.2
-// - draft-18/19/20, section 10.2.2
-// - draft-21/22, section 8.9
-const (
-	AuthorizationTokenAliasTypeUseValue AuthorizationTokenAliasType = 0x03
-)
+// AuthorizationTokenAliasTypeUseValue carries a token type and value without an alias.
+const AuthorizationTokenAliasTypeUseValue AuthorizationTokenAliasType = 0x03
 
 // AuthorizationToken is the AUTHORIZATION_TOKEN parameter.
 // spec:
