@@ -79,11 +79,7 @@ func (p *fallbackTestPublisher) close() {
 func TestPathFallbackSource(t *testing.T) {
 	for _, mode := range []string{"preconnect", "ondemand"} {
 		t.Run(mode, func(t *testing.T) {
-			p, ok := newInstance(t, "rtmp: no\n"+
-				"hls: no\n"+
-				"webrtc: no\n"+
-				"srt: no\n"+
-				"moq: no\n"+
+			p, ok := newInstance(t, "rtmp: no\nhls: no\nwebrtc: no\nsrt: no\nmoq: no\n"+
 				"paths:\n"+
 				"  fb:\n"+
 				"  main:\n"+

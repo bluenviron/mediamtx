@@ -152,19 +152,14 @@ func (ss *SubStream) isActivationPoint(inMedia *description.Media, inFormat form
 	return inMedia.Type == description.MediaTypeVideo && isKeyframeStart(inFormat, u)
 }
 
-// activate makes the SubStream the active one. Stream.mutex must be locked.
-func (ss *SubStream) activate() {
-	ss.Stream.subStream = ss
-
-	// offsets are computed again on the first unit after every activation.
-	ss.firstUnitOnce = sync.Once{}
-}
-
 func (ss *SubStream) activateIfPending() {
 	ss.Stream.mutex.Lock()
 	activated := !ss.closed && ss.pendingActivation.CompareAndSwap(true, false)
 	if activated {
-		ss.activate()
+		ss.Stream.subStream = ss
+
+		// offsets are computed again on the first unit after every activation.
+		ss.firstUnitOnce = sync.Once{}
 	}
 	ss.Stream.mutex.Unlock()
 
@@ -180,7 +175,6 @@ func (ss *SubStream) ScheduleActivation(maxWait time.Duration) {
 	defer ss.Stream.mutex.Unlock()
 
 	if ss.Stream.subStream == ss || ss.closed {
-		ss.pendingActivation.Store(false)
 		return
 	}
 
