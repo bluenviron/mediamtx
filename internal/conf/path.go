@@ -1014,7 +1014,6 @@ func (pconf *Path) validate(
 			return fmt.Errorf("invalid 'fallbackSource': %w", err)
 		}
 
-		// the fallback source must be a supported source.
 		fallback := *pconf
 		fallback.Source = pconf.FallbackSource
 		if err := fallback.validateShared(conf); err != nil {
