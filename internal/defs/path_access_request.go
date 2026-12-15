@@ -19,6 +19,7 @@ type PathAccessRequest struct {
 
 	// only if skipAuth = false
 	Proto                auth.Protocol
+	TLS                  bool
 	ID                   *uuid.UUID
 	Credentials          *auth.Credentials
 	IP                   net.IP
@@ -38,6 +39,7 @@ func (r *PathAccessRequest) ToAuthRequest() *auth.Request {
 		Path:                 r.Name,
 		Query:                r.Query,
 		Protocol:             r.Proto,
+		TLS:                  r.TLS,
 		ID:                   r.ID,
 		UserAgent:            r.UserAgent,
 		Credentials:          r.Credentials,
