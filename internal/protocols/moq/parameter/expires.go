@@ -7,7 +7,7 @@ import (
 
 const typeExpires = 0x08
 
-// Expires is the advisory time until a subscription expires, in milliseconds. Zero means no known expiry.
+// Expires is the advisory time until a request expires, in milliseconds. Zero means no known expiry.
 // spec:
 // - draft-17, section 9.3.8
 // - draft-18, section 10.2.10
@@ -15,6 +15,7 @@ const typeExpires = 0x08
 // - draft-20, section 10.2.16
 // - draft-21, section 9.20.17
 // - draft-22, section 9.20.16
+// - draft-23, section 9.19.16
 type Expires struct {
 	Value uint64
 }

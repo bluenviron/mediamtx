@@ -17,6 +17,7 @@ const typeObjectPropertyFilter = 0x28
 // - draft-19/20, section 10.2.13
 // - draft-21, section 9.20.14
 // - draft-22, section 9.20.13
+// - draft-23, section 9.19.13
 type ObjectPropertyFilter struct {
 	SetID        uint8
 	PropertyType uint64

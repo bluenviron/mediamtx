@@ -7,16 +7,21 @@ package errors
 // - draft-21/22, section 12.2
 const ProtocolViolationCode = 0x3
 
-// ProtocolViolationError marks an error that requires closing the session with ProtocolViolationCode.
-type ProtocolViolationError struct {
+// InvalidParameterCode is the session termination code for an invalid parameter.
+// spec: draft-23, section 12.2
+const InvalidParameterCode = 0x305
+
+// InvalidParameterError marks a parameter error that requires closing the session.
+// spec: draft-23, section 9.19
+type InvalidParameterError struct {
 	Err error
 }
 
-func (e *ProtocolViolationError) Error() string {
-	return "protocol violation: " + e.Err.Error()
+func (e *InvalidParameterError) Error() string {
+	return e.Err.Error()
 }
 
-// Unwrap returns the cause of the protocol violation.
-func (e *ProtocolViolationError) Unwrap() error {
+// Unwrap returns the cause of the parameter error.
+func (e *InvalidParameterError) Unwrap() error {
 	return e.Err
 }

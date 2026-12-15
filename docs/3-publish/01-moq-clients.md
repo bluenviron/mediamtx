@@ -9,7 +9,7 @@ Media-over-QUIC is a streaming protocol built upon cutting edge protocols (QUIC,
 
 Media-over-QUIC has a wide range of features and variants, most of them in active development. This is what is currently supported:
 
-- The server supports drafts 17 through 22 of the [MoQ Transport specification](https://datatracker.ietf.org/doc/html/draft-ietf-moq-transport) and prefers the newest version offered by the client.
+- The server supports drafts 17 through 23 of the [MoQ Transport specification](https://datatracker.ietf.org/doc/html/draft-ietf-moq-transport) and prefers the newest version offered by the client.
 - The server accepts both browsers (through HTTP/3 + WebTransport) and native QUIC clients.
 - The server support the `PUBLISH` and `SUBSCRIBE` messages only, which are the ones meant to be used with a routing solution like _MediaMTX_.
 - The server uses the MOQT Streaming Format (MSF) to advertise tracks, described in [this specification](https://datatracker.ietf.org/doc/html/draft-ietf-moq-msf), in particular version `-00`.

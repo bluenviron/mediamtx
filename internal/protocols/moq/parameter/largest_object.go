@@ -15,6 +15,7 @@ const typeLargestObject = 0x09
 // - draft-20, section 10.2.17
 // - draft-21, section 9.20.18
 // - draft-22, section 9.20.17
+// - draft-23, section 9.19.17
 type LargestObject struct {
 	Group  uint64
 	Object uint64

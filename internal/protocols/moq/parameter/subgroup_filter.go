@@ -17,6 +17,7 @@ const typeSubgroupFilter = 0x25
 // - draft-19/20, section 10.2.10
 // - draft-21, section 9.20.11
 // - draft-22, section 9.20.10
+// - draft-23, section 9.19.10
 type SubgroupFilter struct {
 	SetID  uint8
 	Ranges moqrange.Ranges

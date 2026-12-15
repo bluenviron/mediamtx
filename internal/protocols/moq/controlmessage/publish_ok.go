@@ -51,7 +51,7 @@ func (m *PublishOk) unmarshal(buf []byte, ver version.Version) error {
 				continue
 			}
 		}
-		return &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", p)}
+		return &moqerrors.InvalidParameterError{Err: fmt.Errorf("parameter %T is not allowed", p)}
 	}
 
 	return m.TrackProperties.Unmarshal(buf, ver)
@@ -64,7 +64,7 @@ func (m PublishOk) payloadSize(ver version.Version) int {
 }
 
 func (m PublishOk) marshalSize(ver version.Version) int {
-	return marshalTypeAndPayloadSizeSize(typePublishOk, ver) + m.payloadSize(ver)
+	return marshalTypeAndPayloadSizeSize(typePublishOk, m.payloadSize(ver), ver) + m.payloadSize(ver)
 }
 
 func (m PublishOk) marshalTo(buf []byte, ver version.Version) (int, error) {

@@ -20,14 +20,14 @@ If username or password contain special characters (like ?, :, etc), they need t
 
 ## Self-signed certificates
 
-If the source's TLS certificate is self-signed or invalid, you can provide the fingerprint of the certificate in order to validate it anyway. It can be obtained by running:
+If the destination's TLS certificate is self-signed or invalid, you can provide the fingerprint of the certificate in order to validate it anyway. It can be obtained by running:
 
 ```sh
-openssl s_client -quic -alpn moqt-22 -connect dest_host:dest_port </dev/null 2>/dev/null \
+openssl s_client -quic -alpn moqt-23 -connect dest_host:dest_port </dev/null 2>/dev/null \
   | openssl x509 -noout -fingerprint -sha256 | cut -d '=' -f 2 | tr -d ':'
 ```
 
-For WebTransport, replace `moqt-22` with `h3` and use the UDP HTTP/3 port (on _MediaMTX_ it's the one in `moqHTTP3Address`, default `8892`).
+For WebTransport, replace `moqt-23` with `h3` and use the UDP HTTP/3 port (on _MediaMTX_ it's the one in `moqHTTP3Address`, default `8892`).
 
 Add it to `destFingerprint`:
 

@@ -1,6 +1,7 @@
 package conn
 
 import (
+	"context"
 	"io"
 	"time"
 
@@ -12,6 +13,11 @@ import (
 type ControlStream struct {
 	stream rawconn.BidiStream
 	conn   *Conn
+}
+
+// SendContext is canceled when the send side is closed or canceled.
+func (s *ControlStream) SendContext() context.Context {
+	return s.stream.Context()
 }
 
 // SetReadDeadline sets the deadline for reads from the stream.

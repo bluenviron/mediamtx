@@ -3,12 +3,15 @@ package controlmessage_test
 
 import (
 	"bytes"
+	"io"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/controlmessage"
+	moqerrors "github.com/bluenviron/mediamtx/internal/protocols/moq/errors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/namespace"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/parameter"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
@@ -463,6 +466,400 @@ func TestSetupOptionTypeOverflow(t *testing.T) {
 		0x01, // delta type overflows
 	}), version.Draft17)
 	require.EqualError(t, err, "setup option type overflow")
+}
+
+func TestWireFramingVersions(t *testing.T) {
+	for _, ca := range []struct {
+		name string
+		v22  []byte
+		v23  []byte
+		msg  controlmessage.Message
+	}{
+		{
+			"setup",
+			[]byte{0xaf, 0x00, 0x00, 0x04, 0x01, 0x02, '/', 'p'},
+			[]byte{0xaf, 0x00, 0x04, 0x01, 0x02, '/', 'p'},
+			&controlmessage.Setup{Path: "/p"},
+		},
+		{
+			"subscribe",
+			[]byte{0x03, 0x00, 0x07, 0x02, 0x01, 0x01, 'n', 0x01, 't', 0x00},
+			[]byte{0x03, 0x07, 0x02, 0x01, 0x01, 'n', 0x01, 't', 0x00},
+			&controlmessage.Subscribe{RequestID: 2, Namespace: namespace.Namespace{"n"}, TrackName: "t"},
+		},
+		{
+			"subscribe ok",
+			[]byte{0x04, 0x00, 0x03, 0x80, 0x80, 0x00},
+			[]byte{0x04, 0x03, 0x80, 0x80, 0x00},
+			&controlmessage.SubscribeOk{TrackAlias: 128},
+		},
+		{
+			"publish",
+			[]byte{0x1d, 0x00, 0x08, 0x00, 0x01, 0x01, 'n', 0x01, 't', 0x01, 0x00},
+			[]byte{0x1d, 0x08, 0x00, 0x01, 0x01, 'n', 0x01, 't', 0x01, 0x00},
+			&controlmessage.Publish{Namespace: namespace.Namespace{"n"}, TrackName: "t", TrackAlias: 1},
+		},
+		{
+			"request ok",
+			[]byte{0x07, 0x00, 0x01, 0x00},
+			[]byte{0x07, 0x01, 0x00},
+			&controlmessage.RequestOk{},
+		},
+		{
+			"publish done",
+			nil,
+			[]byte{0x0b, 0x05, 0x02, 0x01, 0x02, 'o', 'k'},
+			&controlmessage.PublishDone{StatusCode: controlmessage.PublishDoneStatusTrackEnded, StreamCount: 1, Reason: "ok"},
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			for _, fixture := range []struct {
+				versio version.Version
+				wire   []byte
+			}{
+				{version.Draft22, ca.v22},
+				{version.Draft23, ca.v23},
+			} {
+				if fixture.wire == nil {
+					continue
+				}
+				r := bytes.NewReader(fixture.wire)
+				m, err := controlmessage.Read(r, fixture.versio)
+				require.NoError(t, err)
+				require.Equal(t, ca.msg, m)
+				require.Zero(t, r.Len())
+
+				encoded, err := ca.msg.Marshal(fixture.versio)
+				require.NoError(t, err)
+				require.Equal(t, fixture.wire, encoded)
+			}
+		})
+	}
+}
+
+func TestPublishDoneRejectsTrailingParameter(t *testing.T) {
+	wire := []byte{0x0b, 0x05, 0x02, 0x01, 0x00, 0x08, 0x01}
+	_, err := controlmessage.Read(bytes.NewReader(wire), version.Draft23)
+	require.ErrorContains(t, err, "unexpected bytes after PUBLISH_DONE reason phrase")
+}
+
+func TestWireFramingBodyLimits(t *testing.T) {
+	for _, ca := range []struct {
+		versio version.Version
+		prefix []byte
+		path   string
+	}{
+		{version.Draft22, []byte{0xaf, 0x00, 0xff, 0xff, 0x01, 0xc0, 0xff, 0xfb}, strings.Repeat("x", 65531)},
+		{version.Draft23, []byte{0xaf, 0x00, 0x7f, 0x01, 0x7d}, strings.Repeat("x", 125)},
+		{version.Draft23, []byte{0xaf, 0x00, 0x80, 0x80, 0x01, 0x7e}, strings.Repeat("x", 126)},
+		{version.Draft23, []byte{0xaf, 0x00, 0xc0, 0xff, 0xff, 0x01, 0xc0, 0xff, 0xfb}, strings.Repeat("x", 65531)},
+	} {
+		wire := append(bytes.Clone(ca.prefix), ca.path...)
+		m := &controlmessage.Setup{Path: ca.path}
+		r := bytes.NewReader(wire)
+		got, err := controlmessage.Read(r, ca.versio)
+		require.NoError(t, err)
+		require.Equal(t, m, got)
+		require.Zero(t, r.Len())
+
+		out, err := m.Marshal(ca.versio)
+		require.NoError(t, err)
+		require.Equal(t, wire, out)
+	}
+
+	for _, wire := range [][]byte{
+		{0xaf, 0x00, 0xc1, 0x00, 0x00, 0x42},
+		{0x03, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x42},
+	} {
+		r := bytes.NewReader(wire)
+		_, err := controlmessage.Read(r, version.Draft23)
+		require.ErrorIs(t, err, moqerrors.ErrFieldLengthExceeded)
+		require.Equal(t, 1, r.Len())
+	}
+
+	for _, versio := range []version.Version{version.Draft22, version.Draft23} {
+		out, err := (&controlmessage.Setup{Path: strings.Repeat("x", 65532)}).Marshal(versio)
+		require.ErrorIs(t, err, moqerrors.ErrFieldLengthExceeded)
+		require.Nil(t, out)
+	}
+}
+
+func TestWireFramingTruncated(t *testing.T) {
+	for _, wire := range [][]byte{
+		{0xaf, 0x00},
+		{0xaf, 0x00, 0x80},
+		{0xaf, 0x00, 0x02},
+		{0xaf, 0x00, 0x02, 0x01},
+	} {
+		_, err := controlmessage.Read(bytes.NewReader(wire), version.Draft23)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	}
+}
+
+func TestSetupMaxControlMessageSize(t *testing.T) {
+	for _, ca := range []struct {
+		wire  []byte
+		limit uint64
+	}{
+		{[]byte{0xaf, 0x00, 0x08, 0x01, 0x01, '/', 0x08, 0x03, 0xc0, 0xff, 0xff}, 65535},
+		{[]byte{0xaf, 0x00, 0x08, 0x01, 0x01, '/', 0x08, 0x03, 0xc1, 0x00, 0x00}, 65536},
+	} {
+		m := &controlmessage.Setup{Path: "/", MaxControlMessageSize: ca.limit}
+		decoded, err := controlmessage.Read(bytes.NewReader(ca.wire), version.Draft23)
+		require.NoError(t, err)
+		require.Equal(t, m, decoded)
+		encoded, err := m.Marshal(version.Draft23)
+		require.NoError(t, err)
+		require.Equal(t, ca.wire, encoded)
+	}
+
+	for _, wire := range [][]byte{
+		{0xaf, 0x00, 0x05, 0x09, 0x03, 0xc0, 0xff, 0xfe},       // too small
+		{0xaf, 0x00, 0x06, 0x09, 0x04, 0xc0, 0xff, 0xff, 0x00}, // trailing bytes
+		{0xaf, 0x00, 0x04, 0x09, 0x02, 0xc0, 0xff},             // truncated varint
+	} {
+		_, err := controlmessage.Read(bytes.NewReader(wire), version.Draft23)
+		require.ErrorContains(t, err, "MAX_CONTROL_MESSAGE_SIZE")
+	}
+
+	m, err := controlmessage.Read(bytes.NewReader([]byte{0xaf, 0x00, 0x00, 0x03, 0x09, 0x01, 0x01}), version.Draft22)
+	require.NoError(t, err)
+	require.Equal(t, &controlmessage.Setup{}, m)
+}
+
+func TestDraft23TrackNames(t *testing.T) {
+	for _, wire := range [][]byte{
+		{0x03, 0x04, 0x00, 0x00, 0x00, 0x00},
+		{0x1d, 0x05, 0x00, 0x00, 0x00, 0x01, 0x00},
+	} {
+		_, err := controlmessage.Read(bytes.NewReader(wire), version.Draft23)
+		require.ErrorContains(t, err, "invalid track name length")
+
+		legacy := append([]byte{wire[0], 0x00}, wire[1:]...)
+		_, err = controlmessage.Read(bytes.NewReader(legacy), version.Draft22)
+		require.NoError(t, err)
+	}
+}
+
+func TestDraft23Pause(t *testing.T) {
+	for _, ca := range []struct {
+		wire []byte
+		msg  controlmessage.Message
+	}{
+		{
+			[]byte{0x03, 0x07, 0x02, 0x00, 0x01, 't', 0x01, 0x11, 0x00},
+			&controlmessage.Subscribe{
+				RequestID: 2, Namespace: namespace.Namespace{}, TrackName: "t",
+				Parameters: parameter.Parameters{&parameter.Paused{}},
+			},
+		},
+		{
+			[]byte{0x1d, 0x08, 0x02, 0x00, 0x01, 't', 0x01, 0x01, 0x11, 0x01},
+			&controlmessage.Publish{
+				RequestID: 2, Namespace: namespace.Namespace{}, TrackName: "t", TrackAlias: 1,
+				Parameters: parameter.Parameters{&parameter.Paused{Value: true}},
+			},
+		},
+	} {
+		m, err := controlmessage.Read(bytes.NewReader(ca.wire), version.Draft23)
+		require.NoError(t, err)
+		require.Equal(t, ca.msg, m)
+		encoded, err := m.Marshal(version.Draft23)
+		require.NoError(t, err)
+		require.Equal(t, ca.wire, encoded)
+	}
+
+	wire := []byte{0x03, 0x07, 0x02, 0x00, 0x01, 't', 0x01, 0x11, 0x02}
+	m, err := controlmessage.Read(bytes.NewReader(wire), version.Draft23)
+	require.Error(t, err)
+	require.Nil(t, m)
+}
+
+func TestFillParametersVersions(t *testing.T) {
+	draft22 := []byte{0x03, 0x00, 0x0d, 0x02, 0x00, 0x01, 't', 0x02, 0x23, 0x04, 0x0a, 0x05, 0x17, 0x05, 0x12, 0x00}
+	draft23 := []byte{0x03, 0x0d, 0x02, 0x00, 0x01, 't', 0x02, 0x23, 0x02, 0x0a, 0x05, 0x17, 0x05, 0x12, 0x00}
+	params := parameter.Parameters{
+		&parameter.FillParameters{Parameters: parameter.Parameters{
+			&parameter.FillTimeout{Value: 5},
+			&parameter.LocationFilter{Type: 5},
+		}},
+		&parameter.IncludeProperties{},
+	}
+	m, err := controlmessage.Read(bytes.NewReader(draft22), version.Draft22)
+	require.NoError(t, err)
+	require.Equal(t, params, m.(*controlmessage.Subscribe).Parameters)
+	encoded23, err := m.Marshal(version.Draft23)
+	require.NoError(t, err)
+	require.Equal(t, draft23, encoded23)
+
+	m, err = controlmessage.Read(bytes.NewReader(draft23), version.Draft23)
+	require.NoError(t, err)
+	require.Equal(t, params, m.(*controlmessage.Subscribe).Parameters)
+	encoded22, err := m.Marshal(version.Draft22)
+	require.NoError(t, err)
+	require.Equal(t, draft22, encoded22)
+}
+
+func TestDraft23AdvisoryParameters(t *testing.T) {
+	wire := []byte{0x04, 0x09, 0x00, 0x02, 0x08, 0x81, 0x00, 0x01, 0x80, 0x80, 0x23}
+	msg := &controlmessage.SubscribeOk{
+		Parameters: parameter.Parameters{
+			&parameter.Expires{Value: 256},
+			&parameter.LargestObject{Group: 128, Object: 35},
+		},
+	}
+	m, err := controlmessage.Read(bytes.NewReader(wire), version.Draft23)
+	require.NoError(t, err)
+	require.Equal(t, msg, m)
+	encoded, err := msg.Marshal(version.Draft23)
+	require.NoError(t, err)
+	require.Equal(t, wire, encoded)
+}
+
+func TestDraft23RequestErrorDetails(t *testing.T) {
+	r := bytes.NewReader([]byte{
+		0x05, 0x0f, 0x34, 0x00, 0x01, 'r', // REQUEST_ERROR REDIRECT
+		0x01, 0x07, 0x00, 0x01, 0x01, 'n', 0x02, 'v', '2', // REDIRECT detail (same session, new track)
+		0x03, 0x7f, // unknown even type 0x04
+		0x07, 0x01, 0x00, // following frame
+	})
+	m, err := controlmessage.Read(r, version.Draft23)
+	require.NoError(t, err)
+	require.Equal(t, &controlmessage.RequestError{Code: 0x34, Reason: "r"}, m)
+	m, err = controlmessage.Read(r, version.Draft23)
+	require.NoError(t, err)
+	require.Equal(t, &controlmessage.RequestOk{}, m)
+
+	for _, wire := range [][]byte{
+		{0x05, 0x05, 0x03, 0x00, 0x00, 0x03, 0x01}, // odd detail missing value
+		{0x05, 0x05, 0x03, 0x00, 0x00, 0x04, 0x80}, // even detail truncated varint
+	} {
+		_, readErr := controlmessage.Read(bytes.NewReader(wire), version.Draft23)
+		require.Error(t, readErr)
+	}
+}
+
+func TestUnmarshalParameterPlacement(t *testing.T) {
+	largest := &parameter.LargestObject{Group: 5}
+	location := &parameter.LocationFilter{Fields: []uint64{3, 0, 0}}
+	fill := &parameter.FillParameters{}
+	auth := &parameter.AuthorizationToken{
+		AliasType:  parameter.AuthorizationTokenAliasTypeUseValue,
+		TokenType:  1,
+		TokenValue: []byte("token"),
+	}
+
+	for _, ca := range []struct {
+		name string
+		ver  version.Version
+		msg  controlmessage.Message
+		err  string
+	}{
+		{
+			"largest object in subscribe", version.Draft17,
+			&controlmessage.Subscribe{Namespace: namespace.Namespace{}, Parameters: parameter.Parameters{largest}},
+			"not allowed",
+		},
+		{
+			"authorization in subscribe ok", version.Draft22,
+			&controlmessage.SubscribeOk{Parameters: parameter.Parameters{auth}}, "not allowed",
+		},
+		{
+			"location filter in draft 19 publish", version.Draft19,
+			&controlmessage.Publish{Namespace: namespace.Namespace{}, Parameters: parameter.Parameters{location}},
+			"not allowed",
+		},
+		{
+			"location filter in draft 20 publish", version.Draft20,
+			&controlmessage.Publish{
+				Namespace:  namespace.Namespace{},
+				Parameters: parameter.Parameters{largest, location},
+			}, "",
+		},
+		{
+			"fill parameters in publish", version.Draft22,
+			&controlmessage.Publish{Namespace: namespace.Namespace{}, Parameters: parameter.Parameters{fill}},
+			"not allowed",
+		},
+		{
+			"fill parameters in draft 23 publish", version.Draft23,
+			&controlmessage.Publish{
+				Namespace: namespace.Namespace{},
+				TrackName: "t",
+				Parameters: parameter.Parameters{
+					&parameter.FillParameters{Parameters: parameter.Parameters{&parameter.FillTimeout{Value: 5}}},
+				},
+			}, "",
+		},
+		{
+			"object filter in subscribe", version.Draft23,
+			&controlmessage.Subscribe{
+				Namespace:  namespace.Namespace{},
+				TrackName:  "t",
+				Parameters: parameter.Parameters{&parameter.ObjectIDFilter{}},
+			}, "",
+		},
+		{
+			"track property filter in subscribe", version.Draft23,
+			&controlmessage.Subscribe{
+				Namespace:  namespace.Namespace{},
+				TrackName:  "t",
+				Parameters: parameter.Parameters{&parameter.TrackPropertyFilter{}},
+			}, "not allowed",
+		},
+		{
+			"expires in draft 17 publish ok", version.Draft17,
+			&controlmessage.PublishOk{Parameters: parameter.Parameters{&parameter.Expires{Value: 256}}}, "",
+		},
+		{
+			"expires in draft 23 request ok", version.Draft23,
+			&controlmessage.RequestOk{Parameters: parameter.Parameters{&parameter.Expires{Value: 256}}}, "",
+		},
+		{
+			"paused in draft 23 notify", version.Draft23,
+			&controlmessage.PublishStateNotify{Parameters: parameter.Parameters{&parameter.Paused{Value: true}}}, "",
+		},
+		{
+			"largest object in publish ok", version.Draft17,
+			&controlmessage.PublishOk{Parameters: parameter.Parameters{largest}}, "not allowed",
+		},
+		{
+			"largest object in request ok", version.Draft22,
+			&controlmessage.RequestOk{Parameters: parameter.Parameters{largest}}, "",
+		},
+		{
+			"location filter in draft 19 request ok", version.Draft19,
+			&controlmessage.RequestOk{Parameters: parameter.Parameters{location}}, "",
+		},
+		{
+			"location filter in draft 20 request ok", version.Draft20,
+			&controlmessage.RequestOk{Parameters: parameter.Parameters{location}}, "not allowed",
+		},
+		{
+			"publisher state parameters in notify", version.Draft22,
+			&controlmessage.PublishStateNotify{
+				Parameters: parameter.Parameters{largest, &parameter.LocationFilter{Type: 5}},
+			}, "",
+		},
+		{
+			"fill parameters in notify", version.Draft22,
+			&controlmessage.PublishStateNotify{Parameters: parameter.Parameters{fill}},
+			"not allowed",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			encoded, err := ca.msg.Marshal(ca.ver)
+			require.NoError(t, err)
+
+			decoded, err := controlmessage.Read(bytes.NewReader(encoded), ca.ver)
+			if ca.err != "" {
+				require.ErrorContains(t, err, ca.err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, ca.msg, decoded)
+		})
+	}
 }
 
 func FuzzUnmarshal(f *testing.F) {
