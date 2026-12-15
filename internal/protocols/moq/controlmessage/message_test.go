@@ -273,7 +273,7 @@ func TestPublishStateNotify(t *testing.T) {
 
 func TestVersionedSubscribeParameters(t *testing.T) {
 	encoded := []byte{0x03, 0x00, 0x06, 0x01, 0x00, 0x00, 0x01, 0x35, 0x00}
-	for _, versio := range []version.Version{version.Draft19, version.Draft20, version.Draft21, version.Draft22} {
+	for _, versio := range []version.Version{version.Draft20, version.Draft21, version.Draft22} {
 		msg, err := controlmessage.Read(bytes.NewReader(encoded), versio)
 		require.NoError(t, err)
 		require.Equal(t, &controlmessage.Subscribe{
@@ -282,8 +282,11 @@ func TestVersionedSubscribeParameters(t *testing.T) {
 			Parameters: parameter.Parameters{&parameter.IncludeProperties{Value: false}},
 		}, msg)
 	}
+	_, err := controlmessage.Read(bytes.NewReader(encoded), version.Draft19)
+	require.ErrorContains(t, err, "unsupported parameter type")
+
 	encoded[2]++
-	_, err := controlmessage.Read(bytes.NewReader(append(encoded, 0x00)), version.Draft22)
+	_, err = controlmessage.Read(bytes.NewReader(append(encoded, 0x00)), version.Draft22)
 	require.Error(t, err)
 }
 

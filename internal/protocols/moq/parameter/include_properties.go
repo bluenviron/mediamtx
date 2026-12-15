@@ -21,10 +21,15 @@ func (*IncludeProperties) isParameter() {}
 
 func (*IncludeProperties) paramType() uint64 { return typeIncludeProperties }
 
-func (p *IncludeProperties) unmarshal(buf []byte, _ version.Version) (int, error) {
+func (p *IncludeProperties) unmarshal(buf []byte, ver version.Version) (int, error) {
+	if ver < version.Draft20 {
+		return 0, fmt.Errorf("unsupported parameter type for %s", ver)
+	}
+
 	if len(buf) == 0 || buf[0] > 1 {
 		return 0, fmt.Errorf("invalid INCLUDE_PROPERTIES value")
 	}
+
 	p.Value = buf[0] == 1
 	return 1, nil
 }

@@ -64,8 +64,48 @@ func TestMarshal(t *testing.T) {
 	}
 }
 
+func TestUnmarshalMinimumVersion(t *testing.T) {
+	for _, ca := range []struct {
+		name       string
+		minVersion version.Version
+		encoded    []byte
+		decoded    parameter.Parameter
+	}{
+		{
+			name:       "location filter",
+			minVersion: version.Draft19,
+			encoded:    []byte{0x21, 0x02, 0x00, 0x00},
+			decoded:    &parameter.LocationFilter{Fields: []uint64{0, 0}},
+		},
+		{
+			name:       "fill parameters",
+			minVersion: version.Draft20,
+			encoded:    []byte{0x23, 0x02, 0x0a, 0x05},
+			decoded:    &parameter.FillParameters{Value: []byte{0x0a, 0x05}},
+		},
+		{
+			name:       "include properties",
+			minVersion: version.Draft20,
+			encoded:    []byte{0x35, 0x01},
+			decoded:    &parameter.IncludeProperties{Value: true},
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			var params parameter.Parameters
+			_, err := params.Unmarshal(1, ca.encoded, ca.minVersion-1)
+			require.ErrorContains(t, err, "unsupported parameter type")
+			require.Empty(t, params)
+
+			n, err := params.Unmarshal(1, ca.encoded, ca.minVersion)
+			require.NoError(t, err)
+			require.Equal(t, len(ca.encoded), n)
+			require.Equal(t, parameter.Parameters{ca.decoded}, params)
+		})
+	}
+}
+
 func TestIncludeProperties(t *testing.T) {
-	for _, versio := range []version.Version{version.Draft19, version.Draft20, version.Draft21, version.Draft22} {
+	for _, versio := range []version.Version{version.Draft20, version.Draft21, version.Draft22} {
 		var params parameter.Parameters
 		n, err := params.Unmarshal(1, []byte{0x35, 0x00}, versio)
 		require.NoError(t, err)
