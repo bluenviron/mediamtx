@@ -101,13 +101,15 @@ type pathManager struct {
 	metrics            *metrics.Metrics
 	parent             pathManagerParent
 
-	ctx       context.Context
-	ctxCancel func()
-	wg        sync.WaitGroup
-	hlsServer *hls.Server
-	paths     map[string]*path
+	ctx            context.Context
+	ctxCancel      func()
+	wg             sync.WaitGroup
+	hlsServer      *hls.Server
+	paths          map[string]*path
+	listenersReady chan struct{}
 
 	// in
+	chStartOnInitHooks    chan struct{}
 	chReloadConf          chan map[string]*conf.Path
 	chSetHLSServer        chan pathSetHLSServerReq
 	chRemovePath          chan *path
@@ -131,6 +133,7 @@ func (pm *pathManager) initialize() {
 	pm.ctx = ctx
 	pm.ctxCancel = ctxCancel
 	pm.paths = make(map[string]*path)
+	pm.chStartOnInitHooks = make(chan struct{})
 	pm.chReloadConf = make(chan map[string]*conf.Path)
 	pm.chSetHLSServer = make(chan pathSetHLSServerReq)
 	pm.chRemovePath = make(chan *path)
@@ -185,6 +188,12 @@ func (pm *pathManager) run() {
 outer:
 	for {
 		select {
+		case <-pm.chStartOnInitHooks:
+			if pm.listenersReady != nil {
+				close(pm.listenersReady)
+				pm.listenersReady = nil
+			}
+
 		case newPaths := <-pm.chReloadConf:
 			pm.doReloadConf(newPaths)
 
@@ -535,8 +544,23 @@ func (pm *pathManager) createPath(
 		externalCmdPool:    pm.externalCmdPool,
 		parent:             pm,
 	}
+	// Only paths created during this startup or reload need to wait.
+	if pathConf.RunOnInit != "" {
+		if pm.listenersReady == nil {
+			pm.listenersReady = make(chan struct{})
+		}
+		pa.listenersReady = pm.listenersReady
+	}
 	pa.initialize()
 	pm.paths[name] = pa
+}
+
+// Release pending runOnInit commands once all listeners have been created.
+func (pm *pathManager) startOnInitHooks() {
+	select {
+	case pm.chStartOnInitHooks <- struct{}{}:
+	case <-pm.ctx.Done():
+	}
 }
 
 // ReloadPathConfs is called by core.
