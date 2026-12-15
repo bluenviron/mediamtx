@@ -2,8 +2,10 @@ package moq
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
@@ -91,6 +93,23 @@ func certFingerprint(cert *tls.Certificate) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// certCanBePinned returns whether browsers accept the certificate through
+// WebTransport serverCertificateHashes, which requires an ECDSA certificate
+// valid for at most 14 days.
+func certCanBePinned(cert *tls.Certificate) bool {
+	if cert == nil || len(cert.Certificate) == 0 {
+		return false
+	}
+
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		return false
+	}
+
+	_, isECDSA := leaf.PublicKey.(*ecdsa.PublicKey)
+	return isECDSA && leaf.NotAfter.Sub(leaf.NotBefore) <= 14*24*time.Hour
+}
+
 type ginUnwrapper interface {
 	Unwrap() http.ResponseWriter
 }
@@ -102,18 +121,19 @@ type httpServerParent interface {
 }
 
 type httpServer struct {
-	http2Address       string
-	http3Address       string
-	getCertificate     func(*tls.ClientHelloInfo) (*tls.Certificate, error)
-	allowOrigins       []string
-	trustedProxies     conf.IPNetworks
-	udpReadBufferSize  uint
-	udpWriteBufferSize uint
-	udpMaxPayloadSize  int
-	readTimeout        conf.Duration
-	writeTimeout       conf.Duration
-	pathManager        serverPathManager
-	parent             httpServerParent
+	http2Address        string
+	http3Address        string
+	getCertificate      func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	getCertificateHTTP3 func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	allowOrigins        []string
+	trustedProxies      conf.IPNetworks
+	udpReadBufferSize   uint
+	udpWriteBufferSize  uint
+	udpMaxPayloadSize   int
+	readTimeout         conf.Duration
+	writeTimeout        conf.Duration
+	pathManager         serverPathManager
+	parent              httpServerParent
 
 	innerHTTP2 *httpp.Server
 	innerHTTP3 *httpp3.Server
@@ -126,6 +146,7 @@ func (s *httpServer) initialize() error {
 		UDPWriteBufferSize: s.udpWriteBufferSize,
 		UDPMaxPayloadSize:  s.udpMaxPayloadSize,
 		EnableWebTransport: true,
+		GetCertificate:     s.getCertificateHTTP3,
 		Parent:             s,
 		OnListenError:      s.parent.onListenError,
 	}
@@ -285,7 +306,17 @@ func (s *httpServer) onAuthMirror(ctx *gin.Context) {
 }
 
 func (s *httpServer) onFingerprint(ctx *gin.Context, listener *httpp3.Server) {
-	fp, err := certFingerprint(listener.Certificate())
+	cert := listener.Certificate()
+
+	// A user-provided certificate usually cannot be pinned (see certCanBePinned);
+	// return an empty fingerprint so that clients omit serverCertificateHashes
+	// and validate the certificate normally instead.
+	if !certCanBePinned(cert) {
+		ctx.String(http.StatusOK, "")
+		return
+	}
+
+	fp, err := certFingerprint(cert)
 	if err != nil {
 		s.writeErrorNoLog(ctx, http.StatusInternalServerError, err)
 		return
