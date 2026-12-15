@@ -113,10 +113,6 @@ func (ssf *subStreamFormat) rewriteRTPPackets(u *unit.Unit, rtpTimestamp uint32)
 func (ssf *subStreamFormat) packetizeUnit(u *unit.Unit) error {
 	sf := ssf.streamFormat
 
-	if u.NilPayload() {
-		return nil
-	}
-
 	enc, err := newRTPEncoder(sf.outFormat, sf.rtspRTPMaxPayloadSize, nil, new(sf.lastSeq+1))
 	if err != nil {
 		return err
@@ -243,13 +239,10 @@ func (ssf *subStreamFormat) writeUnitInner(u *unit.Unit) error {
 	if ssf.streamFormat.alwaysAvailable || ssf.streamFormat.swappable {
 		u.PTS += ssf.streamFormat.ptsOffset
 
-		if ssf.streamFormat.swappable {
-			ssf.trackFrameDuration(u.PTS)
-		}
-
 		// passed-through packets can be one frame ahead of the decoded unit.
 		lastPTS := u.PTS
 		if ssf.streamFormat.swappable {
+			ssf.trackFrameDuration(u.PTS)
 			lastPTS -= int64(delta)
 		}
 

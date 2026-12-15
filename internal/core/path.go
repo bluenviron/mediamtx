@@ -689,19 +689,14 @@ func (pa *path) doFallbackSourceSetReady(req defs.PathSourceStaticSetReadyReq) {
 		pa.Log(logger.Debug, "fallback source connected and parked (primary is active)")
 	}
 
-	pa.consumeOnHoldRequests()
 	req.Res <- defs.PathSourceStaticSetReadyRes{SubStream: ss}
 }
 
 func (pa *path) doFallbackSourceSetNotReady(req defs.PathSourceStaticSetNotReadyReq) {
-	wasActive := pa.fallbackSubStream != nil && pa.source == nil
+	pa.fallbackSubStream.Close()
+	pa.fallbackSubStream = nil
 
-	if pa.fallbackSubStream != nil {
-		pa.fallbackSubStream.Close()
-		pa.fallbackSubStream = nil
-	}
-
-	if wasActive {
+	if pa.source == nil {
 		pa.Log(logger.Warn, "fallback source disconnected while active")
 		pa.setNotAvailable()
 	}
@@ -761,7 +756,6 @@ func (pa *path) doFallbackStartTimer() {
 func (pa *path) stopFallback(reason string) {
 	pa.fallbackHandler.Stop(reason)
 	pa.fallbackHandlerRunning = false
-	pa.fallbackStartTimer.Stop()
 
 	if pa.fallbackSubStream != nil {
 		pa.fallbackSubStream.Close()
