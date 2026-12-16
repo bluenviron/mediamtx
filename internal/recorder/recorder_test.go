@@ -946,6 +946,83 @@ func TestRecorderFMP4NegativeDTSDiff(t *testing.T) {
 	}}, parts)
 }
 
+func TestRecorderFMP4NegativeDTSSegmentSwitch(t *testing.T) {
+	desc := &description.Session{Medias: []*description.Media{{
+		Type:    description.MediaTypeVideo,
+		Formats: []rtspformat.Format{test.FormatH264},
+	}}}
+
+	strm := &stream.Stream{
+		OrigDesc:          desc,
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1462,
+		Parent:            test.NilLogger,
+	}
+	err := strm.Initialize()
+	require.NoError(t, err)
+	defer strm.Close()
+
+	subStream := &stream.SubStream{
+		Stream:        strm,
+		UseRTPPackets: false,
+	}
+	err = subStream.Initialize()
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	created := make(chan string, 16)
+
+	w := &Recorder{
+		location:        time.UTC,
+		PathFormat:      filepath.Join(dir, "%path/%Y-%m-%d_%H-%M-%S-%f"),
+		Format:          conf.RecordFormatFMP4,
+		PartDuration:    100 * time.Millisecond,
+		MaxPartSize:     50 * 1024 * 1024,
+		SegmentDuration: 1 * time.Second,
+		PathName:        "mypath",
+		Stream:          strm,
+		Parent:          test.NilLogger,
+		OnSegmentCreate: func(segPath string) {
+			created <- filepath.Base(segPath)
+		},
+	}
+	w.Initialize()
+	defer w.Close()
+
+	// DTS that stay negative, as after a backward timestamp jump: every segment
+	// must start from the samples, not only the first one.
+	pts := -3321 * time.Second
+	ntp := time.Date(2008, 5, 20, 22, 15, 25, 0, time.UTC)
+
+	for range 8 {
+		subStream.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0], &unit.Unit{
+			PTS: int64(pts) * 90000 / int64(time.Second),
+			NTP: ntp,
+			Payload: unit.PayloadH264{
+				{5}, // IDR
+			},
+		})
+		pts += 500 * time.Millisecond
+		ntp = ntp.Add(500 * time.Millisecond)
+	}
+
+	var got []string
+	for len(got) < 3 {
+		select {
+		case p := <-created:
+			got = append(got, p)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("segments created: %v", got)
+		}
+	}
+
+	require.Equal(t, []string{
+		"2008-05-20_22-15-25-000000.mp4",
+		"2008-05-20_22-15-26-000000.mp4",
+		"2008-05-20_22-15-27-000000.mp4",
+	}, got)
+}
+
 // TestRecorderFMP4TimestampJump reproduces a stream-time discontinuity (e.g. an
 // RTP timestamp jump after packet loss) while absolute time keeps advancing
 // normally. The sample preceding the jump must not be given a duration equal to
