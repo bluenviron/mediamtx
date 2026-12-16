@@ -349,6 +349,7 @@ func (s *Server) handleReg2(data []byte, addr *net.UDPAddr) {
 	g.lastSeen = now
 	g.lastAddr = addr
 	s.connIndex[addrPort] = g
+	connCount := len(g.conns)
 	s.mu.Unlock()
 
 	if err := s.sendReg3(addr); err != nil {
@@ -362,7 +363,7 @@ func (s *Server) handleReg2(data []byte, addr *net.UDPAddr) {
 		return
 	}
 
-	s.Log(logger.Debug, "group %s: connection added from %s (total: %d)", g.shortID(), addr, len(g.conns))
+	s.Log(logger.Debug, "group %s: connection added from %s (total: %d)", g.shortID(), addr, connCount)
 }
 
 func (s *Server) handleKeepalive(addr *net.UDPAddr) {
