@@ -224,7 +224,7 @@ func (s *Server) handlePacket(data []byte, addr *net.UDPAddr) {
 	case srtlaTypeReg2:
 		s.handleReg2(data, addr)
 	case srtlaTypeKeepalive:
-		s.handleKeepalive(addr)
+		s.handleKeepalive(data, addr)
 	default:
 		if pktType&0xF000 == 0x9000 {
 			return
@@ -366,7 +366,7 @@ func (s *Server) handleReg2(data []byte, addr *net.UDPAddr) {
 	s.Log(logger.Debug, "group %s: connection added from %s (total: %d)", g.shortID(), addr, connCount)
 }
 
-func (s *Server) handleKeepalive(addr *net.UDPAddr) {
+func (s *Server) handleKeepalive(data []byte, addr *net.UDPAddr) {
 	addrPort := udpAddrToAddrPort(addr)
 
 	s.mu.Lock()
@@ -386,7 +386,9 @@ func (s *Server) handleKeepalive(addr *net.UDPAddr) {
 	}
 	s.mu.Unlock()
 
-	if err := s.sendKeepalive(addr); err != nil {
+	// Echo the received packet unchanged: its payload carries the sender's timestamp,
+	// which the sender uses to compute RTT (https://srtla2.irlcommons.org/#KA-03).
+	if _, err := s.ln.WriteToUDP(data, addr); err != nil {
 		s.Log(logger.Debug, "group %s: failed to send keepalive to %s: %v", g.shortID(), addr, err)
 	}
 }
@@ -722,13 +724,6 @@ func (s *Server) sendRegNGP(addr *net.UDPAddr) {
 	if _, err := s.ln.WriteToUDP(pkt, addr); err != nil {
 		s.Log(logger.Debug, "failed to send REG_NGP to %s: %v", addr, err)
 	}
-}
-
-func (s *Server) sendKeepalive(addr *net.UDPAddr) error {
-	pkt := make([]byte, 2)
-	binary.BigEndian.PutUint16(pkt[:2], srtlaTypeKeepalive)
-	_, err := s.ln.WriteToUDP(pkt, addr)
-	return err
 }
 
 func (s *Server) sendSRTLAACK(addr *net.UDPAddr, seqNums []uint32) error {
