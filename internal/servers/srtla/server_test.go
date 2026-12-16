@@ -293,17 +293,22 @@ func TestServerKeepalive(t *testing.T) {
 
 	doRegistration(t, client, srtlaAddr)
 
-	pkt := make([]byte, 2)
-	binary.BigEndian.PutUint16(pkt[:2], srtlaTypeKeepalive)
-	_, err = client.WriteToUDP(pkt, srtlaAddr)
-	require.NoError(t, err)
+	for _, size := range []int{2, 10, 32, 38, 77} {
+		pkt := make([]byte, size)
+		binary.BigEndian.PutUint16(pkt[:2], srtlaTypeKeepalive)
+		for i := 2; i < size; i++ {
+			pkt[i] = byte(0xA0 + i)
+		}
 
-	buf := make([]byte, 64)
-	client.SetReadDeadline(time.Now().Add(2 * time.Second))
-	n, _, err := client.ReadFromUDP(buf)
-	require.NoError(t, err)
-	require.Equal(t, 2, n)
-	require.Equal(t, uint16(srtlaTypeKeepalive), binary.BigEndian.Uint16(buf[:2]))
+		_, err = client.WriteToUDP(pkt, srtlaAddr)
+		require.NoError(t, err)
+
+		buf := make([]byte, 2048)
+		client.SetReadDeadline(time.Now().Add(2 * time.Second))
+		n, _, err := client.ReadFromUDP(buf)
+		require.NoError(t, err)
+		require.Equal(t, pkt, buf[:n], "size %d", size)
+	}
 }
 
 func TestServerReg1OnlyNoBackendSocket(t *testing.T) {
