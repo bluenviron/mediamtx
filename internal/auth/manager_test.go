@@ -450,6 +450,64 @@ func TestAuthHTTPExpiration(t *testing.T) {
 	}
 }
 
+func TestAuthHTTPPath(t *testing.T) {
+	for _, ca := range []struct {
+		name        string
+		body        string
+		path        string
+		errContains string
+	}{
+		{name: "empty body"},
+		{name: "missing", body: `{}`},
+		{name: "empty", body: `{"path":""}`},
+		{name: "valid", body: `{"path":"live/public_channel"}`, path: "live/public_channel"},
+		{
+			name:        "invalid characters",
+			body:        `{"path":"live/pub lic"}`,
+			errContains: "invalid path name: can contain only alphanumeric characters, underscore, dot, minus, slash (live/pub lic)",
+		},
+		{
+			name:        "leading slash",
+			body:        `{"path":"/live"}`,
+			errContains: "invalid path name: can't begin with a slash (/live)",
+		},
+		{
+			name:        "dot segments",
+			body:        `{"path":"live/../other"}`,
+			errContains: "invalid path name: can't contain dot path segments (live/../other)",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			httpServ := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(ca.body))
+			}))
+			defer httpServ.Close()
+
+			m := Manager{
+				Parent:      nilLogger{},
+				Method:      conf.AuthMethodHTTP,
+				HTTPAddress: httpServ.URL,
+			}
+			m.Initialize()
+
+			res, authErr := m.Authenticate(&Request{
+				Action:      conf.AuthActionPublish,
+				Path:        "secret_stream_key",
+				Credentials: &Credentials{User: "somebody"},
+				IP:          net.ParseIP("127.0.0.1"),
+			})
+			if ca.errContains != "" {
+				require.Nil(t, res)
+				require.EqualError(t, authErr.Wrapped, ca.errContains)
+			} else {
+				require.Nil(t, authErr)
+				require.Equal(t, "somebody", res.User)
+				require.Equal(t, ca.path, res.Path)
+			}
+		})
+	}
+}
+
 func TestAuthHTTPFingerprint(t *testing.T) {
 	httpServ := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

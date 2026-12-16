@@ -359,6 +359,12 @@ func (pm *pathManager) doFindPathConf(req defs.PathFindPathConfReq) {
 		return
 	}
 
+	_, pathConf, _, err = pm.applyAuthPath(req.AccessRequest.Name, result, pathConf, nil)
+	if err != nil {
+		req.Res <- defs.PathFindPathConfRes{Err: err}
+		return
+	}
+
 	req.Res <- defs.PathFindPathConfRes{
 		Conf:    pathConf,
 		AuthRes: result,
@@ -372,20 +378,28 @@ func (pm *pathManager) doDescribe(req defs.PathDescribeReq) {
 		return
 	}
 
+	name := req.AccessRequest.Name
+
 	if !req.AccessRequest.SkipAuth {
-		_, err2 := pm.authManager.Authenticate(req.AccessRequest.ToAuthRequest())
+		result, err2 := pm.authManager.Authenticate(req.AccessRequest.ToAuthRequest())
 		if err2 != nil {
 			req.Res <- defs.PathDescribeRes{Err: err2}
+			return
+		}
+
+		name, pathConf, pathMatches, err = pm.applyAuthPath(name, result, pathConf, pathMatches)
+		if err != nil {
+			req.Res <- defs.PathDescribeRes{Err: err}
 			return
 		}
 	}
 
 	// create path if it doesn't exist
-	if _, ok := pm.paths[req.AccessRequest.Name]; !ok {
-		pm.createPath(pathConf, req.AccessRequest.Name, pathMatches)
+	if _, ok := pm.paths[name]; !ok {
+		pm.createPath(pathConf, name, pathMatches)
 	}
 
-	pa := pm.paths[req.AccessRequest.Name]
+	pa := pm.paths[name]
 
 	pa.pendingRequests.Add(1)
 
@@ -399,6 +413,7 @@ func (pm *pathManager) doAddReader(req defs.PathAddReaderReq) {
 		return
 	}
 
+	name := req.AccessRequest.Name
 	result := &auth.Result{}
 
 	if !req.AccessRequest.SkipAuth {
@@ -408,14 +423,20 @@ func (pm *pathManager) doAddReader(req defs.PathAddReaderReq) {
 			req.Res <- defs.PathAddReaderRes{Err: authErr}
 			return
 		}
+
+		name, pathConf, pathMatches, err = pm.applyAuthPath(name, result, pathConf, pathMatches)
+		if err != nil {
+			req.Res <- defs.PathAddReaderRes{Err: err}
+			return
+		}
 	}
 
 	// create path if it doesn't exist
-	if _, ok := pm.paths[req.AccessRequest.Name]; !ok {
-		pm.createPath(pathConf, req.AccessRequest.Name, pathMatches)
+	if _, ok := pm.paths[name]; !ok {
+		pm.createPath(pathConf, name, pathMatches)
 	}
 
-	pa := pm.paths[req.AccessRequest.Name]
+	pa := pm.paths[name]
 
 	pa.pendingRequests.Add(1)
 
@@ -432,11 +453,7 @@ func (pm *pathManager) doAddPublisher(req defs.PathAddPublisherReq) {
 		return
 	}
 
-	if req.ConfToMatch != nil && !pathConf.Equal(req.ConfToMatch) {
-		req.Res <- defs.PathAddPublisherRes{Err: fmt.Errorf("configuration has changed")}
-		return
-	}
-
+	name := req.AccessRequest.Name
 	result := &auth.Result{}
 
 	if !req.AccessRequest.SkipAuth {
@@ -446,14 +463,25 @@ func (pm *pathManager) doAddPublisher(req defs.PathAddPublisherReq) {
 			req.Res <- defs.PathAddPublisherRes{Err: authErr}
 			return
 		}
+
+		name, pathConf, pathMatches, err = pm.applyAuthPath(name, result, pathConf, pathMatches)
+		if err != nil {
+			req.Res <- defs.PathAddPublisherRes{Err: err}
+			return
+		}
+	}
+
+	if req.ConfToMatch != nil && !pathConf.Equal(req.ConfToMatch) {
+		req.Res <- defs.PathAddPublisherRes{Err: fmt.Errorf("configuration has changed")}
+		return
 	}
 
 	// create path if it doesn't exist
-	if _, ok := pm.paths[req.AccessRequest.Name]; !ok {
-		pm.createPath(pathConf, req.AccessRequest.Name, pathMatches)
+	if _, ok := pm.paths[name]; !ok {
+		pm.createPath(pathConf, name, pathMatches)
 	}
 
-	pa := pm.paths[req.AccessRequest.Name]
+	pa := pm.paths[name]
 
 	pa.pendingRequests.Add(1)
 
@@ -461,6 +489,27 @@ func (pm *pathManager) doAddPublisher(req defs.PathAddPublisherReq) {
 		Path:    pa,
 		AuthRes: result,
 	}
+}
+
+// applyAuthPath returns the path name, configuration and matches the request must be routed to:
+// the ones of the path returned by the authentication, if it overrides the requested path,
+// otherwise the given ones.
+func (pm *pathManager) applyAuthPath(
+	name string,
+	result *auth.Result,
+	pathConf *conf.Path,
+	pathMatches []string,
+) (string, *conf.Path, []string, error) {
+	if result.Path == "" || result.Path == name {
+		return name, pathConf, pathMatches, nil
+	}
+
+	pathConf, pathMatches, err := conf.FindPathConf(pm.pathConfs, result.Path)
+	if err != nil {
+		return "", nil, nil, err
+	}
+
+	return result.Path, pathConf, pathMatches, nil
 }
 
 func (pm *pathManager) doAPIPathsList(req pathAPIPathsListReq) {

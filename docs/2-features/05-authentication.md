@@ -100,15 +100,18 @@ Each time a user needs to be authenticated, the specified URL will be requested 
 
 If the URL returns a status code that begins with `20` (i.e. `200`), authentication is successful, otherwise it fails.
 
-An optional JSON response body can set the expiration time of the authenticated session:
+An optional JSON response body can set the expiration time of the authenticated session and override the path the session is routed to:
 
 ```json
 {
-  "expireAt": "2030-01-01T00:00:00Z"
+  "expireAt": "2030-01-01T00:00:00Z",
+  "path": "live/public_channel"
 }
 ```
 
 `expireAt` must be a future RFC3339 timestamp. When it is reached, the session is closed. An empty response body or an omitted or null `expireAt` leaves the session without an expiration time. Invalid JSON, an invalid timestamp, or an expiration time in the past causes authentication to fail.
+
+`path` replaces the path requested by the client, which is useful to hide a secret (for instance a stream key) in the requested path: a client publishing to `live/secret_stream_key` can be routed to `live/public_channel`. The path must be a valid path name, otherwise authentication fails, and it is matched against the path configuration in place of the requested one. An empty or omitted `path` keeps the requested path. Overriding the path is supported by RTSP, RTMP, SRT and WebRTC; HLS sessions are closed with an error.
 
 Be aware that it's perfectly normal for the authentication server to receive requests with empty users and passwords, i.e.:
 
