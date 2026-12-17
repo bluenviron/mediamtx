@@ -148,18 +148,21 @@ var cases = []struct {
 		},
 	},
 	{
-		name: "subscribe_ok with largest object",
+		name: "subscribe_ok with expires and largest object",
 		enc: []byte{
 			0x04,       // type 0x04
-			0x00, 0x05, // length = 5
-			0x01,       // TrackAlias = 1
-			0x01,       // Number of Parameters = 1
-			0x09,       // type = LARGEST_OBJECT
-			0x05, 0x00, // Group = 5, Object = 0
+			0x00, 0x08, // length = 8
+			0x01,             // TrackAlias = 1
+			0x02,             // Number of Parameters = 2
+			0x08, 0x81, 0x00, // EXPIRES = 256 ms
+			0x01, 0x05, 0x00, // LARGEST_OBJECT: Group = 5, Object = 0
 		},
 		dec: &controlmessage.SubscribeOk{
 			TrackAlias: 1,
-			Parameters: parameter.Parameters{&parameter.LargestObject{Group: 5}},
+			Parameters: parameter.Parameters{
+				&parameter.Expires{Value: 256},
+				&parameter.LargestObject{Group: 5},
+			},
 		},
 	},
 	{

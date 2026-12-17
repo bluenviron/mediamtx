@@ -70,6 +70,9 @@ func (p *Parameters) Unmarshal(count int, buf []byte, ver version.Version) (int,
 		case typeIncludeProperties:
 			param = &IncludeProperties{}
 
+		case typeExpires:
+			param = &Expires{}
+
 		case typeLargestObject:
 			param = &LargestObject{}
 
