@@ -3,6 +3,7 @@
 package rpicamera
 
 import (
+	"encoding/binary"
 	"syscall"
 )
 
@@ -55,7 +56,7 @@ func (p *pipe) read() ([]byte, error) {
 		return nil, err
 	}
 
-	le := int(buf[3])<<24 | int(buf[2])<<16 | int(buf[1])<<8 | int(buf[0])
+	le := int(binary.LittleEndian.Uint32(buf))
 	buf = make([]byte, le)
 
 	err = syscallReadAll(p.readFD, buf)
@@ -67,8 +68,9 @@ func (p *pipe) read() ([]byte, error) {
 }
 
 func (p *pipe) write(byts []byte) error {
-	le := len(byts)
-	_, err := syscall.Write(p.writeFD, []byte{byte(le), byte(le >> 8), byte(le >> 16), byte(le >> 24)})
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], uint32(len(byts)))
+	_, err := syscall.Write(p.writeFD, buf[:])
 	if err != nil {
 		return err
 	}

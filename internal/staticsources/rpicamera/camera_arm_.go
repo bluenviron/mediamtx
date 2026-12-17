@@ -4,6 +4,7 @@ package rpicamera
 
 import (
 	"debug/elf"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -329,10 +330,8 @@ outer:
 			return errors.New(string(buf[1:]))
 
 		case 'd':
-			dts := int64(buf[8])<<56 | int64(buf[7])<<48 | int64(buf[6])<<40 | int64(buf[5])<<32 |
-				int64(buf[4])<<24 | int64(buf[3])<<16 | int64(buf[2])<<8 | int64(buf[1])
-			ntpUs := int64(buf[16])<<56 | int64(buf[15])<<48 | int64(buf[14])<<40 | int64(buf[13])<<32 |
-				int64(buf[12])<<24 | int64(buf[11])<<16 | int64(buf[10])<<8 | int64(buf[9])
+			dts := int64(binary.LittleEndian.Uint64(buf[1:]))
+			ntpUs := int64(binary.LittleEndian.Uint64(buf[9:]))
 
 			c.onData(
 				multiplyAndDivide(dts, 90000, 1e6),
@@ -340,10 +339,8 @@ outer:
 				buf[17:])
 
 		case 's':
-			dts := int64(buf[8])<<56 | int64(buf[7])<<48 | int64(buf[6])<<40 | int64(buf[5])<<32 |
-				int64(buf[4])<<24 | int64(buf[3])<<16 | int64(buf[2])<<8 | int64(buf[1])
-			ntpUs := int64(buf[16])<<56 | int64(buf[15])<<48 | int64(buf[14])<<40 | int64(buf[13])<<32 |
-				int64(buf[12])<<24 | int64(buf[11])<<16 | int64(buf[10])<<8 | int64(buf[9])
+			dts := int64(binary.LittleEndian.Uint64(buf[1:]))
+			ntpUs := int64(binary.LittleEndian.Uint64(buf[9:]))
 
 			c.onDataSecondary(
 				multiplyAndDivide(dts, 90000, 1e6),
