@@ -34,6 +34,30 @@ var casesDuration = []struct {
 		conf.Duration(7 * 24 * time.Hour),
 		`"7d"`,
 	},
+	{
+		"largest duration",
+		conf.Duration(1<<63 - 1),
+		`"106751d23h47m16.854775807s"`,
+	},
+	{
+		"smallest duration",
+		conf.Duration(-1 << 63),
+		`"-106751d23h47m16.854775808s"`,
+	},
+}
+
+func TestDurationUnmarshalOverflow(t *testing.T) {
+	for _, input := range []string{
+		`"106752d"`,
+		`"106751d23h47m16.854775808s"`,
+		`"-106752d"`,
+		`"9223372036854775808d"`,
+	} {
+		t.Run(input, func(t *testing.T) {
+			var duration conf.Duration
+			require.Error(t, duration.UnmarshalJSON([]byte(input)))
+		})
+	}
 }
 
 func TestDurationUnmarshal(t *testing.T) {

@@ -2,6 +2,7 @@ package conf
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strconv"
 	"time"
@@ -9,7 +10,9 @@ import (
 	"github.com/bluenviron/mediamtx/internal/conf/jsonwrapper"
 )
 
-var reDays = regexp.MustCompile("^(-?[0-9]+)d")
+const durationDay = 24 * time.Hour
+
+var reDays = regexp.MustCompile("^([+-]?)([0-9]+)d")
 
 // Duration is a duration. It differs from the standard duration in these ways:
 // - it is unmarshaled/marshaled from/to a string (instead of a number)
@@ -17,19 +20,13 @@ var reDays = regexp.MustCompile("^(-?[0-9]+)d")
 type Duration time.Duration
 
 func (d Duration) marshalInternal() string {
-	negative := false
-	if d < 0 {
-		negative = true
-		d = -d
-	}
-
-	day := Duration(86400 * time.Second)
-	days := d / day
-	nonDays := d % day
-
+	days := time.Duration(d) / durationDay
+	nonDays := time.Duration(d) % durationDay
 	ret := ""
-	if negative {
-		ret += "-"
+	if d < 0 {
+		ret = "-"
+		days = -days
+		nonDays = -nonDays
 	}
 
 	if days > 0 {
@@ -37,7 +34,7 @@ func (d Duration) marshalInternal() string {
 	}
 
 	if nonDays != 0 {
-		ret += time.Duration(nonDays).String()
+		ret += nonDays.String()
 	}
 
 	return ret
@@ -49,36 +46,26 @@ func (d Duration) MarshalJSON() ([]byte, error) {
 }
 
 func (d *Duration) unmarshalInternal(in string) error {
-	negative := false
-	days := int64(0)
-
-	m := reDays.FindStringSubmatch(in)
-	if m != nil {
-		days, _ = strconv.ParseInt(m[1], 10, 64)
-		if days < 0 {
-			negative = true
-			days = -days
-		}
-
-		in = in[len(m[0]):]
+	if in == "" {
+		*d = 0
+		return nil
 	}
 
-	var nonDays time.Duration
-
-	if len(in) != 0 {
-		var err error
-		nonDays, err = time.ParseDuration(in)
+	if m := reDays.FindStringSubmatch(in); m != nil {
+		// Bound the day count before converting to hours. ParseDuration checks
+		// the combined value, including any additional hours or smaller units.
+		days, err := strconv.ParseUint(m[2], 10, 32)
 		if err != nil {
-			return err
+			return fmt.Errorf("invalid duration %q: %w", in, err)
 		}
+		in = m[1] + strconv.FormatUint(days*24, 10) + "h" + in[len(m[0]):]
 	}
 
-	nonDays += time.Duration(days) * 24 * time.Hour
-	if negative {
-		nonDays = -nonDays
+	value, err := time.ParseDuration(in)
+	if err != nil {
+		return err
 	}
-
-	*d = Duration(nonDays)
+	*d = Duration(value)
 	return nil
 }
 
