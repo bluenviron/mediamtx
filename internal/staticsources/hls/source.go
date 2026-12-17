@@ -24,7 +24,6 @@ import (
 type parent interface {
 	logger.Writer
 	SetReady(req defs.PathSourceStaticSetReadyReq) defs.PathSourceStaticSetReadyRes
-	SetNotReady(req defs.PathSourceStaticSetNotReadyReq)
 }
 
 // Source is a HLS static source.
@@ -54,12 +53,6 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 	}
 
 	var subStream *stream.SubStream
-
-	defer func() {
-		if subStream != nil {
-			s.Parent.SetNotReady(defs.PathSourceStaticSetNotReadyReq{})
-		}
-	}()
 
 	decodeErrors := &errordumper.Dumper{
 		OnReport: func(val uint64, last error) {

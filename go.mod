@@ -3,17 +3,17 @@ module github.com/bluenviron/mediamtx
 go 1.27.0
 
 require (
-	code.cloudfoundry.org/bytefmt v0.100.0
+	code.cloudfoundry.org/bytefmt v0.101.0
 	github.com/Masterminds/semver/v3 v3.5.0
-	github.com/MicahParks/jwkset v0.12.0
+	github.com/MicahParks/jwkset v0.13.0
 	github.com/MicahParks/keyfunc/v3 v3.9.2
-	github.com/abema/go-mp4 v1.7.4
+	github.com/abema/go-mp4 v1.8.0
 	github.com/alecthomas/kong v1.17.0
 	github.com/asticode/go-astits v1.17.0
 	github.com/bluenviron/gohlslib/v2 v2.4.9
 	github.com/bluenviron/gortmplib v1.0.7
-	github.com/bluenviron/gortsplib/v5 v5.7.2-0.20261207132116-e30010866897
-	github.com/bluenviron/mediacommon/v2 v2.10.1
+	github.com/bluenviron/gortsplib/v5 v5.7.2-0.20261213112841-216a7725aa2e
+	github.com/bluenviron/mediacommon/v2 v2.10.2-0.20261208093140-484d75db9bcc
 	github.com/datarhei/gosrt v0.13.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gin-contrib/pprof v1.5.8
@@ -27,26 +27,26 @@ require (
 	github.com/gookit/color v1.6.3
 	github.com/gorilla/websocket v1.5.3
 	github.com/kballard/go-shellquote v0.0.0-20180428030007-95032a82bc51
-	github.com/matthewhartstonge/argon2 v1.6.5
+	github.com/matthewhartstonge/argon2 v1.6.6
 	github.com/minio/selfupdate v0.6.0
 	github.com/pion/ice/v4 v4.4.10
 	github.com/pion/interceptor v0.1.53
 	github.com/pion/logging v0.2.4
-	github.com/pion/rtcp v1.2.20
+	github.com/pion/rtcp v1.2.21
 	github.com/pion/rtp v1.10.6
 	github.com/pion/sdp/v3 v3.0.20
-	github.com/pion/transport/v5 v5.1.6
+	github.com/pion/transport/v5 v5.1.7
 	github.com/pion/webrtc/v4 v4.2.29
 	github.com/pires/go-proxyproto v0.16.0
 	github.com/quic-go/quic-go v0.66.0
 	github.com/quic-go/webtransport-go v0.14.0
 	github.com/stretchr/testify v1.12.1
 	github.com/wlynxg/anet v0.0.5
-	golang.org/x/crypto v0.60.0
+	golang.org/x/crypto v0.61.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.51.0
-	golang.org/x/term v0.48.0
-	golang.org/x/text v0.44.0
+	golang.org/x/term v0.49.0
+	golang.org/x/text v0.45.0
 )
 
 require (
@@ -100,7 +100,7 @@ require (
 	go.mongodb.org/mongo-driver/v2 v2.8.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/arch v0.29.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect

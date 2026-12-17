@@ -17,14 +17,17 @@ func (m ClientSetup) String() string {
 	return "CLIENT_SETUP path=" + m.Path + " authority=" + m.Authority
 }
 
-func (m *ClientSetup) unmarshal(buf []byte, version version.Version) error {
-	return (*Setup)(m).unmarshal(buf, version)
+func (m *ClientSetup) unmarshal(buf []byte, ver version.Version) error {
+	return (*Setup)(m).unmarshalWithCount(buf, ver)
 }
 
 // Marshal implements Message.
-func (m ClientSetup) Marshal(_ version.Version) []byte {
+func (m ClientSetup) Marshal(ver version.Version) ([]byte, error) {
 	s := Setup(m)
-	buf := make([]byte, s.marshalSize(typeClientSetup))
-	s.marshalTo(buf, typeClientSetup)
-	return buf
+	buf := make([]byte, s.marshalSize(typeClientSetup, true, ver))
+	_, err := s.marshalTo(buf, typeClientSetup, true, ver)
+	if err != nil {
+		return nil, err
+	}
+	return buf, nil
 }

@@ -34,6 +34,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/rawconn"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/reorderer"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/subgroup"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 	"github.com/bluenviron/mediamtx/internal/stream"
 )
@@ -410,8 +411,8 @@ func (s *session) runBidiStream(
 	wstream.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
 	msg, err := wstream.ReadMessage()
 	if err != nil {
-		var unknownErr controlmessage.UnknownMessageTypeError
-		if errors.As(err, &unknownErr) && isRequest(unknownErr.Type, s.conn.Version) {
+		unknownErr, ok := errors.AsType[controlmessage.UnknownMessageTypeError](err)
+		if ok && isRequest(unknownErr.Type, s.conn.Version) {
 			return s.refuseRequest(wstream, unknownErr)
 		}
 		return err
@@ -431,7 +432,7 @@ func (s *session) runBidiStream(
 			return s.onPublishCatalog(errGroupCtx, errGroup, wstream, m)
 		}
 
-		return s.onPublishTrack(wstream)
+		return s.onPublishTrack(wstream, m)
 
 	default:
 		return fmt.Errorf("unsupported message type: %T", msg)
@@ -467,16 +468,30 @@ func isRequest(typ uint64, versio version.Version) bool {
 // refuseRequest answers a request that is valid but not supported,
 // keeping the session open.
 // spec: draft-22, section 1.6
-func (s *session) refuseRequest(wstream *conn.ControlStream, err error) error {
-	s.Log(logger.Debug, "refusing request: %v", err)
+func (s *session) refuseRequest(
+	wstream *conn.ControlStream,
+	unknownErr controlmessage.UnknownMessageTypeError,
+) error {
+	var requestID varint.Varint
+
+	// in draft-16, responses carry the Request ID, which is the first field of every request.
+	if s.conn.Version == version.Draft16 {
+		_, err := requestID.Unmarshal(unknownErr.Payload, s.conn.Version)
+		if err != nil {
+			return fmt.Errorf("invalid request ID: %w", err)
+		}
+	}
+
+	s.Log(logger.Debug, "refusing request: %v", unknownErr)
 
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-	writeErr := wstream.WriteMessage(&controlmessage.RequestError{
-		Code:   controlmessage.RequestErrorCodeNotSupported,
-		Reason: "not supported",
+	err := wstream.WriteMessage(&controlmessage.RequestError{
+		RequestID: uint64(requestID),
+		Code:      controlmessage.RequestErrorCodeNotSupported,
+		Reason:    "not supported",
 	})
-	if writeErr != nil {
-		return writeErr
+	if err != nil {
+		return err
 	}
 
 	err = wstream.Close()
@@ -492,11 +507,17 @@ func (s *session) refuseRequest(wstream *conn.ControlStream, err error) error {
 	return nil
 }
 
-func (s *session) rejectRequest(wstream *conn.ControlStream, code controlmessage.RequestErrorCode, err error) error {
+func (s *session) rejectRequest(
+	wstream *conn.ControlStream,
+	requestID uint64,
+	code controlmessage.RequestErrorCode,
+	err error,
+) error {
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
 	if writeErr := wstream.WriteMessage(&controlmessage.RequestError{
-		Code:   code,
-		Reason: err.Error(),
+		RequestID: requestID,
+		Code:      code,
+		Reason:    err.Error(),
 	}); writeErr != nil {
 		return err
 	}
@@ -550,7 +571,7 @@ func (s *session) onSubscribeCatalog(
 			code = controlmessage.RequestErrorCodeNotSupported
 		}
 
-		return s.rejectRequest(wstream, code, err)
+		return s.rejectRequest(wstream, m.RequestID, code, err)
 	}
 
 	if addRes.AuthRes.ExpiresAt != nil {
@@ -581,7 +602,7 @@ func (s *session) onSubscribeCatalog(
 	s.Log(logger.Info, "is reading from path %s", pathName)
 
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-	err = wstream.WriteMessage(&controlmessage.SubscribeOk{TrackAlias: m.RequestID})
+	err = wstream.WriteMessage(&controlmessage.SubscribeOk{RequestID: m.RequestID, TrackAlias: m.RequestID})
 	if err != nil {
 		return err
 	}
@@ -691,7 +712,7 @@ func (s *session) onSubscribeTrack(
 	defer s.stream.RemoveReader(r)
 
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-	err = wstream.WriteMessage(&controlmessage.SubscribeOk{TrackAlias: m.RequestID})
+	err = wstream.WriteMessage(&controlmessage.SubscribeOk{RequestID: m.RequestID, TrackAlias: m.RequestID})
 	if err != nil {
 		return err
 	}
@@ -730,14 +751,14 @@ func (s *session) onPublishCatalog(
 	case payload := <-s.catalogReceived:
 		cat, err := parseCatalog(payload)
 		if err != nil {
-			return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+			return s.rejectRequest(wstream, m.RequestID, controlmessage.RequestErrorCodeUninterested, err)
 		}
 
 		var subStream *stream.SubStream
 
 		medias, writeFuncs, err := moq.ToStream(cat, &subStream)
 		if err != nil {
-			return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+			return s.rejectRequest(wstream, m.RequestID, controlmessage.RequestErrorCodeUninterested, err)
 		}
 
 		s.inboundTracks = make(map[uint64]*inboundTrack)
@@ -781,7 +802,7 @@ func (s *session) onPublishCatalog(
 				code = controlmessage.RequestErrorCodeUninterested
 			}
 
-			return s.rejectRequest(wstream, code, err)
+			return s.rejectRequest(wstream, m.RequestID, code, err)
 		}
 
 		if addRes.AuthRes.ExpiresAt != nil {
@@ -814,7 +835,7 @@ func (s *session) onPublishCatalog(
 
 	var ack controlmessage.Message
 	if s.conn.Version == version.Draft16 || s.conn.Version == version.Draft17 {
-		ack = &controlmessage.PublishOk{}
+		ack = &controlmessage.PublishOk{RequestID: m.RequestID}
 	} else {
 		ack = &controlmessage.RequestOk{}
 	}
@@ -831,7 +852,7 @@ func (s *session) onPublishCatalog(
 	return fmt.Errorf("PUBLISH catalog stream closed")
 }
 
-func (s *session) onPublishTrack(wstream *conn.ControlStream) error {
+func (s *session) onPublishTrack(wstream *conn.ControlStream, m *controlmessage.Publish) error {
 	s.mutex.Lock()
 	if s.state != defs.APIMoQSessionStatePublish {
 		s.mutex.Unlock()
@@ -841,7 +862,7 @@ func (s *session) onPublishTrack(wstream *conn.ControlStream) error {
 
 	var ack controlmessage.Message
 	if s.conn.Version == version.Draft16 || s.conn.Version == version.Draft17 {
-		ack = &controlmessage.PublishOk{}
+		ack = &controlmessage.PublishOk{RequestID: m.RequestID}
 	} else {
 		ack = &controlmessage.RequestOk{}
 	}

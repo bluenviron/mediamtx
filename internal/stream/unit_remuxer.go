@@ -108,6 +108,53 @@ func unitRemuxerH265(forma format.Format, payload unit.Payload) unit.Payload {
 	return unit.PayloadH265(filteredAU)
 }
 
+func readH264SEIByteValue(buf []byte, pos int) (int, int, bool) {
+	value := 0
+
+	for pos < len(buf) && buf[pos] == 0xFF {
+		value += 255
+		pos++
+	}
+
+	if pos >= len(buf) {
+		return 0, 0, false
+	}
+
+	value += int(buf[pos])
+	pos++
+
+	return value, pos, true
+}
+
+func isH264SEIWellFormed(nalu []byte) bool {
+	if len(nalu) < 2 {
+		return false
+	}
+
+	rbsp := h264.EmulationPreventionRemove(nalu[1:])
+	pos := 0
+
+	for pos < len(rbsp) {
+		if rbsp[pos] == 0x80 && pos == len(rbsp)-1 {
+			return true
+		}
+
+		_, next, ok := readH264SEIByteValue(rbsp, pos)
+		if !ok {
+			return false
+		}
+
+		payloadSize, next, ok := readH264SEIByteValue(rbsp, next)
+		if !ok || payloadSize > len(rbsp)-next {
+			return false
+		}
+
+		pos = next + payloadSize
+	}
+
+	return false
+}
+
 func unitRemuxerH264(forma format.Format, payload unit.Payload) unit.Payload {
 	formatH264 := forma.(*format.H264)
 	au := payload.(unit.PayloadH264)
@@ -129,6 +176,11 @@ func unitRemuxerH264(forma format.Format, payload unit.Payload) unit.Payload {
 
 		case h264.NALUTypeAccessUnitDelimiter:
 			continue
+
+		case h264.NALUTypeSEI:
+			if !isH264SEIWellFormed(nalu) {
+				continue
+			}
 		}
 		n++
 	}
@@ -155,6 +207,11 @@ func unitRemuxerH264(forma format.Format, payload unit.Payload) unit.Payload {
 
 		case h264.NALUTypeAccessUnitDelimiter:
 			continue
+
+		case h264.NALUTypeSEI:
+			if !isH264SEIWellFormed(nalu) {
+				continue
+			}
 		}
 
 		filteredAU[i] = nalu

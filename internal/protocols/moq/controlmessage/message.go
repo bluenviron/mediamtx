@@ -16,17 +16,17 @@ import (
 // - draft-21/22, section 9
 type Message interface {
 	// Marshal encodes the message to bytes.
-	Marshal(versio version.Version) []byte
+	Marshal(ver version.Version) ([]byte, error)
 	String() string
 
 	isMessage()
-	unmarshal(buf []byte, version version.Version) error
+	unmarshal(buf []byte, ver version.Version) error
 }
 
 // UnknownMessageTypeError is returned by Read when a message has a type that is not supported.
-// The message payload has been consumed.
 type UnknownMessageTypeError struct {
-	Type uint64
+	Type    uint64
+	Payload []byte
 }
 
 // Error implements the error interface.
@@ -35,9 +35,9 @@ func (e UnknownMessageTypeError) Error() string {
 }
 
 // Read reads a Message from a Reader.
-func Read(r io.Reader, version version.Version) (Message, error) {
+func Read(r io.Reader, ver version.Version) (Message, error) {
 	var t varint.Varint
-	if err := t.Read(r); err != nil {
+	if err := t.Read(r, ver); err != nil {
 		return nil, err
 	}
 
@@ -78,10 +78,10 @@ func Read(r io.Reader, version version.Version) (Message, error) {
 	case typePublishStateNotify:
 		m = &PublishStateNotify{}
 	default:
-		return nil, UnknownMessageTypeError{Type: uint64(t)}
+		return nil, UnknownMessageTypeError{Type: uint64(t), Payload: payload}
 	}
 
-	err = m.unmarshal(payload, version)
+	err = m.unmarshal(payload, ver)
 	if err != nil {
 		return nil, err
 	}
@@ -89,14 +89,23 @@ func Read(r io.Reader, version version.Version) (Message, error) {
 	return m, nil
 }
 
-func marshalTypeAndPayloadSizeSize(typ varint.Varint) int {
-	return typ.MarshalSize() + 2
+func marshalTypeAndPayloadSizeSize(typ varint.Varint, ver version.Version) int {
+	return typ.MarshalSize(ver) + 2
 }
 
-func marshalTypeAndPayloadSize(typ varint.Varint, payloadSize int, buf []byte) int {
-	n := typ.MarshalTo(buf)
+func marshalTypeAndPayloadSize(typ varint.Varint, payloadSize int, buf []byte, ver version.Version) (int, error) {
+	if payloadSize > 0xFFFF {
+		return 0, fmt.Errorf("payload too big: %d", payloadSize)
+	}
+
+	n, err := typ.MarshalTo(buf, ver)
+	if err != nil {
+		return 0, err
+	}
+
 	buf[n] = byte(payloadSize >> 8)
 	buf[n+1] = byte(payloadSize)
 	n += 2
-	return n
+
+	return n, nil
 }

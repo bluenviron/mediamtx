@@ -383,8 +383,6 @@ func (*fingerprintErrorParent) SetReady(_ defs.PathSourceStaticSetReadyReq) defs
 	panic("should not happen")
 }
 
-func (*fingerprintErrorParent) SetNotReady(_ defs.PathSourceStaticSetNotReadyReq) {}
-
 func TestSource(t *testing.T) {
 	for _, ca := range []struct {
 		name      string

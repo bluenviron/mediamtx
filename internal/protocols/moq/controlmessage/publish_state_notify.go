@@ -24,13 +24,13 @@ func (PublishStateNotify) String() string {
 	return "PUBLISH_STATE_NOTIFY"
 }
 
-func (m *PublishStateNotify) unmarshal(buf []byte, version version.Version) error {
+func (m *PublishStateNotify) unmarshal(buf []byte, ver version.Version) error {
 	var count varint.Varint
-	n, err := count.Unmarshal(buf)
+	n, err := count.Unmarshal(buf, ver)
 	if err != nil {
 		return err
 	}
-	consumed, err := m.Parameters.Unmarshal(int(count), buf[n:], version)
+	consumed, err := m.Parameters.Unmarshal(int(count), buf[n:], ver)
 	if err != nil {
 		return err
 	}
@@ -40,25 +40,40 @@ func (m *PublishStateNotify) unmarshal(buf []byte, version version.Version) erro
 	return nil
 }
 
-func (m PublishStateNotify) marshalSize() int {
-	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize() + m.Parameters.MarshalSize()
+func (m PublishStateNotify) marshalSize(ver version.Version) int {
+	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize(ver) + m.Parameters.MarshalSize(ver)
 
-	return marshalTypeAndPayloadSizeSize(typePublishStateNotify) + payloadSize
+	return marshalTypeAndPayloadSizeSize(typePublishStateNotify, ver) + payloadSize
 }
 
-func (m PublishStateNotify) marshalTo(buf []byte, versio version.Version) int {
-	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize() + m.Parameters.MarshalSize()
+func (m PublishStateNotify) marshalTo(buf []byte, ver version.Version) (int, error) {
+	var k int
+	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize(ver) + m.Parameters.MarshalSize(ver)
 
-	n := marshalTypeAndPayloadSize(typePublishStateNotify, payloadSize, buf)
+	n, err := marshalTypeAndPayloadSize(typePublishStateNotify, payloadSize, buf, ver)
+	if err != nil {
+		return 0, err
+	}
 
-	n += varint.Varint(len(m.Parameters)).MarshalTo(buf[n:])
-	n += m.Parameters.MarshalTo(buf[n:], versio)
-	return n
+	k, err = varint.Varint(len(m.Parameters)).MarshalTo(buf[n:], ver)
+	if err != nil {
+		return 0, err
+	}
+	n += k
+	k, err = m.Parameters.MarshalTo(buf[n:], ver)
+	if err != nil {
+		return 0, err
+	}
+	n += k
+	return n, nil
 }
 
 // Marshal implements Message.
-func (m PublishStateNotify) Marshal(versio version.Version) []byte {
-	buf := make([]byte, m.marshalSize())
-	m.marshalTo(buf, versio)
-	return buf
+func (m PublishStateNotify) Marshal(ver version.Version) ([]byte, error) {
+	buf := make([]byte, m.marshalSize(ver))
+	_, err := m.marshalTo(buf, ver)
+	if err != nil {
+		return nil, err
+	}
+	return buf, nil
 }

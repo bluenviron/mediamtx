@@ -81,7 +81,9 @@ func performWTSetup(ctx context.Context, t *testing.T, sx *webtransport.Session,
 		setupBidi, err := sx.OpenStreamSync(ctx)
 		require.NoError(t, err)
 
-		_, err = setupBidi.Write(controlmessage.ClientSetup(controlmessage.Setup{}).Marshal(version.Draft16))
+		marshaled1, err := controlmessage.ClientSetup(controlmessage.Setup{}).Marshal(version.Draft16)
+		require.NoError(t, err)
+		_, err = setupBidi.Write(marshaled1)
 		require.NoError(t, err)
 
 		setupMsg, err := controlmessage.Read(setupBidi, version.Draft16)
@@ -100,7 +102,9 @@ func performWTSetup(ctx context.Context, t *testing.T, sx *webtransport.Session,
 	clientSetup, err := sx.OpenUniStreamSync(ctx)
 	require.NoError(t, err)
 
-	_, err = clientSetup.Write(controlmessage.Setup{}.Marshal(versio))
+	marshaled2, err := controlmessage.Setup{}.Marshal(versio)
+	require.NoError(t, err)
+	_, err = clientSetup.Write(marshaled2)
 	require.NoError(t, err)
 }
 
@@ -489,10 +493,13 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 		bidi, openErr := sx.OpenStreamSync(ctx)
 		require.NoError(t, openErr)
 
-		_, writeErr := bidi.Write(controlmessage.Subscribe{
+		marshaled3, marshalErr := controlmessage.Subscribe{
 			RequestID: requestID,
 			TrackName: trackName,
-		}.Marshal(version.Draft19))
+		}.Marshal(version.Draft19)
+		require.NoError(t, marshalErr)
+
+		_, writeErr := bidi.Write(marshaled3)
 		require.NoError(t, writeErr)
 
 		msg, readErr := controlmessage.Read(bidi, version.Draft19)
@@ -509,10 +516,10 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 	require.NoError(t, err)
 
 	var catalogHeader subgroup.Header
-	err = catalogHeader.Read(catalogDataStream)
+	err = catalogHeader.Read(catalogDataStream, version.Draft19)
 	require.NoError(t, err)
 	var catalogObjs subgroup.Objects
-	err = catalogObjs.Read(catalogDataStream, &catalogHeader)
+	err = catalogObjs.Read(catalogDataStream, &catalogHeader, version.Draft19)
 	require.NoError(t, err)
 
 	var cat catalog.Catalog
@@ -538,9 +545,9 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 		require.NoError(t, acceptErr)
 
 		var frameSG receivedSubGroup
-		readErr := frameSG.header.Read(frameStream)
+		readErr := frameSG.header.Read(frameStream, version.Draft19)
 		require.NoError(t, readErr)
-		readErr = frameSG.objects.Read(frameStream, &frameSG.header)
+		readErr = frameSG.objects.Read(frameStream, &frameSG.header, version.Draft19)
 		require.NoError(t, readErr)
 		return frameSG
 	}
@@ -741,7 +748,10 @@ func TestServerNativeQUICSetupStream(t *testing.T) {
 				var bidi *quic.Stream
 				bidi, err = c.OpenStreamSync(ctx)
 				require.NoError(t, err)
-				_, err = bidi.Write(controlmessage.ClientSetup{Path: "/teststream"}.Marshal(ca))
+				var marshaled5 []byte
+				marshaled5, err = controlmessage.ClientSetup{Path: "/teststream"}.Marshal(ca)
+				require.NoError(t, err)
+				_, err = bidi.Write(marshaled5)
 				require.NoError(t, err)
 
 				var msg controlmessage.Message
@@ -754,7 +764,10 @@ func TestServerNativeQUICSetupStream(t *testing.T) {
 				var w *quic.SendStream
 				w, err = c.OpenUniStreamSync(ctx)
 				require.NoError(t, err)
-				_, err = w.Write(controlmessage.Setup{Path: "/teststream"}.Marshal(ca))
+				var marshaled6 []byte
+				marshaled6, err = controlmessage.Setup{Path: "/teststream"}.Marshal(ca)
+				require.NoError(t, err)
+				_, err = w.Write(marshaled6)
 				require.NoError(t, err)
 
 				var r *quic.ReceiveStream
@@ -1082,7 +1095,7 @@ func TestServerAuthError(t *testing.T) {
 					catalogBidi, err = sx.OpenStreamSync(ctx)
 					require.NoError(t, err)
 
-					_, err = catalogBidi.Write(controlmessage.Subscribe{
+					marshaled7, marshalErr := controlmessage.Subscribe{
 						RequestID: 1,
 						TrackName: "catalog",
 						Parameters: parameter.Parameters{
@@ -1092,7 +1105,10 @@ func TestServerAuthError(t *testing.T) {
 								TokenValue: []byte("Basic bXl1c2VyOm15cGFzcw=="),
 							},
 						},
-					}.Marshal(version.Draft19))
+					}.Marshal(version.Draft19)
+					require.NoError(t, marshalErr)
+
+					_, err = catalogBidi.Write(marshaled7)
 					require.NoError(t, err)
 
 					var msg controlmessage.Message
@@ -1122,7 +1138,13 @@ func TestServerAuthError(t *testing.T) {
 
 					catalogHeader := subgroup.Header{IsFirstObject: true, TrackAlias: 0, GroupID: 0}
 					catalogObjs := subgroup.Objects{{Payload: cat}}
-					_, err = catalogData.Write(append(catalogHeader.Marshal(), catalogObjs.Marshal(&catalogHeader)...))
+					var marshaled9 []byte
+					marshaled9, err = catalogHeader.Marshal(version.Draft19)
+					require.NoError(t, err)
+					var marshaled8 []byte
+					marshaled8, err = catalogObjs.Marshal(&catalogHeader, version.Draft19)
+					require.NoError(t, err)
+					_, err = catalogData.Write(append(marshaled9, marshaled8...))
 					require.NoError(t, err)
 					catalogData.Close() //nolint:errcheck
 
@@ -1130,7 +1152,7 @@ func TestServerAuthError(t *testing.T) {
 					catalogBidi, err = sx.OpenStreamSync(ctx)
 					require.NoError(t, err)
 
-					_, err = catalogBidi.Write(controlmessage.Publish{
+					marshaled10, marshalErr := controlmessage.Publish{
 						RequestID:  1,
 						TrackName:  "catalog",
 						TrackAlias: 0,
@@ -1141,7 +1163,10 @@ func TestServerAuthError(t *testing.T) {
 								TokenValue: []byte("Basic bXl1c2VyOm15cGFzcw=="),
 							},
 						},
-					}.Marshal(version.Draft19))
+					}.Marshal(version.Draft19)
+					require.NoError(t, marshalErr)
+
+					_, err = catalogBidi.Write(marshaled10)
 					require.NoError(t, err)
 
 					var msg controlmessage.Message
@@ -1412,40 +1437,79 @@ func TestServerRefuseUnsupportedRequest(t *testing.T) {
 	require.NoError(t, err)
 	defer s.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	for _, ca := range []version.Version{version.Draft16, version.Draft22} {
+		t.Run(ca.String(), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
 
-	c, err := quic.DialAddr(ctx, "127.0.0.1:19897", &tls.Config{
-		InsecureSkipVerify: true, //nolint:gosec
-		NextProtos:         []string{version.Draft22.String()},
-	}, nil)
-	require.NoError(t, err)
-	defer c.CloseWithError(0, "") //nolint:errcheck
+			c, err2 := quic.DialAddr(ctx, "127.0.0.1:19897", &tls.Config{
+				InsecureSkipVerify: true, //nolint:gosec
+				NextProtos:         []string{ca.String()},
+			}, nil)
+			require.NoError(t, err2)
+			defer c.CloseWithError(0, "") //nolint:errcheck
 
-	setupWriter, err := c.OpenUniStreamSync(ctx)
-	require.NoError(t, err)
-	_, err = setupWriter.Write(controlmessage.Setup{Path: "/teststream"}.Marshal(version.Draft22))
-	require.NoError(t, err)
+			if ca == version.Draft16 {
+				setupBidi, err3 := c.OpenStreamSync(ctx)
+				require.NoError(t, err3)
+				marshaled, err3 := controlmessage.ClientSetup{Path: "/teststream"}.Marshal(ca)
+				require.NoError(t, err3)
+				_, err3 = setupBidi.Write(marshaled)
+				require.NoError(t, err3)
 
-	// refusals must not end the session, and must release their stream.
-	// 101 requests exceed the default limit of concurrent incoming streams (100).
-	for i := range 101 {
-		bidi, err2 := c.OpenStreamSync(ctx)
-		require.NoError(t, err2)
+				msg, err3 := controlmessage.Read(setupBidi, ca)
+				require.NoError(t, err3)
+				require.Equal(t, &controlmessage.ServerSetup{}, msg)
+			} else {
+				setupWriter, err3 := c.OpenUniStreamSync(ctx)
+				require.NoError(t, err3)
+				marshaled, err3 := controlmessage.Setup{Path: "/teststream"}.Marshal(ca)
+				require.NoError(t, err3)
+				_, err3 = setupWriter.Write(marshaled)
+				require.NoError(t, err3)
+			}
 
-		_, err2 = bidi.Write([]byte{
-			0x50,       // type = SUBSCRIBE_NAMESPACE
-			0x00, 0x04, // length = 4
-			0x80, byte(i * 2), // Request ID
-			0x00, // Track Namespace Prefix = empty
-			0x00, // Number of Parameters = 0
+			// refusals must not end the session, and must release their stream.
+			// 101 requests exceed the default limit of concurrent incoming streams (100).
+			for i := range 101 {
+				bidi, err3 := c.OpenStreamSync(ctx)
+				require.NoError(t, err3)
+
+				expected := &controlmessage.RequestError{
+					Code:   controlmessage.RequestErrorCodeNotSupported,
+					Reason: "not supported",
+				}
+
+				var req []byte
+				if ca == version.Draft16 {
+					req = []byte{
+						0x11,       // type = SUBSCRIBE_NAMESPACE
+						0x00, 0x05, // length = 5
+						0x40, byte(i * 2), // Request ID
+						0x00, // Track Namespace Prefix = empty
+						0x00, // Subscribe Options = PUBLISH
+						0x00, // Number of Parameters = 0
+					}
+					expected.RequestID = uint64(i * 2)
+				} else {
+					req = []byte{
+						0x50,       // type = SUBSCRIBE_NAMESPACE
+						0x00, 0x04, // length = 4
+						0x80, byte(i * 2), // Request ID
+						0x00, // Track Namespace Prefix = empty
+						0x00, // Number of Parameters = 0
+					}
+				}
+
+				_, err3 = bidi.Write(req)
+				require.NoError(t, err3)
+
+				msg, err3 := controlmessage.Read(bidi, ca)
+				require.NoError(t, err3)
+				require.Equal(t, expected, msg)
+
+				require.NoError(t, bidi.Close())
+			}
 		})
-		require.NoError(t, err2)
-
-		msg, err2 := controlmessage.Read(bidi, version.Draft22)
-		require.NoError(t, err2)
-		require.Equal(t, controlmessage.RequestErrorCodeNotSupported, msg.(*controlmessage.RequestError).Code)
-
-		require.NoError(t, bidi.Close())
 	}
 }
