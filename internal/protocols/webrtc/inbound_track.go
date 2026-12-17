@@ -2,6 +2,7 @@ package webrtc
 
 import (
 	"crypto/rand"
+	"encoding/binary"
 	"time"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/rtpreceiver"
@@ -269,7 +270,7 @@ func randUint16() (uint16, error) {
 	if err != nil {
 		return 0, err
 	}
-	return uint16(b[0])<<8 | uint16(b[1]), nil
+	return binary.BigEndian.Uint16(b[:]), nil
 }
 
 // InboundTrack is an incoming track.

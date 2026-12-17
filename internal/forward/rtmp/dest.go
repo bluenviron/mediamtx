@@ -3,6 +3,7 @@ package rtmp
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"net/url"
 	"sync"
@@ -23,7 +24,9 @@ import (
 )
 
 func fourCCToString(c message.FourCC) string {
-	return string([]byte{byte(c >> 24), byte(c >> 16), byte(c >> 8), byte(c)})
+	var buf [4]byte
+	binary.BigEndian.PutUint32(buf[:], uint32(c))
+	return string(buf[:])
 }
 
 func fourCCList(desc *description.Session) amf0.StrictArray {

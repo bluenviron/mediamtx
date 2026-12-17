@@ -56,7 +56,7 @@ func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 		return nil, 0, fmt.Errorf("ftyp box not found")
 	}
 
-	ftypSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
+	ftypSize := binary.BigEndian.Uint32(buf)
 
 	if ftypSize < 8 || ftypSize > maxFtypBoxSize {
 		return nil, 0, fmt.Errorf("invalid ftyp box size: %d", ftypSize)
@@ -82,7 +82,7 @@ func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 		return nil, 0, fmt.Errorf("moov box not found")
 	}
 
-	moovSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
+	moovSize := binary.BigEndian.Uint32(buf)
 
 	if moovSize < 8 || moovSize > maxMoovBoxSize {
 		return nil, 0, fmt.Errorf("invalid moov box size: %d", moovSize)
@@ -182,7 +182,7 @@ func segmentFMP4ReadDurationFromParts(
 		return 0, fmt.Errorf("ftyp box not found")
 	}
 
-	ftypSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
+	ftypSize := binary.BigEndian.Uint32(buf)
 
 	if ftypSize < 8 || ftypSize > maxFtypBoxSize {
 		return 0, fmt.Errorf("invalid ftyp box size: %d", ftypSize)
@@ -204,7 +204,7 @@ func segmentFMP4ReadDurationFromParts(
 		return 0, fmt.Errorf("moov box not found")
 	}
 
-	moovSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
+	moovSize := binary.BigEndian.Uint32(buf)
 
 	if moovSize < 8 || moovSize > maxMoovBoxSize {
 		return 0, fmt.Errorf("invalid moov box size: %d", moovSize)

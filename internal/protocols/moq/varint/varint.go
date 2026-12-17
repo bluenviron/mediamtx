@@ -2,11 +2,33 @@
 package varint
 
 import (
+	"encoding/binary"
 	"fmt"
 	"io"
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
+
+func bigEndianUint24(buf []byte) uint32 {
+	_ = buf[2] // bounds check hint
+	return uint32(buf[0])<<16 | uint32(buf[1])<<8 | uint32(buf[2])
+}
+
+func bigEndianPutUint24(buf []byte, v uint32) {
+	_ = buf[2] // bounds check hint
+	buf[0] = byte(v >> 16)
+	buf[1] = byte(v >> 8)
+	buf[2] = byte(v)
+}
+
+func bigEndianUint48(buf []byte) uint64 {
+	return uint64(binary.BigEndian.Uint16(buf))<<32 | uint64(binary.BigEndian.Uint32(buf[2:]))
+}
+
+func bigEndianPutUint48(buf []byte, v uint64) {
+	binary.BigEndian.PutUint16(buf, uint16(v>>32))
+	binary.BigEndian.PutUint32(buf[2:], uint32(v))
+}
 
 // Varint is a variable-length integer.
 // spec:
@@ -107,13 +129,11 @@ func (v *Varint) Unmarshal(buf []byte, ver version.Version) (int, error) {
 		case 1:
 			*v = Varint(b & 0x3F)
 		case 2:
-			*v = Varint(b&0x3F)<<8 | Varint(buf[1])
+			*v = Varint(binary.BigEndian.Uint16(buf) & 0x3FFF)
 		case 4:
-			*v = Varint(b&0x3F)<<24 | Varint(buf[1])<<16 | Varint(buf[2])<<8 | Varint(buf[3])
+			*v = Varint(binary.BigEndian.Uint32(buf) & 0x3FFFFFFF)
 		default: // 8
-			*v = Varint(b&0x3F)<<56 | Varint(buf[1])<<48 | Varint(buf[2])<<40 |
-				Varint(buf[3])<<32 | Varint(buf[4])<<24 | Varint(buf[5])<<16 |
-				Varint(buf[6])<<8 | Varint(buf[7])
+			*v = Varint(binary.BigEndian.Uint64(buf) & 0x3FFFFFFFFFFFFFFF)
 		}
 		return size, nil
 	}
@@ -125,28 +145,21 @@ func (v *Varint) Unmarshal(buf []byte, ver version.Version) (int, error) {
 
 	switch size { //nolint:dupl
 	case 2:
-		*v = Varint(b&0x3F)<<8 | Varint(buf[1])
+		*v = Varint(binary.BigEndian.Uint16(buf) & 0x3FFF)
 	case 3:
-		*v = Varint(b&0x1F)<<16 | Varint(buf[1])<<8 | Varint(buf[2])
+		*v = Varint(bigEndianUint24(buf) & 0x1FFFFF)
 	case 4:
-		*v = Varint(b&0x0F)<<24 | Varint(buf[1])<<16 | Varint(buf[2])<<8 |
-			Varint(buf[3])
+		*v = Varint(binary.BigEndian.Uint32(buf) & 0x0FFFFFFF)
 	case 5:
-		*v = Varint(b&0x07)<<32 | Varint(buf[1])<<24 | Varint(buf[2])<<16 |
-			Varint(buf[3])<<8 | Varint(buf[4])
+		*v = Varint(b&0x07)<<32 | Varint(binary.BigEndian.Uint32(buf[1:]))
 	case 6:
-		*v = Varint(b&0x03)<<40 | Varint(buf[1])<<32 | Varint(buf[2])<<24 |
-			Varint(buf[3])<<16 | Varint(buf[4])<<8 | Varint(buf[5])
+		*v = Varint(bigEndianUint48(buf) & 0x03FFFFFFFFFF)
 	case 7:
-		*v = Varint(b&0x01)<<48 | Varint(buf[1])<<40 | Varint(buf[2])<<32 |
-			Varint(buf[3])<<24 | Varint(buf[4])<<16 | Varint(buf[5])<<8 | Varint(buf[6])
+		*v = Varint(b&0x01)<<48 | Varint(bigEndianUint48(buf[1:]))
 	case 8:
-		*v = Varint(buf[1])<<48 | Varint(buf[2])<<40 | Varint(buf[3])<<32 |
-			Varint(buf[4])<<24 | Varint(buf[5])<<16 | Varint(buf[6])<<8 | Varint(buf[7])
+		*v = Varint(binary.BigEndian.Uint64(buf) & 0x00FFFFFFFFFFFFFF)
 	default: // 9
-		*v = Varint(buf[1])<<56 | Varint(buf[2])<<48 | Varint(buf[3])<<40 |
-			Varint(buf[4])<<32 | Varint(buf[5])<<24 | Varint(buf[6])<<16 |
-			Varint(buf[7])<<8 | Varint(buf[8])
+		*v = Varint(binary.BigEndian.Uint64(buf[1:]))
 	}
 
 	return size, nil
@@ -201,24 +214,13 @@ func (v Varint) MarshalTo(buf []byte, ver version.Version) (int, error) {
 			buf[0] = byte(v)
 			return 1, nil
 		case v < 1<<14:
-			buf[0] = 0x40 | byte(v>>8)
-			buf[1] = byte(v)
+			binary.BigEndian.PutUint16(buf, uint16(v)|0x4000)
 			return 2, nil
 		case v < 1<<30:
-			buf[0] = 0x80 | byte(v>>24)
-			buf[1] = byte(v >> 16)
-			buf[2] = byte(v >> 8)
-			buf[3] = byte(v)
+			binary.BigEndian.PutUint32(buf, uint32(v)|0x80000000)
 			return 4, nil
 		default:
-			buf[0] = 0xC0 | byte(v>>56)
-			buf[1] = byte(v >> 48)
-			buf[2] = byte(v >> 40)
-			buf[3] = byte(v >> 32)
-			buf[4] = byte(v >> 24)
-			buf[5] = byte(v >> 16)
-			buf[6] = byte(v >> 8)
-			buf[7] = byte(v)
+			binary.BigEndian.PutUint64(buf, uint64(v)|0xC000000000000000)
 			return 8, nil
 		}
 	}
@@ -228,64 +230,31 @@ func (v Varint) MarshalTo(buf []byte, ver version.Version) (int, error) {
 		buf[0] = byte(v)
 		return 1, nil
 	case v < 1<<14:
-		buf[0] = 0x80 | byte(v>>8)
-		buf[1] = byte(v)
+		binary.BigEndian.PutUint16(buf, uint16(v)|0x8000)
 		return 2, nil
 	case v < 1<<21:
-		buf[0] = 0xC0 | byte(v>>16)
-		buf[1] = byte(v >> 8)
-		buf[2] = byte(v)
+		bigEndianPutUint24(buf, uint32(v)|0xC00000)
 		return 3, nil
 	case v < 1<<28:
-		buf[0] = 0xE0 | byte(v>>24)
-		buf[1] = byte(v >> 16)
-		buf[2] = byte(v >> 8)
-		buf[3] = byte(v)
+		binary.BigEndian.PutUint32(buf, uint32(v)|0xE0000000)
 		return 4, nil
 	case v < 1<<35:
 		buf[0] = 0xF0 | byte(v>>32)
-		buf[1] = byte(v >> 24)
-		buf[2] = byte(v >> 16)
-		buf[3] = byte(v >> 8)
-		buf[4] = byte(v)
+		binary.BigEndian.PutUint32(buf[1:], uint32(v))
 		return 5, nil
 	case v < 1<<42:
-		buf[0] = 0xF8 | byte(v>>40)
-		buf[1] = byte(v >> 32)
-		buf[2] = byte(v >> 24)
-		buf[3] = byte(v >> 16)
-		buf[4] = byte(v >> 8)
-		buf[5] = byte(v)
+		bigEndianPutUint48(buf, uint64(v)|0xF80000000000)
 		return 6, nil
 	case v < 1<<49 && ver != version.Draft17:
 		buf[0] = 0xFC | byte(v>>48)
-		buf[1] = byte(v >> 40)
-		buf[2] = byte(v >> 32)
-		buf[3] = byte(v >> 24)
-		buf[4] = byte(v >> 16)
-		buf[5] = byte(v >> 8)
-		buf[6] = byte(v)
+		bigEndianPutUint48(buf[1:], uint64(v))
 		return 7, nil
 	case v < 1<<56:
-		buf[0] = 0xFE
-		buf[1] = byte(v >> 48)
-		buf[2] = byte(v >> 40)
-		buf[3] = byte(v >> 32)
-		buf[4] = byte(v >> 24)
-		buf[5] = byte(v >> 16)
-		buf[6] = byte(v >> 8)
-		buf[7] = byte(v)
+		binary.BigEndian.PutUint64(buf, uint64(v)|0xFE00000000000000)
 		return 8, nil
 	default:
 		buf[0] = 0xFF
-		buf[1] = byte(v >> 56)
-		buf[2] = byte(v >> 48)
-		buf[3] = byte(v >> 40)
-		buf[4] = byte(v >> 32)
-		buf[5] = byte(v >> 24)
-		buf[6] = byte(v >> 16)
-		buf[7] = byte(v >> 8)
-		buf[8] = byte(v)
+		binary.BigEndian.PutUint64(buf[1:], uint64(v))
 		return 9, nil
 	}
 }

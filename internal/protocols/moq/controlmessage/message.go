@@ -2,6 +2,7 @@
 package controlmessage
 
 import (
+	"encoding/binary"
 	"fmt"
 	"io"
 
@@ -35,7 +36,7 @@ func Read(r io.Reader, ver version.Version) (Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	length := uint16(lenBuf[0])<<8 | uint16(lenBuf[1])
+	length := binary.BigEndian.Uint16(lenBuf[:])
 
 	payload := make([]byte, length)
 	_, err = io.ReadFull(r, payload)
@@ -92,8 +93,7 @@ func marshalTypeAndPayloadSize(typ varint.Varint, payloadSize int, buf []byte, v
 		return 0, err
 	}
 
-	buf[n] = byte(payloadSize >> 8)
-	buf[n+1] = byte(payloadSize)
+	binary.BigEndian.PutUint16(buf[n:], uint16(payloadSize))
 	n += 2
 
 	return n, nil
