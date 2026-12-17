@@ -841,6 +841,111 @@ func TestPeerConnectionPublishRead(t *testing.T) {
 	}, codecs)
 }
 
+func TestPeerConnectionWriteAbsCaptureTime(t *testing.T) {
+	for _, ca := range []string{"offered", "not offered"} {
+		t.Run(ca, func(t *testing.T) {
+			mediaEngine := &webrtc.MediaEngine{}
+			err := mediaEngine.RegisterDefaultCodecs()
+			require.NoError(t, err)
+
+			if ca == "offered" {
+				err = mediaEngine.RegisterHeaderExtension(
+					webrtc.RTPHeaderExtensionCapability{URI: absCaptureTimeExtensionURI},
+					webrtc.RTPCodecTypeVideo)
+				require.NoError(t, err)
+			}
+
+			reader, err := webrtc.NewAPI(webrtc.WithMediaEngine(mediaEngine)).
+				NewPeerConnection(webrtc.Configuration{})
+			require.NoError(t, err)
+			defer reader.Close() //nolint:errcheck
+
+			_, err = reader.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{
+				Direction: webrtc.RTPTransceiverDirectionRecvonly,
+			})
+			require.NoError(t, err)
+
+			recv := make(chan *rtp.Packet, 1)
+			extID := make(chan uint8, 1)
+
+			reader.OnTrack(func(track *webrtc.TrackRemote, receiver *webrtc.RTPReceiver) {
+				pkt, _, err2 := track.ReadRTP()
+				if err2 != nil {
+					return
+				}
+
+				var id uint8
+				for _, ext := range receiver.GetParameters().HeaderExtensions {
+					if ext.URI == absCaptureTimeExtensionURI {
+						id = uint8(ext.ID)
+					}
+				}
+
+				extID <- id
+				recv <- pkt
+			})
+
+			pub := &PeerConnection{
+				LocalRandomUDP:    true,
+				IPsFromInterfaces: true,
+				Publish:           true,
+				OutboundTracks: []*OutboundTrack{{
+					Caps: webrtc.RTPCodecCapability{
+						MimeType:  webrtc.MimeTypeVP8,
+						ClockRate: 90000,
+					},
+				}},
+				Log: test.NilLogger,
+			}
+			err = pub.Start()
+			require.NoError(t, err)
+			defer pub.Close()
+
+			offer, err := reader.CreateOffer(nil)
+			require.NoError(t, err)
+
+			err = reader.SetLocalDescription(offer)
+			require.NoError(t, err)
+
+			answer, err := pub.CreateFullAnswer(&offer, false)
+			require.NoError(t, err)
+
+			err = reader.SetRemoteDescription(*answer)
+			require.NoError(t, err)
+
+			err = pub.WaitUntilConnected(10 * time.Second)
+			require.NoError(t, err)
+
+			ntp := time.Date(2026, 3, 4, 5, 6, 7, 500000000, time.UTC)
+
+			err = pub.OutboundTracks[0].WriteRTPWithNTP(&rtp.Packet{
+				Version:        2,
+				Marker:         true,
+				PayloadType:    96,
+				SequenceNumber: 1123,
+				Timestamp:      45343,
+				SSRC:           563424,
+				Payload:        []byte{5, 2},
+			}, ntp)
+			require.NoError(t, err)
+
+			id := <-extID
+			pkt := <-recv
+
+			if ca == "offered" {
+				require.NotZero(t, id)
+
+				var ext rtp.AbsCaptureTimeExtension
+				err = ext.Unmarshal(pkt.GetExtension(id))
+				require.NoError(t, err)
+				require.WithinDuration(t, ntp, ext.CaptureTime(), time.Microsecond)
+			} else {
+				require.Zero(t, id)
+			}
+		})
+	}
+}
+
 // test that an audio codec is present regardless of the fact that an audio track is.
 func TestPeerConnectionFallbackCodecs(t *testing.T) {
 	pc1 := &PeerConnection{

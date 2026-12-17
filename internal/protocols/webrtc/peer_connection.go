@@ -23,8 +23,9 @@ import (
 )
 
 const (
-	webrtcStreamID   = "mediamtx"
-	twccExtensionURI = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01"
+	webrtcStreamID             = "mediamtx"
+	twccExtensionURI           = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01"
+	absCaptureTimeExtensionURI = "http://www.webrtc.org/experiments/rtp-hdrext/abs-capture-time"
 )
 
 func interfaceIPs(interfaceList []string, excludeList []string) ([]string, error) {
@@ -122,6 +123,16 @@ func registerInterceptors(
 	err = webrtc.ConfigureTWCCSender(mediaEngine, interceptorRegistry)
 	if err != nil {
 		return err
+	}
+
+	for _, typ := range []webrtc.RTPCodecType{webrtc.RTPCodecTypeVideo, webrtc.RTPCodecTypeAudio} {
+		err = mediaEngine.RegisterHeaderExtension(
+			webrtc.RTPHeaderExtensionCapability{URI: absCaptureTimeExtensionURI},
+			typ,
+			webrtc.RTPTransceiverDirectionSendonly)
+		if err != nil {
+			return err
+		}
 	}
 
 	interceptorRegistry.Add(&statsInterceptorFactory{
