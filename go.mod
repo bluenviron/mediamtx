@@ -106,4 +106,4 @@ require (
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )
 
-replace github.com/bluenviron/gortsplib/v5 => github.com/poeggi/gortsplib/v5 v5.0.0-20261215063635-d3d780041a52
+replace github.com/bluenviron/gortsplib/v5 => github.com/poeggi/gortsplib/v5 v5.0.0-20261219081042-c34df11c1a25

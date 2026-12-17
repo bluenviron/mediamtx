@@ -198,8 +198,8 @@ github.com/pjbgf/sha1cd v0.8.0/go.mod h1:pKR5Li+qTCo+ebqITZfwPlJGoCFCvSO00qxjbNt
 github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
 github.com/pkg/errors v0.9.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINEl0=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/poeggi/gortsplib/v5 v5.0.0-20261215063635-d3d780041a52 h1:eQcwFXZ/IAE20LbSsDHMUu+LLWQuX7Uph8nGnm+4/54=
-github.com/poeggi/gortsplib/v5 v5.0.0-20261215063635-d3d780041a52/go.mod h1:PJo6nMXTEymg/lslIsSwnlFllkJYkfdr/q3zGCs3iJc=
+github.com/poeggi/gortsplib/v5 v5.0.0-20261219081042-c34df11c1a25 h1:cGNAC80aEBQ9xsK1plF/lXMMIuA+0uv3O4PNtd//eUQ=
+github.com/poeggi/gortsplib/v5 v5.0.0-20261219081042-c34df11c1a25/go.mod h1:PJo6nMXTEymg/lslIsSwnlFllkJYkfdr/q3zGCs3iJc=
 github.com/quic-go/go-ossfuzz-seeds v0.1.0 h1:APacT+iIaNF6fd8AGEiN3bT/Jtkd2jz4v4TzM7MFjy0=
 github.com/quic-go/go-ossfuzz-seeds v0.1.0/go.mod h1:3IOHRbJIc+L6YKMwfDtJAM9Vj9k0YY4muhuyUYk5tbk=
 github.com/quic-go/qpack v0.6.0 h1:g7W+BMYynC1LbYLSqRt8PBg5Tgwxn214ZZR34VIOjz8=
