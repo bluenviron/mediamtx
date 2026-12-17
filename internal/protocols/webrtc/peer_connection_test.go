@@ -5,7 +5,6 @@ import (
 	"net"
 	"regexp"
 	"sort"
-	"strings"
 	"testing"
 	"time"
 
@@ -181,14 +180,16 @@ func TestPeerConnectionCandidates(t *testing.T) {
 			answer, err := pc.CreateFullAnswer(&offer, false)
 			require.NoError(t, err)
 
-			n := len(regexp.MustCompile("(?m)^a=candidate:.+? udp .+? typ host").FindAllString(answer.SDP, -1))
+			// the loopback interface can have additional addresses, for instance on WSL.
+			n := len(regexp.MustCompile("(?m)^a=candidate:.+? udp .+? 127.0.0.1 .+? typ host").FindAllString(answer.SDP, -1))
 			if ca == "udp" || ca == "udp random" || ca == "udp+stun" || ca == "udp random+stun" {
 				require.Equal(t, 2, n)
 			} else {
 				require.Equal(t, 0, n)
 			}
 
-			n = len(regexp.MustCompile("(?m)^a=candidate:.+? tcp .+? typ host tcptype passive").FindAllString(answer.SDP, -1))
+			n = len(regexp.MustCompile("(?m)^a=candidate:.+? tcp .+? 127.0.0.1 .+? typ host tcptype passive").
+				FindAllString(answer.SDP, -1))
 			if ca == "tcp" {
 				require.Equal(t, 2, n)
 			} else {
@@ -353,7 +354,9 @@ func TestPeerConnectionConnectivity(t *testing.T) {
 				answer, err := serverPC.CreateFullAnswer(offer, false)
 				require.NoError(t, err)
 
-				require.Equal(t, 2, strings.Count(answer.SDP, "a=candidate:"))
+				n := len(regexp.MustCompile("(?m)^a=candidate:.+?( 127.0.0.1 .+? typ host| typ srflx)").
+					FindAllString(answer.SDP, -1))
+				require.Equal(t, 2, n)
 
 				err = clientPC.SetAnswer(answer)
 				require.NoError(t, err)
