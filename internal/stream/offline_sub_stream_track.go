@@ -82,22 +82,24 @@ func (t *offlineSubStreamTrack) initialize() {
 func (t *offlineSubStreamTrack) run() {
 	defer t.wg.Done()
 
+	if t.fileBytes != nil {
+		err := t.runFile(bytes.NewReader(t.fileBytes), t.pos)
+		if err != nil {
+			panic(err)
+		}
+		return
+	}
+
 	if t.file != "" {
-		if t.fileBytes != nil {
-			err := t.runFile(bytes.NewReader(t.fileBytes), t.pos)
-			if err != nil {
-				panic(err)
-			}
-		} else {
-			f, err := os.Open(t.file)
-			if err != nil {
-				panic(err)
-			}
-			defer f.Close()
-			err = t.runFile(f, t.pos)
-			if err != nil {
-				panic(err)
-			}
+		f, err := os.Open(t.file)
+		if err != nil {
+			panic(err)
+		}
+		defer f.Close()
+
+		err = t.runFile(f, t.pos)
+		if err != nil {
+			panic(err)
 		}
 		return
 	}
