@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -130,31 +131,30 @@ func lastFrameDuration(medias map[*description.Media]*streamMedia) time.Duration
 	return d
 }
 
-func (ss *SubStream) hasVideo() bool {
-	for _, m := range ss.InDesc.Medias {
-		if m.Type == description.MediaTypeVideo {
-			return true
-		}
-	}
-	return false
+type pendingActivation struct {
+	subStream *SubStream
+	deadline  time.Time
 }
 
-// isActivationPoint checks whether a pending activation can take place with this unit.
-func (ss *SubStream) isActivationPoint(inMedia *description.Media, inFormat format.Format, u *unit.Unit) bool {
-	if time.Now().UnixNano() >= ss.activationDeadline.Load() {
+// isReached checks whether the activation can take place with this unit.
+func (p *pendingActivation) isReached(inMedia *description.Media, inFormat format.Format, u *unit.Unit) bool {
+	if !time.Now().Before(p.deadline) {
 		return true
 	}
 
-	if !ss.hasVideo() {
-		return true
+	if inMedia.Type == description.MediaTypeVideo {
+		return isKeyframeStart(inFormat, u)
 	}
 
-	return inMedia.Type == description.MediaTypeVideo && isKeyframeStart(inFormat, u)
+	// without video, any unit is fine.
+	return !slices.ContainsFunc(p.subStream.InDesc.Medias, func(m *description.Media) bool {
+		return m.Type == description.MediaTypeVideo
+	})
 }
 
-func (ss *SubStream) activateIfPending() {
+func (ss *SubStream) activate(p *pendingActivation) {
 	ss.Stream.mutex.Lock()
-	activated := !ss.closed && ss.pendingActivation.CompareAndSwap(true, false)
+	activated := ss.Stream.pendingActivation.CompareAndSwap(p, nil)
 	if activated {
 		ss.Stream.subStream = ss
 
@@ -169,22 +169,14 @@ func (ss *SubStream) activateIfPending() {
 }
 
 // ScheduleActivation makes the SubStream active on the next keyframe,
-// or on the next unit after maxWait. It does nothing if the SubStream is active.
+// or on the next unit after maxWait. It replaces any other pending activation.
 func (ss *SubStream) ScheduleActivation(maxWait time.Duration) {
 	ss.Stream.mutex.Lock()
 	defer ss.Stream.mutex.Unlock()
 
-	if ss.Stream.subStream == ss || ss.closed {
-		return
+	if ss.Stream.subStream != ss {
+		ss.Stream.pendingActivation.Store(&pendingActivation{subStream: ss, deadline: time.Now().Add(maxWait)})
 	}
-
-	ss.activationDeadline.Store(time.Now().Add(maxWait).UnixNano())
-	ss.pendingActivation.Store(true)
-}
-
-// CancelActivation cancels a pending ScheduleActivation.
-func (ss *SubStream) CancelActivation() {
-	ss.pendingActivation.Store(false)
 }
 
 // Close stops the SubStream from writing and from becoming active.
@@ -192,6 +184,10 @@ func (ss *SubStream) Close() {
 	ss.Stream.mutex.Lock()
 	defer ss.Stream.mutex.Unlock()
 
-	ss.closed = true
-	ss.pendingActivation.Store(false)
+	if p := ss.Stream.pendingActivation.Load(); p != nil && p.subStream == ss {
+		ss.Stream.pendingActivation.Store(nil)
+	}
+	if ss.Stream.subStream == ss {
+		ss.Stream.subStream = nil
+	}
 }

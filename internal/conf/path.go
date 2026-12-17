@@ -914,6 +914,10 @@ func (pconf *Path) validateDefaults(conf *Conf) error {
 		return err
 	}
 
+	if err := checkURLNotRedacted(pconf.FallbackSource); err != nil {
+		return fmt.Errorf("'fallbackSource' %w", err)
+	}
+
 	// Authentication (deprecated)
 
 	if pconf.PublishPass != nil {
@@ -1010,8 +1014,8 @@ func (pconf *Path) validate(
 		if pconf.RunOnDemand != "" || pconf.RunOnUnDemand != "" {
 			return fmt.Errorf("'runOnDemand' and 'runOnUnDemand' cannot be used with 'fallbackSource'")
 		}
-		if _, err := validateURL(pconf.FallbackSource); err != nil {
-			return fmt.Errorf("invalid 'fallbackSource': %w", err)
+		if !strings.Contains(pconf.FallbackSource, "://") {
+			return fmt.Errorf("'fallbackSource' must be a URL")
 		}
 
 		fallback := *pconf
