@@ -895,6 +895,13 @@ func TestConfErrors(t *testing.T) {
 			`invalid 'fallbackSource': 'source': unsupported source type`,
 		},
 		{
+			"fallback source that is not a URL",
+			"paths:\n" +
+				"  my_path:\n" +
+				"    fallbackSource: publisher",
+			`'fallbackSource' must be a URL`,
+		},
+		{
 			"fallback source with run on demand",
 			"paths:\n" +
 				"  my_path:\n" +

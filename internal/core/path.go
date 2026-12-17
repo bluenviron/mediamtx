@@ -310,11 +310,9 @@ func (pa *path) run() {
 		}
 	}
 
-	if pa.conf.Source == "redirect" {
-		pa.source = &sourceRedirect{}
-	} else if pa.conf.HasStaticSource() {
-		pa.source = &staticsources.Handler{
-			Conf:               pa.conf,
+	newHandler := func(cnf *conf.Path) *staticsources.Handler {
+		return &staticsources.Handler{
+			Conf:               cnf,
 			LogLevel:           pa.logLevel,
 			DumpPackets:        pa.dumpPackets,
 			ReadTimeout:        pa.readTimeout,
@@ -329,6 +327,12 @@ func (pa *path) run() {
 			PathManager:        pa.parent,
 			Parent:             pa,
 		}
+	}
+
+	if pa.conf.Source == "redirect" {
+		pa.source = &sourceRedirect{}
+	} else if pa.conf.HasStaticSource() {
+		pa.source = newHandler(pa.conf)
 		pa.source.(*staticsources.Handler).Initialize()
 
 		if !pa.conf.SourceOnDemand {
@@ -341,22 +345,8 @@ func (pa *path) run() {
 		fallbackConf.Source = pa.conf.FallbackSource
 		// packets are not held back until the first sender report; the stream estimates their time.
 		fallbackConf.UseAbsoluteTimestamp = false
-		pa.fallbackHandler = &staticsources.Handler{
-			Conf:               &fallbackConf,
-			LogLevel:           pa.logLevel,
-			DumpPackets:        pa.dumpPackets,
-			ReadTimeout:        pa.readTimeout,
-			WriteTimeout:       pa.writeTimeout,
-			WriteQueueSize:     pa.writeQueueSize,
-			UDPReadBufferSize:  pa.udpReadBufferSize,
-			UDPWriteBufferSize: pa.udpWriteBufferSize,
-			UDPMaxPayloadSize:  pa.udpMaxPayloadSize,
-			RTSPEncryption:     pa.rtspEncryption,
-			SupportsIPv6:       pa.supportsIPv6,
-			Matches:            pa.matches,
-			PathManager:        pa.parent,
-			Parent:             &fallbackHandlerParent{pa: pa},
-		}
+		pa.fallbackHandler = newHandler(&fallbackConf)
+		pa.fallbackHandler.Parent = &fallbackHandlerParent{pa: pa}
 		pa.fallbackHandler.Initialize()
 
 		// there is no publisher yet, so the fallback is needed in both modes.
@@ -671,7 +661,6 @@ func (pa *path) doFallbackSourceSetReady(req defs.PathSourceStaticSetReadyReq) {
 		Stream:        pa.stream,
 		InDesc:        req.Desc,
 		UseRTPPackets: req.UseRTPPackets,
-		Standby:       true,
 	}
 	err := ss.Initialize()
 	if err != nil {
@@ -709,18 +698,6 @@ func (pa *path) addPrimary(ss *stream.SubStream) {
 	pa.primarySubStream = ss
 	pa.fallbackStartTimer.Stop()
 
-	if !ss.Standby {
-		if pa.conf.FallbackSourceMode == "ondemand" && pa.fallbackHandlerRunning {
-			pa.stopFallback("primary publisher connected")
-		}
-		return
-	}
-
-	// the fallback keeps playing until the primary reaches a keyframe.
-	if pa.fallbackSubStream != nil {
-		pa.fallbackSubStream.CancelActivation()
-	}
-
 	if pa.conf.FallbackSourceMode == "ondemand" {
 		ss.OnActivated = func() {
 			go func() {
@@ -732,21 +709,18 @@ func (pa *path) addPrimary(ss *stream.SubStream) {
 		}
 	}
 
+	// the fallback keeps playing until the primary reaches a keyframe.
 	ss.ScheduleActivation(primaryKeyframeMaxWait)
 	pa.Log(logger.Info, "primary publisher connected, activating on next keyframe")
 }
 
 func (pa *path) doPrimaryActivated(ss *stream.SubStream) {
-	if ss == pa.primarySubStream && pa.fallbackHandlerRunning {
+	if ss == pa.primarySubStream {
 		pa.stopFallback("primary publisher is active")
 	}
 }
 
 func (pa *path) doFallbackStartTimer() {
-	if pa.source != nil || pa.fallbackSubStream != nil || pa.stream == nil {
-		return
-	}
-
 	pa.Log(logger.Warn, "fallback source did not connect in time")
 	pa.setNotAvailable()
 }
@@ -829,9 +803,7 @@ func (pa *path) doAddPublisher(req defs.PathAddPublisherReq) {
 	}
 
 	// with a fallback source, a stream may exist already and the publisher joins it.
-	swap := pa.conf.HasFallbackSource() && pa.stream != nil
-
-	if !pa.conf.AlwaysAvailable && !swap {
+	if !pa.conf.AlwaysAvailable && (!pa.conf.HasFallbackSource() || pa.stream == nil) {
 		err := pa.setAvailable(req.Author, req.AccessRequest.Query, req.Desc, req.ReplaceNTP)
 		if err != nil {
 			req.Res <- defs.PathAddPublisherRes{Err: err}
@@ -842,10 +814,9 @@ func (pa *path) doAddPublisher(req defs.PathAddPublisherReq) {
 	subStream := &stream.SubStream{
 		Stream:        pa.stream,
 		UseRTPPackets: req.UseRTPPackets,
-		Standby:       swap,
 	}
 
-	if pa.conf.AlwaysAvailable || swap {
+	if pa.conf.AlwaysAvailable || pa.conf.HasFallbackSource() {
 		subStream.InDesc = req.Desc
 	}
 
@@ -1335,10 +1306,8 @@ func (pa *path) executeRemovePublisher() {
 	if pa.conf.HasFallbackSource() {
 		pa.source = nil
 
-		if pa.primarySubStream != nil {
-			pa.primarySubStream.Close()
-			pa.primarySubStream = nil
-		}
+		pa.primarySubStream.Close()
+		pa.primarySubStream = nil
 
 		switch {
 		case pa.fallbackSubStream != nil:
@@ -1350,8 +1319,7 @@ func (pa *path) executeRemovePublisher() {
 				pa.fallbackHandler.Start(false, "")
 				pa.fallbackHandlerRunning = true
 			}
-			pa.fallbackStartTimer.Stop()
-			pa.fallbackStartTimer = time.NewTimer(fallbackConnectTimeout)
+			pa.fallbackStartTimer.Reset(fallbackConnectTimeout)
 			pa.Log(logger.Info, "primary publisher dropped, starting fallback source")
 
 		default:

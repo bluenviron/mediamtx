@@ -72,6 +72,7 @@ func redactForwardDest(dest conf.ForwardDest) conf.ForwardDest {
 
 func redactPath(p *conf.Path) {
 	p.Source = redactURL(p.Source)
+	p.FallbackSource = redactURL(p.FallbackSource)
 
 	p.SRTReadPassphrase = redactSecretString(p.SRTReadPassphrase)
 	p.SRTPublishPassphrase = redactSecretString(p.SRTPublishPassphrase)
@@ -172,6 +173,7 @@ func restoreRedactedPathValues(values any, old *conf.Path) {
 	rv := reflect.ValueOf(values).Elem()
 
 	restoreURLField(rv, "Source", old.Source)
+	restoreURLField(rv, "FallbackSource", old.FallbackSource)
 	restoreStringField(rv, "SRTReadPassphrase", old.SRTReadPassphrase)
 	restoreStringField(rv, "SRTPublishPassphrase", old.SRTPublishPassphrase)
 	restoreStringField(rv, "WHEPBearerToken", old.WHEPBearerToken)
