@@ -175,6 +175,41 @@ func TestUnmarshalTypeOverflow(t *testing.T) {
 	require.ErrorContains(t, err, "parameter type overflow")
 }
 
+func TestExpires(t *testing.T) {
+	for _, ver := range version.List {
+		t.Run(ver.String(), func(t *testing.T) {
+			encoded := []byte{0x08, 0x81, 0x00}
+			if ver == version.Draft16 {
+				encoded = []byte{0x08, 0x41, 0x00}
+			}
+
+			for _, ca := range []struct {
+				value   uint64
+				encoded []byte
+			}{
+				{0, []byte{0x08, 0x00}},
+				{256, encoded},
+			} {
+				var params parameter.Parameters
+				n, err := params.Unmarshal(1, ca.encoded, ver)
+				require.NoError(t, err)
+				require.Equal(t, len(ca.encoded), n)
+				require.Equal(t, parameter.Parameters{&parameter.Expires{Value: ca.value}}, params)
+
+				buf := make([]byte, params.MarshalSize(ver))
+				n, err = params.MarshalTo(buf, ver)
+				require.NoError(t, err)
+				require.Equal(t, len(buf), n)
+				require.Equal(t, ca.encoded, buf)
+			}
+
+			var params parameter.Parameters
+			_, err := params.Unmarshal(1, encoded[:2], ver)
+			require.Error(t, err)
+		})
+	}
+}
+
 func FuzzUnmarshal(f *testing.F) {
 	for _, ca := range cases {
 		f.Add(ca.count, ca.enc)
