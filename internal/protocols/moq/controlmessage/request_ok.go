@@ -1,6 +1,9 @@
-package controlmessage //nolint:dupl
+//nolint:dupl
+package controlmessage
 
 import (
+	"fmt"
+
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/parameter"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
@@ -16,12 +19,23 @@ const typeRequestOk varint.Varint = 0x07
 // - draft-18/19/20, section 10.5
 // - draft-21/22, section 9.3
 type RequestOk struct {
-	RequestID       uint64 // draft-16 only
-	Parameters      parameter.Parameters
+	// draft-16 only
+	RequestID uint64
+
+	// Supported parameters:
+	//   - LargestObject
+	//   - Expires (since draft-17)
+	//   - SubscriberPriority (draft-18/19 only)
+	//   - GroupOrder (draft-18 only)
+	//   - LocationFilter (draft-19 only)
+	//   - SubgroupFilter (draft-19 only)
+	//   - ObjectIDFilter (draft-19 only)
+	//   - PriorityFilter (draft-19 only)
+	//   - ObjectPropertyFilter (draft-19 only)
+	Parameters parameter.Parameters
+
 	TrackProperties property.Properties
 }
-
-func (*RequestOk) isMessage() {}
 
 func (RequestOk) String() string {
 	return "REQUEST_OK"
@@ -51,6 +65,29 @@ func (m *RequestOk) unmarshal(buf []byte, ver version.Version) error {
 		return err
 	}
 	buf = buf[consumed:]
+
+	if ver != version.Draft16 {
+		for _, p := range m.Parameters {
+			switch p.(type) {
+			case *parameter.Expires, *parameter.LargestObject:
+				continue
+			case *parameter.SubscriberPriority:
+				if ver == version.Draft18 || ver == version.Draft19 {
+					continue
+				}
+			case *parameter.GroupOrder:
+				if ver == version.Draft18 {
+					continue
+				}
+			case *parameter.LocationFilter, *parameter.SubgroupFilter, *parameter.ObjectIDFilter,
+				*parameter.PriorityFilter, *parameter.ObjectPropertyFilter:
+				if ver == version.Draft19 {
+					continue
+				}
+			}
+			return fmt.Errorf("parameter %T is not allowed in REQUEST_OK", p)
+		}
+	}
 
 	return m.TrackProperties.Unmarshal(buf, ver)
 }

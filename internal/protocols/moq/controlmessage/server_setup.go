@@ -11,8 +11,6 @@ const typeServerSetup varint.Varint = 0x21
 // spec: draft-16, section 9.3
 type ServerSetup Setup
 
-func (*ServerSetup) isMessage() {}
-
 func (m ServerSetup) String() string {
 	return "SERVER_SETUP path=" + m.Path + " authority=" + m.Authority
 }

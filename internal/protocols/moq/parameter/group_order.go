@@ -49,10 +49,6 @@ func (p *GroupOrder) unmarshal(buf []byte, ver version.Version) (int, error) {
 func (p GroupOrder) marshalSize(_ version.Version) int { return 1 }
 
 func (p GroupOrder) marshalTo(buf []byte, ver version.Version) (int, error) {
-	if p.Value != 1 && p.Value != 2 {
-		return 0, fmt.Errorf("invalid group order")
-	}
-
 	if ver == version.Draft16 {
 		return varint.Varint(p.Value).MarshalTo(buf, ver)
 	}

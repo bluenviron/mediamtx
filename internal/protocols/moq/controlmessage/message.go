@@ -20,7 +20,6 @@ type Message interface {
 	Marshal(ver version.Version) ([]byte, error)
 	String() string
 
-	isMessage()
 	unmarshal(buf []byte, ver version.Version) error
 }
 

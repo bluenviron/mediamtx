@@ -9,13 +9,13 @@ import (
 
 const typeFillParameters = 0x23
 
-// FillParameters carries parameters for a fill fetch stream.
+// FillParameters carries parameters for a fill fetch stream (since draft-20).
 // spec:
 // - draft-20, section 10.2.15
 // - draft-21, section 9.20.16
 // - draft-22, section 9.20.15
 type FillParameters struct {
-	// Parameters may contain only these types:
+	// Supported parameters:
 	//   - FillTimeout
 	//   - SubscriberPriority
 	//   - LocationFilter

@@ -3,6 +3,7 @@ package controlmessage_test
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,12 +15,14 @@ import (
 )
 
 var cases = []struct {
-	name string
-	enc  []byte
-	dec  controlmessage.Message
+	name     string
+	versions []version.Version
+	enc      []byte
+	dec      controlmessage.Message
 }{
 	{
-		name: "draft-16 client setup",
+		name:     "draft-16 client setup",
+		versions: []version.Version{version.Draft16},
 		enc: []byte{
 			0x20,       // type 0x20
 			0x00, 0x01, // length = 1
@@ -28,7 +31,8 @@ var cases = []struct {
 		dec: &controlmessage.ClientSetup{},
 	},
 	{
-		name: "draft-16 client setup with path and authority",
+		name:     "draft-16 client setup with path and authority",
+		versions: []version.Version{version.Draft16},
 		enc: []byte{
 			0x20,       // type 0x20
 			0x00, 0x0a, // length = 10
@@ -43,7 +47,8 @@ var cases = []struct {
 		dec: &controlmessage.ClientSetup{Path: "/foo", Authority: "a"},
 	},
 	{
-		name: "draft-16 server setup",
+		name:     "draft-16 server setup",
+		versions: []version.Version{version.Draft16},
 		enc: []byte{
 			0x21,       // type 0x21
 			0x00, 0x01, // length = 1
@@ -52,7 +57,8 @@ var cases = []struct {
 		dec: &controlmessage.ServerSetup{},
 	},
 	{
-		name: "setup",
+		name:     "setup",
+		versions: []version.Version{version.Draft19},
 		enc: []byte{
 			0xAF, 0x00, // type 0x2F00 (2-byte varint)
 			0x00, 0x00, // length = 0
@@ -60,7 +66,8 @@ var cases = []struct {
 		dec: &controlmessage.Setup{},
 	},
 	{
-		name: "setup with path",
+		name:     "setup with path",
+		versions: []version.Version{version.Draft19},
 		enc: []byte{
 			0xAF, 0x00, // type 0x2F00 (2-byte varint)
 			0x00, 0x06, // length = 6
@@ -73,7 +80,8 @@ var cases = []struct {
 		},
 	},
 	{
-		name: "setup with path and authority",
+		name:     "setup with path and authority",
+		versions: []version.Version{version.Draft19},
 		enc: []byte{
 			0xAF, 0x00, // type 0x2F00 (2-byte varint)
 			0x00, 0x11, // length = 17
@@ -90,7 +98,8 @@ var cases = []struct {
 		},
 	},
 	{
-		name: "subscribe",
+		name:     "subscribe",
+		versions: []version.Version{version.Draft19},
 		enc: []byte{
 			0x03,       // type 0x03
 			0x00, 0x0B, // length = 11
@@ -107,7 +116,8 @@ var cases = []struct {
 		},
 	},
 	{
-		name: "subscribe with params",
+		name:     "subscribe with params",
+		versions: []version.Version{version.Draft19},
 		enc: []byte{
 			0x03,       // type 0x03
 			0x00, 0x15, // length = 21
@@ -136,19 +146,21 @@ var cases = []struct {
 		},
 	},
 	{
-		name: "subscribe_ok",
+		name:     "subscribe_ok",
+		versions: []version.Version{version.Draft17, version.Draft19, version.Draft22},
 		enc: []byte{
 			0x04,       // type 0x04
 			0x00, 0x02, // length = 2
 			0x01, // TrackAlias = 1
 			0x00, // Number of Parameters = 0
 		},
-		dec: &controlmessage.SubscribeOk{
-			TrackAlias: 1,
-		},
+		dec: &controlmessage.SubscribeOk{TrackAlias: 1},
 	},
 	{
 		name: "subscribe_ok with expires and largest object",
+		versions: []version.Version{
+			version.Draft17, version.Draft18, version.Draft19, version.Draft20, version.Draft21, version.Draft22,
+		},
 		enc: []byte{
 			0x04,       // type 0x04
 			0x00, 0x08, // length = 8
@@ -166,7 +178,8 @@ var cases = []struct {
 		},
 	},
 	{
-		name: "request_error",
+		name:     "request_error",
+		versions: []version.Version{version.Draft17, version.Draft19, version.Draft22},
 		enc: []byte{
 			0x05,       // type 0x05
 			0x00, 0x06, // length = 6
@@ -174,13 +187,11 @@ var cases = []struct {
 			0x00,                   // retryInterval = 0 (ignored)
 			0x03, 0x66, 0x6F, 0x6F, // Reason = "foo"
 		},
-		dec: &controlmessage.RequestError{
-			Code:   1,
-			Reason: "foo",
-		},
+		dec: &controlmessage.RequestError{Code: controlmessage.RequestErrorCodeUnauthorized, Reason: "foo"},
 	},
 	{
-		name: "publish_ok",
+		name:     "publish_ok",
+		versions: []version.Version{version.Draft17, version.Draft19, version.Draft22},
 		enc: []byte{
 			0x1E,       // type 0x1E
 			0x00, 0x01, // length = 1
@@ -189,7 +200,8 @@ var cases = []struct {
 		dec: &controlmessage.PublishOk{},
 	},
 	{
-		name: "request_ok",
+		name:     "request_ok",
+		versions: []version.Version{version.Draft17, version.Draft19, version.Draft22},
 		enc: []byte{
 			0x07,       // type 0x07
 			0x00, 0x01, // length = 1
@@ -198,7 +210,8 @@ var cases = []struct {
 		dec: &controlmessage.RequestOk{},
 	},
 	{
-		name: "publish",
+		name:     "publish",
+		versions: []version.Version{version.Draft19},
 		enc: []byte{
 			0x1D,       // type 0x1D
 			0x00, 0x0C, // length = 12
@@ -217,7 +230,8 @@ var cases = []struct {
 		},
 	},
 	{
-		name: "publish with parameters",
+		name:     "publish with parameters",
+		versions: []version.Version{version.Draft19},
 		enc: []byte{
 			0x1D,       // type 0x1D
 			0x00, 0x16, // length = 22
@@ -247,44 +261,255 @@ var cases = []struct {
 			},
 		},
 	},
+	{
+		name:     "publish_state_notify",
+		versions: []version.Version{version.Draft19, version.Draft20, version.Draft21, version.Draft22},
+		enc:      []byte{0x22, 0x00, 0x01, 0x00},
+		dec:      &controlmessage.PublishStateNotify{},
+	},
+	{
+		name:     "subscribe with include properties",
+		versions: []version.Version{version.Draft20, version.Draft21, version.Draft22},
+		enc:      []byte{0x03, 0x00, 0x06, 0x01, 0x00, 0x00, 0x01, 0x35, 0x00},
+		dec: &controlmessage.Subscribe{
+			RequestID:  1,
+			Namespace:  namespace.Namespace{},
+			Parameters: parameter.Parameters{&parameter.IncludeProperties{Value: false}},
+		},
+	},
+	{
+		name:     "subscribe_ok with request ID",
+		versions: []version.Version{version.Draft16},
+		enc:      []byte{0x04, 0x00, 0x03, 0x02, 0x01, 0x00},
+		dec:      &controlmessage.SubscribeOk{RequestID: 2, TrackAlias: 1},
+	},
+	{
+		name:     "request_error with request ID",
+		versions: []version.Version{version.Draft16},
+		enc:      []byte{0x05, 0x00, 0x07, 0x02, 0x01, 0x00, 0x03, 'f', 'o', 'o'},
+		dec: &controlmessage.RequestError{
+			RequestID: 2,
+			Code:      controlmessage.RequestErrorCodeUnauthorized,
+			Reason:    "foo",
+		},
+	},
+	{
+		name:     "publish_ok with request ID",
+		versions: []version.Version{version.Draft16},
+		enc:      []byte{0x1e, 0x00, 0x02, 0x02, 0x00},
+		dec:      &controlmessage.PublishOk{RequestID: 2},
+	},
+	{
+		name:     "request_ok with request ID",
+		versions: []version.Version{version.Draft16},
+		enc:      []byte{0x07, 0x00, 0x02, 0x02, 0x00},
+		dec:      &controlmessage.RequestOk{RequestID: 2},
+	},
+	{
+		name:     "subscribe with required request ID delta",
+		versions: []version.Version{version.Draft17},
+		enc:      []byte{0x03, 0x00, 0x06, 0x04, 0x01, 0x00, 0x01, 'a', 0x00},
+		dec: &controlmessage.Subscribe{
+			RequestID:              4,
+			RequiredRequestIDDelta: 1,
+			Namespace:              namespace.Namespace{},
+			TrackName:              "a",
+		},
+	},
+	{
+		name:     "subscribe without required request ID delta",
+		versions: []version.Version{version.Draft16, version.Draft18, version.Draft22},
+		enc:      []byte{0x03, 0x00, 0x05, 0x04, 0x00, 0x01, 'a', 0x00},
+		dec:      &controlmessage.Subscribe{RequestID: 4, Namespace: namespace.Namespace{}, TrackName: "a"},
+	},
+	{
+		name:     "publish with required request ID delta",
+		versions: []version.Version{version.Draft17},
+		enc:      []byte{0x1d, 0x00, 0x07, 0x04, 0x01, 0x00, 0x01, 'a', 0x07, 0x00},
+		dec: &controlmessage.Publish{
+			RequestID:              4,
+			RequiredRequestIDDelta: 1,
+			Namespace:              namespace.Namespace{},
+			TrackName:              "a",
+			TrackAlias:             7,
+		},
+	},
+	{
+		name:     "publish without required request ID delta",
+		versions: []version.Version{version.Draft16, version.Draft18, version.Draft22},
+		enc:      []byte{0x1d, 0x00, 0x06, 0x04, 0x00, 0x01, 'a', 0x07, 0x00},
+		dec:      &controlmessage.Publish{RequestID: 4, Namespace: namespace.Namespace{}, TrackName: "a", TrackAlias: 7},
+	},
+	{
+		name:     "subscribe with multi-byte request ID",
+		versions: []version.Version{version.Draft16},
+		enc:      []byte{0x03, 0x00, 0x05, 0x40, 0xc8, 0x00, 0x00, 0x00},
+		dec:      &controlmessage.Subscribe{RequestID: 200, Namespace: namespace.Namespace{}},
+	},
+	{
+		name:     "subscribe with multi-byte request ID",
+		versions: []version.Version{version.Draft17},
+		enc:      []byte{0x03, 0x00, 0x06, 0x80, 0xc8, 0x00, 0x00, 0x00, 0x00},
+		dec:      &controlmessage.Subscribe{RequestID: 200, Namespace: namespace.Namespace{}},
+	},
+	{
+		name:     "subscribe with multi-byte request ID",
+		versions: []version.Version{version.Draft22},
+		enc:      []byte{0x03, 0x00, 0x05, 0x80, 0xc8, 0x00, 0x00, 0x00},
+		dec:      &controlmessage.Subscribe{RequestID: 200, Namespace: namespace.Namespace{}},
+	},
+	{
+		name:     "subscribe_ok with expires and largest object",
+		versions: []version.Version{version.Draft16},
+		enc:      []byte{0x04, 0x00, 0x0a, 0x00, 0x01, 0x02, 0x08, 0x41, 0x00, 0x01, 0x02, 0x05, 0x00},
+		dec: &controlmessage.SubscribeOk{
+			TrackAlias: 1,
+			Parameters: parameter.Parameters{
+				&parameter.Expires{Value: 256},
+				&parameter.LargestObject{Group: 5},
+			},
+		},
+	},
+	{
+		name:     "publish with expires",
+		versions: []version.Version{version.Draft16},
+		enc:      []byte{0x1d, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x01, 0x08, 0x41, 0x00},
+		dec: &controlmessage.Publish{
+			Namespace:  namespace.Namespace{},
+			Parameters: parameter.Parameters{&parameter.Expires{Value: 256}},
+		},
+	},
+	{
+		name:     "publish with expires",
+		versions: []version.Version{version.Draft17},
+		enc:      []byte{0x1d, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x08, 0x81, 0x00},
+		dec: &controlmessage.Publish{
+			Namespace:  namespace.Namespace{},
+			Parameters: parameter.Parameters{&parameter.Expires{Value: 256}},
+		},
+	},
+	{
+		name:     "publish with expires",
+		versions: []version.Version{version.Draft18, version.Draft19, version.Draft20, version.Draft21, version.Draft22},
+		enc:      []byte{0x1d, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x01, 0x08, 0x81, 0x00},
+		dec: &controlmessage.Publish{
+			Namespace:  namespace.Namespace{},
+			Parameters: parameter.Parameters{&parameter.Expires{Value: 256}},
+		},
+	},
+	{
+		name:     "subscribe with group order and priority",
+		versions: []version.Version{version.Draft17},
+		enc:      []byte{0x03, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x02, 0x20, 0x80, 0x02, 0x01},
+		dec: &controlmessage.Subscribe{
+			Namespace:  namespace.Namespace{},
+			Parameters: parameter.Parameters{&parameter.SubscriberPriority{Value: 128}, &parameter.GroupOrder{Value: 1}},
+		},
+	},
+	{
+		name:     "subscribe with object filters",
+		versions: []version.Version{version.Draft19},
+		enc:      []byte{0x03, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x04, 0x25, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00},
+		dec: &controlmessage.Subscribe{
+			Namespace: namespace.Namespace{},
+			Parameters: parameter.Parameters{
+				&parameter.SubgroupFilter{},
+				&parameter.ObjectIDFilter{},
+				&parameter.PriorityFilter{},
+				&parameter.ObjectPropertyFilter{},
+			},
+		},
+	},
+	{
+		name:     "publish with location filter and largest object",
+		versions: []version.Version{version.Draft20},
+		enc:      []byte{0x1d, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x00, 0x02, 0x09, 0x05, 0x00, 0x18, 0x03, 0x03, 0x00, 0x00},
+		dec: &controlmessage.Publish{
+			Namespace: namespace.Namespace{},
+			Parameters: parameter.Parameters{
+				&parameter.LargestObject{Group: 5},
+				&parameter.LocationFilter{Fields: []uint64{3, 0, 0}},
+			},
+		},
+	},
+	{
+		name:     "publish with group order",
+		versions: []version.Version{version.Draft20},
+		enc:      []byte{0x1d, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x01, 0x22, 0x01},
+		dec: &controlmessage.Publish{
+			Namespace:  namespace.Namespace{},
+			Parameters: parameter.Parameters{&parameter.GroupOrder{Value: 1}},
+		},
+	},
+	{
+		name:     "publish_ok with expires and group order",
+		versions: []version.Version{version.Draft17},
+		enc:      []byte{0x1e, 0x00, 0x06, 0x02, 0x08, 0x81, 0x00, 0x1a, 0x01},
+		dec: &controlmessage.PublishOk{
+			Parameters: parameter.Parameters{&parameter.Expires{Value: 256}, &parameter.GroupOrder{Value: 1}},
+		},
+	},
+	{
+		name:     "request_ok with expires and largest object",
+		versions: []version.Version{version.Draft22},
+		enc:      []byte{0x07, 0x00, 0x07, 0x02, 0x08, 0x81, 0x00, 0x01, 0x05, 0x00},
+		dec: &controlmessage.RequestOk{
+			Parameters: parameter.Parameters{&parameter.Expires{Value: 256}, &parameter.LargestObject{Group: 5}},
+		},
+	},
+	{
+		name:     "request_ok with location filter",
+		versions: []version.Version{version.Draft19},
+		enc:      []byte{0x07, 0x00, 0x06, 0x01, 0x21, 0x03, 0x03, 0x00, 0x00},
+		dec: &controlmessage.RequestOk{
+			Parameters: parameter.Parameters{&parameter.LocationFilter{Fields: []uint64{3, 0, 0}}},
+		},
+	},
+	{
+		name:     "publish_state_notify with largest object and location filter",
+		versions: []version.Version{version.Draft22},
+		enc:      []byte{0x22, 0x00, 0x06, 0x02, 0x09, 0x05, 0x00, 0x18, 0x05},
+		dec: &controlmessage.PublishStateNotify{
+			Parameters: parameter.Parameters{&parameter.LargestObject{Group: 5}, &parameter.LocationFilter{Type: 5}},
+		},
+	},
+	{
+		name:     "subscribe_ok with misplaced authorization",
+		versions: []version.Version{version.Draft16},
+		enc: []byte{
+			0x04, 0x00, 0x10, // SUBSCRIBE_OK, length = 16
+			0x00, 0x01, 0x02, // Request ID, Track Alias, Number of Parameters
+			0x03, 0x07, 0x03, 0x01, 't', 'o', 'k', 'e', 'n', // AuthorizationToken
+			0x06, 0x02, 0x05, 0x00, // LargestObject
+		},
+		dec: &controlmessage.SubscribeOk{
+			TrackAlias: 1,
+			Parameters: parameter.Parameters{
+				&parameter.AuthorizationToken{
+					AliasType:  parameter.AuthorizationTokenAliasTypeUseValue,
+					TokenType:  1,
+					TokenValue: []byte("token"),
+				},
+				&parameter.LargestObject{Group: 5},
+			},
+		},
+	},
 }
 
 func TestUnmarshal(t *testing.T) {
 	for _, ca := range cases {
-		t.Run(ca.name, func(t *testing.T) {
-			m, err := controlmessage.Read(bytes.NewReader(ca.enc), version.Draft19)
-			require.NoError(t, err)
-			require.Equal(t, ca.dec, m)
-			marshaled1, err := m.Marshal(version.Draft19)
-			require.NoError(t, err)
-			require.NotEmpty(t, marshaled1)
-		})
+		for _, ver := range ca.versions {
+			t.Run(ver.String()+"/"+ca.name, func(t *testing.T) {
+				m, err := controlmessage.Read(bytes.NewReader(ca.enc), ver)
+				require.NoError(t, err)
+				require.Equal(t, ca.dec, m)
+			})
+		}
 	}
 }
 
-func TestPublishStateNotify(t *testing.T) {
-	encoded := []byte{0x22, 0x00, 0x01, 0x00}
-	for _, versio := range []version.Version{version.Draft19, version.Draft20, version.Draft21, version.Draft22} {
-		msg, err := controlmessage.Read(bytes.NewReader(encoded), versio)
-		require.NoError(t, err)
-		require.Equal(t, &controlmessage.PublishStateNotify{}, msg)
-		marshaled2, err := msg.Marshal(versio)
-		require.NoError(t, err)
-		require.Equal(t, encoded, marshaled2)
-	}
-}
-
-func TestVersionedSubscribeParameters(t *testing.T) {
+func TestUnmarshalInvalidSubscribeParameters(t *testing.T) {
 	encoded := []byte{0x03, 0x00, 0x06, 0x01, 0x00, 0x00, 0x01, 0x35, 0x00}
-	for _, versio := range []version.Version{version.Draft20, version.Draft21, version.Draft22} {
-		msg, err := controlmessage.Read(bytes.NewReader(encoded), versio)
-		require.NoError(t, err)
-		require.Equal(t, &controlmessage.Subscribe{
-			RequestID:  1,
-			Namespace:  namespace.Namespace{},
-			Parameters: parameter.Parameters{&parameter.IncludeProperties{Value: false}},
-		}, msg)
-	}
 	_, err := controlmessage.Read(bytes.NewReader(encoded), version.Draft19)
 	require.ErrorContains(t, err, "unsupported parameter type")
 
@@ -295,11 +520,13 @@ func TestVersionedSubscribeParameters(t *testing.T) {
 
 func TestMarshal(t *testing.T) {
 	for _, ca := range cases {
-		t.Run(ca.name, func(t *testing.T) {
-			buf, err := ca.dec.Marshal(version.Draft19)
-			require.NoError(t, err)
-			require.Equal(t, ca.enc, buf)
-		})
+		for _, ver := range ca.versions {
+			t.Run(ver.String()+"/"+ca.name, func(t *testing.T) {
+				buf, err := ca.dec.Marshal(ver)
+				require.NoError(t, err)
+				require.Equal(t, ca.enc, buf)
+			})
+		}
 	}
 }
 
@@ -329,154 +556,6 @@ func TestString(t *testing.T) {
 		{&controlmessage.PublishStateNotify{}, "PUBLISH_STATE_NOTIFY"},
 	} {
 		require.Equal(t, ca.want, ca.message.String())
-	}
-}
-
-func TestRequestID(t *testing.T) {
-	for _, ca := range []struct {
-		name    string
-		msg     controlmessage.Message
-		draft16 []byte
-		decoded controlmessage.Message // without RequestID
-		draft17 []byte
-	}{
-		{
-			name:    "subscribe_ok",
-			msg:     &controlmessage.SubscribeOk{RequestID: 2, TrackAlias: 1},
-			draft16: []byte{0x04, 0x00, 0x03, 0x02, 0x01, 0x00},
-			decoded: &controlmessage.SubscribeOk{TrackAlias: 1},
-			draft17: []byte{0x04, 0x00, 0x02, 0x01, 0x00},
-		},
-		{
-			name: "request_error",
-			msg: &controlmessage.RequestError{
-				RequestID: 2,
-				Code:      controlmessage.RequestErrorCodeUnauthorized,
-				Reason:    "foo",
-			},
-			draft16: []byte{0x05, 0x00, 0x07, 0x02, 0x01, 0x00, 0x03, 0x66, 0x6f, 0x6f},
-			decoded: &controlmessage.RequestError{Code: controlmessage.RequestErrorCodeUnauthorized, Reason: "foo"},
-			draft17: []byte{0x05, 0x00, 0x06, 0x01, 0x00, 0x03, 0x66, 0x6f, 0x6f},
-		},
-		{
-			name:    "publish_ok",
-			msg:     &controlmessage.PublishOk{RequestID: 2},
-			draft16: []byte{0x1e, 0x00, 0x02, 0x02, 0x00},
-			decoded: &controlmessage.PublishOk{},
-			draft17: []byte{0x1e, 0x00, 0x01, 0x00},
-		},
-		{
-			name:    "request_ok",
-			msg:     &controlmessage.RequestOk{RequestID: 2},
-			draft16: []byte{0x07, 0x00, 0x02, 0x02, 0x00},
-			decoded: &controlmessage.RequestOk{},
-			draft17: []byte{0x07, 0x00, 0x01, 0x00},
-		},
-	} {
-		t.Run(ca.name, func(t *testing.T) {
-			marshaled, err := ca.msg.Marshal(version.Draft16)
-			require.NoError(t, err)
-			require.Equal(t, ca.draft16, marshaled)
-
-			dec, err := controlmessage.Read(bytes.NewReader(ca.draft16), version.Draft16)
-			require.NoError(t, err)
-			require.Equal(t, ca.msg, dec)
-
-			for _, ver := range []version.Version{version.Draft17, version.Draft19, version.Draft22} {
-				marshaled, err = ca.msg.Marshal(ver)
-				require.NoError(t, err)
-				require.Equal(t, ca.draft17, marshaled)
-
-				dec, err = controlmessage.Read(bytes.NewReader(ca.draft17), ver)
-				require.NoError(t, err)
-				require.Equal(t, ca.decoded, dec)
-			}
-		})
-	}
-}
-
-func TestRequiredRequestIDDelta(t *testing.T) {
-	for _, ca := range []struct {
-		name    string
-		msg     controlmessage.Message
-		draft17 []byte
-		decoded controlmessage.Message // without RequiredRequestIDDelta
-		other   []byte
-	}{
-		{
-			name: "subscribe",
-			msg: &controlmessage.Subscribe{
-				RequestID:              4,
-				RequiredRequestIDDelta: 1,
-				Namespace:              namespace.Namespace{},
-				TrackName:              "a",
-			},
-			draft17: []byte{0x03, 0x00, 0x06, 0x04, 0x01, 0x00, 0x01, 0x61, 0x00},
-			decoded: &controlmessage.Subscribe{RequestID: 4, Namespace: namespace.Namespace{}, TrackName: "a"},
-			other:   []byte{0x03, 0x00, 0x05, 0x04, 0x00, 0x01, 0x61, 0x00},
-		},
-		{
-			name: "publish",
-			msg: &controlmessage.Publish{
-				RequestID:              4,
-				RequiredRequestIDDelta: 1,
-				Namespace:              namespace.Namespace{},
-				TrackName:              "a",
-				TrackAlias:             7,
-			},
-			draft17: []byte{0x1d, 0x00, 0x07, 0x04, 0x01, 0x00, 0x01, 0x61, 0x07, 0x00},
-			decoded: &controlmessage.Publish{
-				RequestID:  4,
-				Namespace:  namespace.Namespace{},
-				TrackName:  "a",
-				TrackAlias: 7,
-			},
-			other: []byte{0x1d, 0x00, 0x06, 0x04, 0x00, 0x01, 0x61, 0x07, 0x00},
-		},
-	} {
-		t.Run(ca.name, func(t *testing.T) {
-			marshaled, err := ca.msg.Marshal(version.Draft17)
-			require.NoError(t, err)
-			require.Equal(t, ca.draft17, marshaled)
-
-			dec, err := controlmessage.Read(bytes.NewReader(ca.draft17), version.Draft17)
-			require.NoError(t, err)
-			require.Equal(t, ca.msg, dec)
-
-			for _, ver := range []version.Version{version.Draft16, version.Draft18, version.Draft22} {
-				marshaled, err = ca.msg.Marshal(ver)
-				require.NoError(t, err)
-				require.Equal(t, ca.other, marshaled)
-
-				dec, err = controlmessage.Read(bytes.NewReader(ca.other), ver)
-				require.NoError(t, err)
-				require.Equal(t, ca.decoded, dec)
-			}
-		})
-	}
-}
-
-func TestVersionSpecificVarint(t *testing.T) {
-	for _, ca := range []struct {
-		name    string
-		version version.Version
-		encoded []byte
-	}{
-		{"draft-16", version.Draft16, []byte{0x03, 0x00, 0x05, 0x40, 0xc8, 0x00, 0x00, 0x00}},
-		{"draft-17", version.Draft17, []byte{0x03, 0x00, 0x06, 0x80, 0xc8, 0x00, 0x00, 0x00, 0x00}},
-		{"draft-22", version.Draft22, []byte{0x03, 0x00, 0x05, 0x80, 0xc8, 0x00, 0x00, 0x00}},
-	} {
-		t.Run(ca.name, func(t *testing.T) {
-			msg, err := controlmessage.Read(bytes.NewReader(ca.encoded), ca.version)
-			require.NoError(t, err)
-			require.Equal(t, &controlmessage.Subscribe{
-				RequestID: 200,
-				Namespace: namespace.Namespace{},
-			}, msg)
-			marshaled3, err := msg.Marshal(ca.version)
-			require.NoError(t, err)
-			require.Equal(t, ca.encoded, marshaled3)
-		})
 	}
 }
 
@@ -519,7 +598,9 @@ func TestDraft16SetupOptionTypeOverflow(t *testing.T) {
 
 func FuzzUnmarshal(f *testing.F) {
 	for _, ca := range cases {
-		f.Add(ca.enc)
+		if slices.Contains(ca.versions, version.Draft19) {
+			f.Add(ca.enc)
+		}
 	}
 
 	f.Fuzz(func(t *testing.T, buf []byte) {
