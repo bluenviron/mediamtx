@@ -20,8 +20,6 @@ type Expires struct {
 	Value uint64
 }
 
-func (*Expires) isParameter() {}
-
 func (*Expires) paramType() uint64 { return typeExpires }
 
 func (p *Expires) unmarshal(buf []byte, ver version.Version) (int, error) {

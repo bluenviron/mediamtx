@@ -19,8 +19,6 @@ type LocationFilter struct {
 	Fields []uint64
 }
 
-func (*LocationFilter) isParameter() {}
-
 func (*LocationFilter) paramType() uint64 { return typeLocationFilter }
 
 func (p *LocationFilter) unmarshal(buf []byte, ver version.Version) (int, error) {
