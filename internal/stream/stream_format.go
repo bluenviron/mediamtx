@@ -67,8 +67,7 @@ type streamFormat struct {
 	lastSystemTime  time.Time
 	frameDuration   time.Duration
 
-	seqInitialized bool
-	lastSeq        uint16
+	lastSeq uint16
 }
 
 func (sf *streamFormat) initialize() error {
@@ -87,6 +86,15 @@ func (sf *streamFormat) initialize() error {
 		sf.ntpEstimator = &ntpestimator.Estimator{
 			ClockRate: sf.outFormat.ClockRate(),
 		}
+	}
+
+	if sf.swappable {
+		var err error
+		sf.rtpTimeOffset, err = randUint32()
+		if err != nil {
+			return err
+		}
+		sf.lastSeq = uint16(sf.rtpTimeOffset)
 	}
 
 	sf.onDatas = make(map[*Reader]OnDataFunc)

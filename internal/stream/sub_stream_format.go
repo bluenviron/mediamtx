@@ -20,28 +20,10 @@ type subStreamFormat struct {
 
 	seqOffset    uint16
 	seqOffsetSet bool
-
-	lastPTS    time.Duration
-	lastPTSSet bool
 }
 
 // maxFrameDuration is the largest timestamp distance that counts as a frame.
 const maxFrameDuration = time.Second
-
-// trackFrameDuration measures the frame duration within this sub stream only,
-// so that gaps between sub streams do not count as frames.
-func (ssf *subStreamFormat) trackFrameDuration(pts int64) {
-	d := multiplyAndDivide2(time.Duration(pts), time.Second, time.Duration(ssf.streamFormat.outFormat.ClockRate()))
-
-	if ssf.lastPTSSet && d > ssf.lastPTS && d-ssf.lastPTS <= maxFrameDuration {
-		ssf.streamFormat.frameDuration = d - ssf.lastPTS
-	}
-
-	if !ssf.lastPTSSet || d > ssf.lastPTS {
-		ssf.lastPTS = d
-		ssf.lastPTSSet = true
-	}
-}
 
 func (ssf *subStreamFormat) initialize() error {
 	if ssf.useRTPPackets {
@@ -52,15 +34,10 @@ func (ssf *subStreamFormat) initialize() error {
 		}
 	}
 
-	if ssf.streamFormat.rtpEncoder == nil && (!ssf.useRTPPackets ||
+	// in swappable streams, the encoder is picked on activation.
+	if !ssf.streamFormat.swappable && ssf.streamFormat.rtpEncoder == nil && (!ssf.useRTPPackets ||
 		ssf.streamFormat.alwaysAvailable ||
 		ssf.streamFormat.forceRemux) {
-		// once packets were passed through, the encoder is created on activation,
-		// in order not to affect the sub stream that is writing.
-		if ssf.streamFormat.swappable && ssf.streamFormat.seqInitialized {
-			return nil
-		}
-
 		var err error
 		ssf.streamFormat.rtpEncoder, err = newRTPEncoder(
 			ssf.streamFormat.outFormat,
@@ -87,12 +64,6 @@ func (ssf *subStreamFormat) rewriteRTPPackets(u *unit.Unit, rtpTimestamp uint32)
 	sf := ssf.streamFormat
 
 	for _, pkt := range u.RTPPackets {
-		if !sf.seqInitialized {
-			sf.rtpTimeOffset = rtpTimestamp - uint32(u.PTS)
-			sf.lastSeq = pkt.SequenceNumber - 1
-			sf.seqInitialized = true
-		}
-
 		if !ssf.seqOffsetSet {
 			ssf.seqOffset = sf.lastSeq + 1 - pkt.SequenceNumber
 			ssf.seqOffsetSet = true
@@ -135,8 +106,7 @@ func (ssf *subStreamFormat) packetizeUnit(u *unit.Unit) error {
 // firstPTS is the PTS of the first unit.
 func (ssf *subStreamFormat) initialize2(
 	timeInitialized bool,
-	lastPTS time.Duration,
-	lastSystemTime time.Time,
+	startPTS time.Duration,
 	firstPTS time.Duration,
 	firstNTP time.Time,
 ) {
@@ -145,14 +115,12 @@ func (ssf *subStreamFormat) initialize2(
 
 		// continue from the end of the previous sub stream, including the time elapsed since then.
 		if timeInitialized {
-			ptsOffsetGo := lastPTS + time.Since(lastSystemTime)
-			ssf.streamFormat.ptsOffset = multiplyAndDivide(int64(ptsOffsetGo), clockRate, int64(time.Second))
+			ssf.streamFormat.ptsOffset = multiplyAndDivide(int64(startPTS), clockRate, int64(time.Second))
 		}
 
 		if ssf.streamFormat.swappable {
 			// the sub stream may have been active before and must not reuse old state.
 			ssf.seqOffsetSet = false
-			ssf.lastPTSSet = false
 			if ssf.rtpDecoder != nil {
 				if dec, err := newRTPDecoder(ssf.inFormat); err == nil {
 					ssf.rtpDecoder = dec
@@ -242,14 +210,17 @@ func (ssf *subStreamFormat) writeUnitInner(u *unit.Unit) error {
 		// passed-through packets can be one frame ahead of the decoded unit.
 		lastPTS := u.PTS
 		if ssf.streamFormat.swappable {
-			ssf.trackFrameDuration(u.PTS)
 			lastPTS -= int64(delta)
 		}
 
+		pts := multiplyAndDivide2(time.Duration(lastPTS),
+			time.Second, time.Duration(ssf.streamFormat.outFormat.ClockRate()))
+		if d := pts - ssf.streamFormat.lastPTS; d > 0 && d <= maxFrameDuration {
+			ssf.streamFormat.frameDuration = d
+		}
+
 		ssf.streamFormat.timeInitialized = true
-		ssf.streamFormat.lastPTS = max(ssf.streamFormat.lastPTS,
-			multiplyAndDivide2(time.Duration(lastPTS),
-				time.Second, time.Duration(ssf.streamFormat.outFormat.ClockRate())))
+		ssf.streamFormat.lastPTS = max(ssf.streamFormat.lastPTS, pts)
 		ssf.streamFormat.lastSystemTime = time.Now()
 	}
 
@@ -306,11 +277,6 @@ func (ssf *subStreamFormat) writeUnitInner(u *unit.Unit) error {
 
 		// injected parameters are packetized before the remuxer removes them.
 		if ssf.streamFormat.swappable && ssf.streamFormat.rtpEncoder == nil && len(u.RTPPackets) == 0 {
-			// before the first packet, readers know the parameters from the description.
-			if !ssf.streamFormat.seqInitialized {
-				return nil
-			}
-
 			err := ssf.packetizeUnit(u)
 			if err != nil {
 				return err
@@ -332,7 +298,6 @@ func (ssf *subStreamFormat) writeUnitInner(u *unit.Unit) error {
 
 			if ssf.streamFormat.swappable && len(u.RTPPackets) != 0 {
 				ssf.streamFormat.lastSeq = u.RTPPackets[len(u.RTPPackets)-1].SequenceNumber
-				ssf.streamFormat.seqInitialized = true
 			}
 		}
 	}

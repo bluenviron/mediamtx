@@ -309,6 +309,7 @@ type Stream struct {
 	offlineDesc          *description.Session
 	mutex                sync.RWMutex
 	subStream            *SubStream
+	pendingActivation    atomic.Pointer[pendingActivation]
 	offlineSubStream     *offlineSubStream
 	inboundBytes         atomic.Uint64
 	outboundBytes        atomic.Uint64

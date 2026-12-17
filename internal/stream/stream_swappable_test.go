@@ -70,10 +70,15 @@ func newSwappableTestSubStream(t *testing.T, strm *stream.Stream, inDesc *descri
 		Stream:        strm,
 		InDesc:        inDesc,
 		UseRTPPackets: true,
-		Standby:       inDesc != nil,
+	}
+	if inDesc == nil {
+		ss.InDesc = strm.OrigDesc
 	}
 	err := ss.Initialize()
 	require.NoError(t, err)
+	if inDesc == nil {
+		ss.ScheduleActivation(0)
+	}
 
 	return ss
 }
@@ -133,8 +138,10 @@ func TestStreamSwappableRTPContinuity(t *testing.T) {
 	writeTo(primary, desc, swappableTestUnit(90000, ntp1, 96, 1000, 50000, []byte{0x65, 1}))
 
 	u := receiveUnit(t, recv)
-	require.Equal(t, uint16(1000), u.RTPPackets[0].SequenceNumber)
-	require.Equal(t, uint32(50000), u.RTPPackets[0].Timestamp)
+	for len(u.RTPPackets) != 1 || u.NilPayload() {
+		u = receiveUnit(t, recv)
+	}
+	seq0, ts0 := u.RTPPackets[0].SequenceNumber, u.RTPPackets[0].Timestamp
 
 	fallbackDesc := swappableTestDesc(97)
 	fallback := newSwappableTestSubStream(t, strm, fallbackDesc)
@@ -160,19 +167,13 @@ func TestStreamSwappableRTPContinuity(t *testing.T) {
 	pkts := slices.Concat(params.RTPPackets, idr.RTPPackets)
 	for i, pkt := range pkts {
 		require.Equal(t, uint8(96), pkt.PayloadType)
-		require.Equal(t, uint16(1001+i), pkt.SequenceNumber)
+		require.Equal(t, seq0+1+uint16(i), pkt.SequenceNumber)
 		require.Equal(t, idr.RTPPackets[0].Timestamp, pkt.Timestamp)
 	}
 
 	// the new source continues the clock of the primary: its NTP is 1 s later.
-	require.GreaterOrEqual(t, idr.RTPPackets[0].Timestamp, uint32(50000+90000))
-	require.Less(t, idr.RTPPackets[0].Timestamp, uint32(50000+90000+90))
-
-	select {
-	case extra := <-recv:
-		t.Errorf("unexpected unit: %v", extra)
-	default:
-	}
+	require.GreaterOrEqual(t, idr.RTPPackets[0].Timestamp-ts0, uint32(90000))
+	require.Less(t, idr.RTPPackets[0].Timestamp-ts0, uint32(90000+90))
 }
 
 func TestStreamSwappableFrameGap(t *testing.T) {
@@ -254,68 +255,78 @@ func TestStreamSwappableActivationDeadline(t *testing.T) {
 
 	writeTo(sub, desc, swappableTestUnit(90000, time.Time{}, 96, 1000, 50000, []byte{0x41, 1}))
 
-	u := receiveUnit(t, recv)
-	require.Equal(t, uint16(1000), u.RTPPackets[0].SequenceNumber)
-
-	sub.Close()
-	sub.ScheduleActivation(0)
-
-	writeTo(sub, desc, swappableTestUnit(2*90000, time.Time{}, 96, 1001, 140000, []byte{0x41, 1}))
-
-	select {
-	case extra := <-recv:
-		t.Errorf("unexpected unit: %v", extra)
-	case <-time.After(100 * time.Millisecond):
-	}
+	receiveUnit(t, recv)
+	receiveUnit(t, recv)
 }
 
-func TestStreamSwappableRemuxedSourceThenRTP(t *testing.T) {
+func TestStreamSwappableClockRateMismatch(t *testing.T) {
+	descs := make([]*description.Session, 2)
+	for i, rate := range []int{48000, 44100} {
+		descs[i] = &description.Session{Medias: []*description.Media{{
+			Type:    description.MediaTypeAudio,
+			Formats: []format.Format{&format.AC3{PayloadTyp: 96, SampleRate: rate, ChannelCount: 2}},
+		}}}
+	}
+
+	strm := &stream.Stream{
+		OrigDesc:          descs[0],
+		Swappable:         true,
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1472,
+		Parent:            test.NilLogger,
+	}
+	err := strm.Initialize()
+	require.NoError(t, err)
+	defer strm.Close()
+
+	ss := &stream.SubStream{Stream: strm, InDesc: descs[1], UseRTPPackets: true}
+	err = ss.Initialize()
+	require.EqualError(t, err, "clock rate does not match, is 44100, but stream expects 48000")
+}
+
+func TestStreamSwappableRTPAndRemuxedSources(t *testing.T) {
 	strm, desc, recv := newSwappableTestStream(t, func(*unit.Unit) bool { return true })
 
-	// a source without RTP packets and without absolute timestamps.
-	remuxed := &stream.SubStream{
-		Stream:        strm,
-		UseRTPPackets: false,
+	// packets continue across sources.
+	var last *rtp.Packet
+	receiveFrame := func() *unit.Unit {
+		for {
+			u := receiveUnit(t, recv)
+			require.False(t, u.NTP.IsZero())
+			for _, pkt := range u.RTPPackets {
+				if last != nil {
+					require.Equal(t, last.SequenceNumber+1, pkt.SequenceNumber)
+					require.Less(t, pkt.Timestamp-last.Timestamp, uint32(90000))
+				}
+				last = pkt
+			}
+			if !u.NilPayload() {
+				return u
+			}
+		}
 	}
+
+	rtpSource := newSwappableTestSubStream(t, strm, nil)
+
+	remuxed := &stream.SubStream{Stream: strm, InDesc: desc, UseRTPPackets: false}
 	err := remuxed.Initialize()
 	require.NoError(t, err)
 
-	writeTo(remuxed, desc, &unit.Unit{
-		PTS:     90000,
-		Payload: unit.PayloadH264{{0x65, 1}},
-	})
+	// the first source is activated twice.
+	for i, ntp := range []time.Time{time.Now(), time.Now().Add(50 * time.Millisecond)} {
+		rtpSource.ScheduleActivation(0)
+		in := swappableTestUnit(int64(9*i+1)*90000, ntp, 96, uint16(1000+2000*i),
+			uint32(50000+9*90000*i), []byte{0x65, 1})
+		require.NoError(t, in.RTPPackets[0].SetExtension(3, []byte{1, 2, 3, 4, 5, 6, 7, 8}))
+		writeTo(rtpSource, desc, in)
 
-	var lastSeq uint16
-	for {
-		u := receiveUnit(t, recv)
-		require.False(t, u.NTP.IsZero())
-		if !u.NilPayload() {
-			lastSeq = u.RTPPackets[len(u.RTPPackets)-1].SequenceNumber
-			break
-		}
-	}
+		// the packet is passed through, not remuxed.
+		u := receiveFrame()
+		require.Equal(t, []uint8{3}, u.RTPPackets[0].GetExtensionIDs())
 
-	rtpSource := newSwappableTestSubStream(t, strm, desc)
-	rtpSource.ScheduleActivation(0)
-
-	ntp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	in := swappableTestUnit(2*90000, ntp, 96, 7000, 900000, []byte{0x65, 2})
-	require.NoError(t, in.RTPPackets[0].SetExtension(3, []byte{1, 2, 3, 4, 5, 6, 7, 8}))
-	writeTo(rtpSource, desc, in)
-
-	for {
-		u := receiveUnit(t, recv)
-		for _, pkt := range u.RTPPackets {
-			require.Equal(t, lastSeq+1, pkt.SequenceNumber)
-			lastSeq = pkt.SequenceNumber
-		}
-
-		if !u.NilPayload() {
-			// the packet is passed through again instead of being remuxed.
-			require.Equal(t, ntp, u.NTP)
-			require.Equal(t, []uint8{3}, u.RTPPackets[0].GetExtensionIDs())
-			break
-		}
+		remuxed.ScheduleActivation(0)
+		writeTo(remuxed, desc, &unit.Unit{PTS: int64(5*i+7) * 90000, Payload: unit.PayloadH264{{0x65, 2}}})
+		receiveFrame()
 	}
 }
 

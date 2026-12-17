@@ -1,8 +1,7 @@
 package core
 
 import (
-	"context"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,171 +15,149 @@ import (
 	"github.com/bluenviron/mediamtx/internal/test"
 )
 
-// fallbackTestPublisher publishes single-packet IDR frames tagged with a source byte.
-type fallbackTestPublisher struct {
-	client gortsplib.Client
-	cancel func()
-	wg     sync.WaitGroup
+type fallbackTestServer struct {
+	testServer
+	sessionCount atomic.Int32
 }
 
-func startFallbackTestPublisher(t *testing.T, path string, payloadType uint8, tag byte) *fallbackTestPublisher {
-	t.Helper()
-
-	forma := &format.H264{
-		PayloadTyp:        payloadType,
-		SPS:               test.FormatH264.SPS,
-		PPS:               test.FormatH264.PPS,
-		PacketizationMode: 1,
-	}
-	medi := &description.Media{Type: description.MediaTypeVideo, Formats: []format.Format{forma}}
-
-	p := &fallbackTestPublisher{}
-	err := p.client.StartRecording("rtsp://localhost:8554/"+path, &description.Session{Medias: []*description.Media{medi}})
-	require.NoError(t, err)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	p.cancel = cancel
-
-	p.wg.Go(func() {
-		ticker := time.NewTicker(10 * time.Millisecond)
-		defer ticker.Stop()
-
-		start := time.Now()
-
-		for i := uint16(0); ; i++ {
-			select {
-			case <-ticker.C:
-			case <-ctx.Done():
-				return
-			}
-
-			// writes fail once the client is closed.
-			_ = p.client.WritePacketRTP(medi, &rtp.Packet{
-				Version:        2,
-				Marker:         true,
-				PayloadType:    payloadType,
-				SequenceNumber: 30000*uint16(tag) + i,
-				Timestamp:      uint32(tag)<<24 + uint32(time.Since(start).Seconds()*90000),
-				SSRC:           uint32(tag),
-				Payload:        []byte{5, tag},
-			})
-		}
-	})
-
-	return p
+func (s *fallbackTestServer) OnSessionOpen(*gortsplib.ServerHandlerOnSessionOpenCtx) {
+	s.sessionCount.Add(1)
 }
 
-func (p *fallbackTestPublisher) close() {
-	p.cancel()
-	p.wg.Wait()
-	p.client.Close()
+func (s *fallbackTestServer) OnSessionClose(*gortsplib.ServerHandlerOnSessionCloseCtx) {
+	s.sessionCount.Add(-1)
 }
 
 func TestPathFallbackSource(t *testing.T) {
 	for _, mode := range []string{"preconnect", "ondemand"} {
 		t.Run(mode, func(t *testing.T) {
-			p, ok := newInstance(t, "rtmp: no\nhls: no\nwebrtc: no\nsrt: no\nmoq: no\n"+
-				"paths:\n"+
-				"  fb:\n"+
-				"  main:\n"+
-				"    fallbackSource: rtsp://localhost:8554/fb\n"+
-				"    fallbackSourceMode: "+mode+"\n")
-			require.Equal(t, true, ok)
-			defer p.Close()
+			var strm *gortsplib.ServerStream
+			ok := &base.Response{StatusCode: base.StatusOK}
 
-			fb := startFallbackTestPublisher(t, "fb", 97, 0xfb)
-			defer fb.close()
+			handler := &fallbackTestServer{
+				onDescribe: func(*gortsplib.ServerHandlerOnDescribeCtx) (*base.Response, *gortsplib.ServerStream, error) {
+					return ok, strm, nil
+				},
+				onSetup: func(*gortsplib.ServerHandlerOnSetupCtx) (*base.Response, *gortsplib.ServerStream, error) {
+					return ok, strm, nil
+				},
+				onPlay: func(*gortsplib.ServerHandlerOnPlayCtx) (*base.Response, error) {
+					return ok, nil
+				},
+			}
+
+			s := gortsplib.Server{
+				Handler:     handler,
+				RTSPAddress: "127.0.0.1:8555",
+			}
+			err := s.Start()
+			require.NoError(t, err)
+			defer s.Close()
+
+			medi := &description.Media{
+				Type: description.MediaTypeVideo,
+				Formats: []format.Format{&format.H264{
+					PayloadTyp:        97,
+					SPS:               test.FormatH264.SPS,
+					PPS:               test.FormatH264.PPS,
+					PacketizationMode: 1,
+				}},
+			}
+
+			strm = &gortsplib.ServerStream{
+				Server: &s,
+				Desc:   &description.Session{Medias: []*description.Media{medi}},
+			}
+			err = strm.Initialize()
+			require.NoError(t, err)
+			defer strm.Close()
+
+			p, isOK := newInstance(t, "paths:\n"+
+				"  main:\n"+
+				"    fallbackSource: rtsp://127.0.0.1:8555/fb\n"+
+				"    fallbackSourceMode: "+mode+"\n")
+			require.Equal(t, true, isOK)
+			defer p.Close()
 
 			u, err := base.ParseURL("rtsp://localhost:8554/main")
 			require.NoError(t, err)
 
+			// the path is ready once the fallback source is connected.
 			var c *gortsplib.Client
 			var desc *description.Session
-
-			// the path is ready once the fallback source is connected.
-			for range 100 {
+			require.Eventually(t, func() bool {
 				c = &gortsplib.Client{
 					Scheme:   u.Scheme,
 					Host:     u.Host,
 					Protocol: new(gortsplib.ProtocolTCP),
 				}
 				err = c.Start()
-				require.NoError(t, err)
-
-				desc, _, err = c.Describe(u)
-				if err == nil {
-					break
+				if err != nil {
+					return false
 				}
-				c.Close()
-				time.Sleep(50 * time.Millisecond)
-			}
-			require.NoError(t, err)
+				desc, _, err = c.Describe(u)
+				if err != nil {
+					c.Close()
+				}
+				return err == nil
+			}, 10*time.Second, 50*time.Millisecond)
 			defer c.Close()
 
 			err = c.SetupAll(desc.BaseURL, desc.Medias)
 			require.NoError(t, err)
 
-			tags := make(chan byte, 4096)
-			var errs []string
-			var errsMutex sync.Mutex
-			var prevSeq uint16
-			var prevTS uint32
-			first := true
+			var prev *rtp.Packet
+			var fallbackActive atomic.Bool
 
 			c.OnPacketRTP(desc.Medias[0], desc.Medias[0].Formats[0], func(pkt *rtp.Packet) {
-				var e string
-				switch {
-				case pkt.PayloadType != desc.Medias[0].Formats[0].PayloadType():
-					e = "wrong payload type"
-				case !first && pkt.SequenceNumber != prevSeq+1:
-					e = "sequence number jump"
-				case !first && pkt.Timestamp-prevTS > 90000:
-					e = "timestamp jump"
+				if prev != nil && (pkt.PayloadType != prev.PayloadType ||
+					pkt.SequenceNumber != prev.SequenceNumber+1 ||
+					pkt.Timestamp-prev.Timestamp > 90000) {
+					t.Errorf("discontinuity: %v, %v", prev, pkt)
 				}
-				if e != "" {
-					errsMutex.Lock()
-					errs = append(errs, e)
-					errsMutex.Unlock()
-				}
-				prevSeq = pkt.SequenceNumber
-				prevTS = pkt.Timestamp
-				first = false
+				prev = pkt
 
-				if len(pkt.Payload) == 2 {
-					tags <- pkt.Payload[1]
+				// packets of the fallback have a 2-byte payload, parameters are longer.
+				if len(pkt.Payload) <= 2 {
+					fallbackActive.Store(len(pkt.Payload) == 2)
 				}
 			})
 
 			_, err = c.Play(nil)
 			require.NoError(t, err)
 
-			waitTag := func(tag byte) {
-				timeout := time.After(10 * time.Second)
-				for {
-					select {
-					case got := <-tags:
-						if got == tag {
-							return
-						}
-					case <-timeout:
-						t.Fatalf("source %x did not take over", tag)
-					}
-				}
+			seq := uint16(0)
+			waitFallback := func(active bool, writePrimary func() error) {
+				require.Eventually(t, func() bool {
+					seq++
+					err2 := strm.WritePacketRTP(medi, &rtp.Packet{
+						Version:        2,
+						Marker:         true,
+						PayloadType:    97,
+						SequenceNumber: seq,
+						Timestamp:      uint32(seq) * 900,
+						Payload:        []byte{5, 1},
+					})
+					return err2 == nil && (writePrimary == nil || writePrimary() == nil) &&
+						fallbackActive.Load() == active
+				}, 10*time.Second, 10*time.Millisecond)
 			}
 
-			waitTag(0xfb)
+			waitFallback(true, nil)
 
 			// two cycles: the second drop must bring the fallback back as well.
-			for _, tag := range []byte{0xa1, 0xa2} {
-				pub := startFallbackTestPublisher(t, "main", 96, tag)
-				waitTag(tag)
-				pub.close()
-				waitTag(0xfb)
-			}
+			for range 2 {
+				primary, write := publishH264(t, "main", 900)
+				waitFallback(false, write)
 
-			errsMutex.Lock()
-			defer errsMutex.Unlock()
-			require.Empty(t, errs)
+				// in ondemand mode, the fallback is disconnected meanwhile.
+				require.Eventually(t, func() bool {
+					return (handler.sessionCount.Load() == 0) == (mode == "ondemand")
+				}, 10*time.Second, 10*time.Millisecond)
+
+				primary.Close()
+				waitFallback(true, nil)
+			}
 		})
 	}
 }
