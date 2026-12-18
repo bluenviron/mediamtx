@@ -38,24 +38,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/stream"
 )
 
-const (
-	maxCatalogTracks                = 50
-	maxDriftBetweenTracksAndCatalog = 5 * time.Second
-)
-
-func parseCatalog(payload []byte) (*catalog.Catalog, error) {
-	var cat catalog.Catalog
-	err := json.Unmarshal(payload, &cat)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse catalog JSON: %w", err)
-	}
-
-	if len(cat.Tracks) > maxCatalogTracks {
-		return nil, fmt.Errorf("too many catalog tracks: %d", len(cat.Tracks))
-	}
-
-	return &cat, nil
-}
+const maxDriftBetweenTracksAndCatalog = 5 * time.Second
 
 func findAuthorizationToken(parameters []parameter.Parameter) *parameter.AuthorizationToken {
 	for _, pa := range parameters {
@@ -683,14 +666,15 @@ func (s *session) onPublishCatalog(
 
 	select {
 	case payload := <-s.catalogReceived:
-		cat, err := parseCatalog(payload)
+		var cat catalog.Catalog
+		err := cat.Unmarshal(payload)
 		if err != nil {
 			return s.rejectRequest(wstream, m.RequestID, controlmessage.RequestErrorCodeUninterested, err)
 		}
 
 		var subStream *stream.SubStream
 
-		medias, writeFuncs, err := moq.ToStream(cat, &subStream)
+		medias, writeFuncs, err := moq.ToStream(&cat, &subStream)
 		if err != nil {
 			return s.rejectRequest(wstream, m.RequestID, controlmessage.RequestErrorCodeUninterested, err)
 		}

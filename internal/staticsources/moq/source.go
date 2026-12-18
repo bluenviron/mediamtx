@@ -3,7 +3,6 @@ package moq
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"sync"
@@ -150,9 +149,9 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 	}
 
 	var cat catalog.Catalog
-	err = json.Unmarshal(objs[0].Payload, &cat)
+	err = cat.Unmarshal(objs[0].Payload)
 	if err != nil {
-		return fmt.Errorf("failed to parse catalog JSON: %w", err)
+		return err
 	}
 
 	var subStream *stream.SubStream
