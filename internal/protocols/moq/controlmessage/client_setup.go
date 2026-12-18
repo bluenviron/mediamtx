@@ -11,8 +11,6 @@ const typeClientSetup varint.Varint = 0x20
 // spec: draft-16, section 9.3
 type ClientSetup Setup
 
-func (*ClientSetup) isMessage() {}
-
 func (m ClientSetup) String() string {
 	return "CLIENT_SETUP path=" + m.Path + " authority=" + m.Authority
 }

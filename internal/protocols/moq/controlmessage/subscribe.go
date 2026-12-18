@@ -22,10 +22,20 @@ type Subscribe struct {
 	RequiredRequestIDDelta uint64 // draft-17 only
 	Namespace              namespace.Namespace
 	TrackName              string
-	Parameters             parameter.Parameters
-}
 
-func (*Subscribe) isMessage() {}
+	// Supported parameters:
+	//   - AuthorizationToken
+	//   - SubscriberPriority
+	//   - GroupOrder
+	//   - LocationFilter (since draft-19)
+	//   - SubgroupFilter (since draft-19)
+	//   - ObjectIDFilter (since draft-19)
+	//   - PriorityFilter (since draft-19)
+	//   - ObjectPropertyFilter (since draft-19)
+	//   - FillParameters (since draft-20)
+	//   - IncludeProperties (since draft-20)
+	Parameters parameter.Parameters
+}
 
 func (m Subscribe) String() string {
 	return fmt.Sprintf("SUBSCRIBE requestID=%d namespace=%s trackName=%s", m.RequestID, m.Namespace, m.TrackName)
@@ -91,6 +101,25 @@ func (m *Subscribe) unmarshal(buf []byte, ver version.Version) error {
 
 	if n != len(buf) {
 		return fmt.Errorf("unexpected bytes after SUBSCRIBE parameters")
+	}
+
+	if ver != version.Draft16 {
+		for _, p := range m.Parameters {
+			switch p.(type) {
+			case *parameter.AuthorizationToken, *parameter.SubscriberPriority, *parameter.GroupOrder:
+				continue
+			case *parameter.LocationFilter, *parameter.SubgroupFilter, *parameter.ObjectIDFilter,
+				*parameter.PriorityFilter, *parameter.ObjectPropertyFilter:
+				if ver >= version.Draft19 {
+					continue
+				}
+			case *parameter.FillParameters, *parameter.IncludeProperties:
+				if ver >= version.Draft20 {
+					continue
+				}
+			}
+			return fmt.Errorf("parameter %T is not allowed in SUBSCRIBE", p)
+		}
 	}
 
 	return nil

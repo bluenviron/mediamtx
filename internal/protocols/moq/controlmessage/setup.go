@@ -31,8 +31,6 @@ type Setup struct {
 	Authority string
 }
 
-func (*Setup) isMessage() {}
-
 func (m Setup) String() string {
 	return fmt.Sprintf("SETUP path=%s authority=%s", m.Path, m.Authority)
 }

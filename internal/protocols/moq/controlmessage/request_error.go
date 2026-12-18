@@ -43,8 +43,6 @@ type RequestError struct {
 	Reason    string
 }
 
-func (*RequestError) isMessage() {}
-
 func (m RequestError) String() string {
 	return fmt.Sprintf("REQUEST_ERROR code=%d reason=%s", m.Code, m.Reason)
 }

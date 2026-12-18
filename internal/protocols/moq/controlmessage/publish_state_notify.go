@@ -15,10 +15,11 @@ const typePublishStateNotify varint.Varint = 0x22
 // - draft-20, section 10.10
 // - draft-21/22, section 9.10
 type PublishStateNotify struct {
+	// Supported parameters:
+	//   - LargestObject
+	//   - LocationFilter
 	Parameters parameter.Parameters
 }
-
-func (*PublishStateNotify) isMessage() {}
 
 func (PublishStateNotify) String() string {
 	return "PUBLISH_STATE_NOTIFY"
@@ -37,6 +38,19 @@ func (m *PublishStateNotify) unmarshal(buf []byte, ver version.Version) error {
 	if n+consumed != len(buf) {
 		return fmt.Errorf("unexpected bytes after PUBLISH_STATE_NOTIFY parameters")
 	}
+
+	if ver != version.Draft16 {
+		for _, p := range m.Parameters {
+			switch p.(type) {
+			case *parameter.LargestObject, *parameter.LocationFilter:
+				if ver >= version.Draft20 {
+					continue
+				}
+			}
+			return fmt.Errorf("parameter %T is not allowed in PUBLISH_STATE_NOTIFY", p)
+		}
+	}
+
 	return nil
 }
 

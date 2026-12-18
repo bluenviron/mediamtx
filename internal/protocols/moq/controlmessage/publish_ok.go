@@ -1,6 +1,9 @@
-package controlmessage //nolint:dupl
+//nolint:dupl
+package controlmessage
 
 import (
+	"fmt"
+
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/parameter"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
@@ -9,19 +12,23 @@ import (
 
 const typePublishOk varint.Varint = 0x1E
 
-// PublishOk is the PUBLISH_OK control message.
+// PublishOk is the standalone PUBLISH_OK control message in drafts 16 and 17.
+// Drafts 18 and later use RequestOk instead.
 // spec:
 // - draft-16, section 9.14
 // - draft-17, section 9.12
-// - draft-18/19/20, section 10.5
-// - draft-21/22, section 9.3
 type PublishOk struct {
-	RequestID       uint64 // draft-16 only
-	Parameters      parameter.Parameters
+	// draft-16 only
+	RequestID uint64
+
+	// Supported parameters:
+	//   - Expires
+	//   - SubscriberPriority
+	//   - GroupOrder
+	Parameters parameter.Parameters
+
 	TrackProperties property.Properties
 }
-
-func (*PublishOk) isMessage() {}
 
 func (PublishOk) String() string {
 	return "PUBLISH_OK"
@@ -51,6 +58,18 @@ func (m *PublishOk) unmarshal(buf []byte, ver version.Version) error {
 		return err
 	}
 	buf = buf[consumed:]
+
+	if ver != version.Draft16 {
+		for _, p := range m.Parameters {
+			switch p.(type) {
+			case *parameter.Expires, *parameter.SubscriberPriority, *parameter.GroupOrder:
+				if ver == version.Draft17 {
+					continue
+				}
+			}
+			return fmt.Errorf("parameter %T is not allowed in PUBLISH_OK", p)
+		}
+	}
 
 	return m.TrackProperties.Unmarshal(buf, ver)
 }

@@ -28,16 +28,28 @@ func checkRequiredRequestIDDelta(requestID uint64, delta uint64) error {
 // - draft-20, section 10.11
 // - draft-21/22, section 9.8
 type Publish struct {
-	RequestID              uint64
-	RequiredRequestIDDelta uint64 // draft-17 only
-	Namespace              namespace.Namespace
-	TrackName              string
-	TrackAlias             uint64
-	Parameters             parameter.Parameters
-	TrackProperties        property.Properties
-}
+	RequestID uint64
 
-func (*Publish) isMessage() {}
+	// draft-17 only
+	RequiredRequestIDDelta uint64
+
+	Namespace namespace.Namespace
+
+	TrackName string
+
+	TrackAlias uint64
+
+	// Supported parameters:
+	//   - AuthorizationToken
+	//   - Expires
+	//   - LargestObject
+	//   - SubscriberPriority (since draft-20)
+	//   - LocationFilter (since draft-20)
+	//   - GroupOrder (since draft-20)
+	Parameters parameter.Parameters
+
+	TrackProperties property.Properties
+}
 
 func (m Publish) String() string {
 	return fmt.Sprintf("PUBLISH requestID=%d namespace=%s trackName=%s trackAlias=%d",
@@ -111,6 +123,20 @@ func (m *Publish) unmarshal(buf []byte, ver version.Version) error {
 		return err
 	}
 	buf = buf[consumed:]
+
+	if ver != version.Draft16 {
+		for _, p := range m.Parameters {
+			switch p.(type) {
+			case *parameter.AuthorizationToken, *parameter.Expires, *parameter.LargestObject:
+				continue
+			case *parameter.SubscriberPriority, *parameter.LocationFilter, *parameter.GroupOrder:
+				if ver >= version.Draft20 {
+					continue
+				}
+			}
+			return fmt.Errorf("parameter %T is not allowed in PUBLISH", p)
+		}
+	}
 
 	return m.TrackProperties.Unmarshal(buf, ver)
 }

@@ -18,13 +18,18 @@ const typeSubscribeOk varint.Varint = 0x04
 // - draft-18/19/20, section 10.8
 // - draft-21/22, section 9.7
 type SubscribeOk struct {
-	RequestID       uint64 // draft-16 only
-	TrackAlias      uint64
-	Parameters      parameter.Parameters
+	// draft-16 only
+	RequestID uint64
+
+	TrackAlias uint64
+
+	// Supported parameters:
+	//   - Expires
+	//   - LargestObject
+	Parameters parameter.Parameters
+
 	TrackProperties property.Properties
 }
-
-func (*SubscribeOk) isMessage() {}
 
 func (m SubscribeOk) String() string {
 	return fmt.Sprintf("SUBSCRIBE_OK trackAlias=%d", m.TrackAlias)
@@ -63,6 +68,16 @@ func (m *SubscribeOk) unmarshal(buf []byte, ver version.Version) error {
 		return err
 	}
 	buf = buf[consumed:]
+
+	if ver != version.Draft16 {
+		for _, p := range m.Parameters {
+			switch p.(type) {
+			case *parameter.Expires, *parameter.LargestObject:
+			default:
+				return fmt.Errorf("parameter %T is not allowed in SUBSCRIBE_OK", p)
+			}
+		}
+	}
 
 	return m.TrackProperties.Unmarshal(buf, ver)
 }
