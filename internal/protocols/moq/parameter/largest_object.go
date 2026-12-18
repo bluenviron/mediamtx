@@ -23,8 +23,6 @@ type LargestObject struct {
 	Object uint64
 }
 
-func (*LargestObject) isParameter() {}
-
 func (*LargestObject) paramType() uint64 { return typeLargestObject }
 
 func (p *LargestObject) unmarshal(buf []byte, ver version.Version) (int, error) {

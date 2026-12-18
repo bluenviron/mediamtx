@@ -1234,7 +1234,7 @@ func TestServerNonDefaultParametersReachReader(t *testing.T) {
 		{version.Draft22, []byte{0x21, 0x05}},
 		{version.Draft22, []byte{0x23, 0x00}},
 		{version.Draft22, []byte{0x35, 0x01}},
-		{version.Draft22, []byte{0x23, 0x02, 0x01, 0x02}},
+		{version.Draft22, []byte{0x23, 0x02, 0x0a, 0x02}},
 	} {
 		t.Run(ca.version.String()+fmt.Sprintf("-%x", ca.filter), func(t *testing.T) {
 			var readerCalled atomic.Bool

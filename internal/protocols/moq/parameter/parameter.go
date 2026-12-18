@@ -9,6 +9,8 @@ import (
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
 
+const parametersUntilEnd = -1
+
 // Parameter is a parameter of a control message.
 // spec:
 // - draft-16, section 9.2
@@ -16,7 +18,6 @@ import (
 // - draft-18/19/20, section 10.2
 // - draft-21/22, section 9.20
 type Parameter interface {
-	isParameter()
 	paramType() uint64
 	unmarshal(data []byte, ver version.Version) (int, error)
 	marshalSize(ver version.Version) int
@@ -33,14 +34,21 @@ type Parameters []Parameter
 
 // Unmarshal decodes parameters. Returns the number of bytes consumed.
 func (p *Parameters) Unmarshal(count int, buf []byte, ver version.Version) (int, error) {
-	if count < 0 || count > len(buf)/2 {
+	if count < 0 {
+		return 0, fmt.Errorf("invalid parameter count: %d", count)
+	}
+	return p.unmarshal(count, buf, ver, false)
+}
+
+func (p *Parameters) unmarshal(count int, buf []byte, ver version.Version, insideFill bool) (int, error) {
+	if count > len(buf)/2 {
 		return 0, fmt.Errorf("invalid parameter count: %d", count)
 	}
 
 	var currentType uint64
 	total := 0
 
-	for range count {
+	for i := 0; i < count || (count == parametersUntilEnd && len(buf) != 0); i++ {
 		var typeDelta varint.Varint
 		n, err := typeDelta.Unmarshal(buf, ver)
 		if err != nil {
@@ -65,6 +73,9 @@ func (p *Parameters) Unmarshal(count int, buf []byte, ver version.Version) (int,
 			param = &LocationFilter{}
 
 		case typeFillParameters:
+			if insideFill {
+				return 0, fmt.Errorf("FILL_PARAMETERS is not allowed inside FILL_PARAMETERS")
+			}
 			param = &FillParameters{}
 
 		case typeIncludeProperties:
@@ -75,6 +86,30 @@ func (p *Parameters) Unmarshal(count int, buf []byte, ver version.Version) (int,
 
 		case typeLargestObject:
 			param = &LargestObject{}
+
+		case typeFillTimeout:
+			param = &FillTimeout{}
+
+		case typeSubscriberPriority:
+			param = &SubscriberPriority{}
+
+		case typeGroupOrder:
+			param = &GroupOrder{}
+
+		case typeSubgroupFilter:
+			param = &SubgroupFilter{}
+
+		case typeObjectIDFilter:
+			param = &ObjectIDFilter{}
+
+		case typePriorityFilter:
+			param = &PriorityFilter{}
+
+		case typeObjectPropertyFilter:
+			param = &ObjectPropertyFilter{}
+
+		case typeTrackPropertyFilter:
+			param = &TrackPropertyFilter{}
 
 		default:
 			return 0, fmt.Errorf("unsupported parameter type: %d", currentType)

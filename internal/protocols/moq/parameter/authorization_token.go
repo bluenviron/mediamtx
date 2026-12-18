@@ -33,8 +33,6 @@ type AuthorizationToken struct {
 	TokenValue []byte
 }
 
-func (*AuthorizationToken) isParameter() {}
-
 func (*AuthorizationToken) paramType() uint64 {
 	return typeAuthorizationToken
 }

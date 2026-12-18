@@ -17,8 +17,6 @@ type IncludeProperties struct {
 	Value bool
 }
 
-func (*IncludeProperties) isParameter() {}
-
 func (*IncludeProperties) paramType() uint64 { return typeIncludeProperties }
 
 func (p *IncludeProperties) unmarshal(buf []byte, ver version.Version) (int, error) {
