@@ -739,6 +739,24 @@ components:
         udpWriteBufferSize:
           type: integer
           format: uint64
+        ui:
+          type: boolean
+          description: Web UI
+        uiAddress:
+          type: string
+        uiHost:
+          type: string
+        uiLiveProtocol:
+          type: string
+          description: Web UI parameters passed to the browser.
+        uiServerCert:
+          type: string
+        uiServerKey:
+          type: string
+        uiViews:
+          type: array
+          items:
+            $ref: "#/components/schemas/UIView"
         webrtc:
           type: boolean
           description: WebRTC server

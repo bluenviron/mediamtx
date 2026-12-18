@@ -166,8 +166,6 @@ func dialWebTransport(
 }
 
 // Client is a MoQ client.
-//
-// Subscribe, Publish and Close must not be called concurrently.
 type Client struct {
 	URL               *url.URL
 	Transport         conf.MoQTransport
@@ -272,6 +270,7 @@ func (c *Client) Initialize(ctx context.Context) error {
 
 // Close closes the Client and waits for it to return.
 // This can be called only after Initialize() succeeds.
+// Subscribe, Publish and Close can not not be called concurrently.
 func (c *Client) Close() {
 	c.ctxCancel()
 	c.Wait() //nolint:errcheck
@@ -397,6 +396,7 @@ func (c *Client) handleUniStream(uni *conn.IncomingUniStream) error {
 }
 
 // Subscribe sends a SUBSCRIBE request.
+// Subscribe, Publish and Close can not not be called concurrently.
 func (c *Client) Subscribe(
 	ctx context.Context,
 	trackName string,
@@ -468,6 +468,7 @@ func (c *Client) Subscribe(
 }
 
 // Publish sends a PUBLISH request.
+// Subscribe, Publish and Close can not not be called concurrently.
 func (c *Client) Publish(
 	ctx context.Context,
 	trackName string,

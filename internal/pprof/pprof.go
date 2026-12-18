@@ -83,6 +83,11 @@ func (pp *PPROF) Initialize() error {
 	return nil
 }
 
+// HTTPHandler returns the HTTP handler for a mounted listener.
+func (pp *PPROF) HTTPHandler() http.Handler {
+	return pp.httpServer.HTTPHandler()
+}
+
 // Close closes PPROF.
 func (pp *PPROF) Close() {
 	pp.Log(logger.Info, "closing")

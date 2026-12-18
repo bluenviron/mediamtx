@@ -166,6 +166,11 @@ func (m *Metrics) Initialize() error {
 	return nil
 }
 
+// HTTPHandler returns the HTTP handler for a mounted listener.
+func (m *Metrics) HTTPHandler() http.Handler {
+	return m.httpServer.HTTPHandler()
+}
+
 // Close closes Metrics.
 func (m *Metrics) Close() {
 	m.Log(logger.Info, "closing")

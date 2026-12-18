@@ -85,6 +85,11 @@ func (s *Server) Initialize() error {
 	return nil
 }
 
+// HTTPHandler returns the HTTP handler for a mounted listener.
+func (s *Server) HTTPHandler() http.Handler {
+	return s.httpServer.HTTPHandler()
+}
+
 // Close closes Server.
 func (s *Server) Close() {
 	s.Log(logger.Info, "closing")
