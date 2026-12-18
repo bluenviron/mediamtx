@@ -10,7 +10,7 @@ import (
 
 // Property is an object property.
 // spec:
-// - draft-16/17, section 10.2.1.2
+// - draft-17, section 10.2.1.2
 // - draft-18/19/20, section 11.2.1.2
 // - draft-21, section 11.1.3
 // - draft-22, section 11.1.2
@@ -24,7 +24,7 @@ type Property interface {
 
 // Properties are object properties.
 // spec:
-// - draft-16/17, section 10.2.1.2
+// - draft-17, section 10.2.1.2
 // - draft-18/19/20, section 11.2.1.2
 // - draft-21, section 11.1.3
 // - draft-22, section 11.1.2

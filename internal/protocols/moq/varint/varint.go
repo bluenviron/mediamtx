@@ -32,15 +32,11 @@ func bigEndianPutUint48(buf []byte, v uint64) {
 
 // Varint is a variable-length integer.
 // spec:
-// - draft-16, section 1.4
 // - draft-17/18/19/20, section 1.4.1
 // - draft-21/22, section 8.1
 type Varint uint64
 
-const (
-	maxSize         = 9
-	maxDraft16Value = Varint(1) << 62
-)
+const maxSize = 9
 
 // Read reads a Varint from a Reader.
 func (v *Varint) Read(r io.Reader, ver version.Version) error {
@@ -52,8 +48,6 @@ func (v *Varint) Read(r io.Reader, ver version.Version) error {
 
 	var size int
 	switch {
-	case ver == version.Draft16:
-		size = 1 << (buf[0] >> 6)
 	case buf[0]&0x80 == 0:
 		size = 1
 	case buf[0]&0xC0 == 0x80:
@@ -95,8 +89,6 @@ func (v *Varint) Unmarshal(buf []byte, ver version.Version) (int, error) {
 
 	var size int
 	switch {
-	case ver == version.Draft16:
-		size = 1 << (b >> 6)
 	case b&0x80 == 0:
 		size = 1
 	case b&0xC0 == 0x80:
@@ -122,20 +114,6 @@ func (v *Varint) Unmarshal(buf []byte, ver version.Version) (int, error) {
 
 	if len(buf) < size {
 		return 0, fmt.Errorf("not enough bytes")
-	}
-
-	if ver == version.Draft16 {
-		switch size {
-		case 1:
-			*v = Varint(b & 0x3F)
-		case 2:
-			*v = Varint(binary.BigEndian.Uint16(buf) & 0x3FFF)
-		case 4:
-			*v = Varint(binary.BigEndian.Uint32(buf) & 0x3FFFFFFF)
-		default: // 8
-			*v = Varint(binary.BigEndian.Uint64(buf) & 0x3FFFFFFFFFFFFFFF)
-		}
-		return size, nil
 	}
 
 	if size == 1 {
@@ -167,19 +145,6 @@ func (v *Varint) Unmarshal(buf []byte, ver version.Version) (int, error) {
 
 // MarshalSize returns the number of bytes required to marshal the Varint.
 func (v Varint) MarshalSize(ver version.Version) int {
-	if ver == version.Draft16 {
-		switch {
-		case v < 1<<6:
-			return 1
-		case v < 1<<14:
-			return 2
-		case v < 1<<30:
-			return 4
-		default:
-			return 8
-		}
-	}
-
 	switch {
 	case v < 1<<7:
 		return 1
@@ -204,27 +169,6 @@ func (v Varint) MarshalSize(ver version.Version) int {
 
 // MarshalTo encodes the Varint to a buffer.
 func (v Varint) MarshalTo(buf []byte, ver version.Version) (int, error) {
-	if ver == version.Draft16 {
-		if v >= maxDraft16Value {
-			return 0, fmt.Errorf("value %d does not fit in a draft-16 varint", uint64(v))
-		}
-
-		switch {
-		case v < 1<<6:
-			buf[0] = byte(v)
-			return 1, nil
-		case v < 1<<14:
-			binary.BigEndian.PutUint16(buf, uint16(v)|0x4000)
-			return 2, nil
-		case v < 1<<30:
-			binary.BigEndian.PutUint32(buf, uint32(v)|0x80000000)
-			return 4, nil
-		default:
-			binary.BigEndian.PutUint64(buf, uint64(v)|0xC000000000000000)
-			return 8, nil
-		}
-	}
-
 	switch {
 	case v < 1<<7:
 		buf[0] = byte(v)

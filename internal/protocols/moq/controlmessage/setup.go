@@ -11,7 +11,6 @@ const typeSetup varint.Varint = 0x2F00
 
 // SETUP option types.
 // spec:
-// - draft-16, section 9.3.1
 // - draft-17, section 9.4.1
 // - draft-18/19/20, section 10.3.1
 // - draft-21/22, section 9.1
@@ -22,7 +21,6 @@ const (
 
 // Setup is the SETUP control message.
 // spec:
-// - draft-16, section 9.3
 // - draft-17, section 9.4
 // - draft-18/19/20, section 10.3
 // - draft-21/22, section 9.1
@@ -44,35 +42,6 @@ func (m *Setup) unmarshal(buf []byte, ver version.Version) error {
 		}
 		buf = buf[n:]
 	}
-	return nil
-}
-
-func (m *Setup) unmarshalWithCount(buf []byte, ver version.Version) error {
-	var count varint.Varint
-	n, err := count.Unmarshal(buf, ver)
-	if err != nil {
-		return err
-	}
-	buf = buf[n:]
-
-	// every option takes at least 2 bytes
-	if uint64(count) > uint64(len(buf)/2) {
-		return fmt.Errorf("setup parameter count (%d) exceeds available bytes", count)
-	}
-
-	var previousType uint64
-	for i := uint64(0); i < uint64(count); i++ {
-		n, err = m.unmarshalOption(buf, &previousType, ver)
-		if err != nil {
-			return err
-		}
-		buf = buf[n:]
-	}
-
-	if len(buf) != 0 {
-		return fmt.Errorf("%d unread bytes after setup parameters", len(buf))
-	}
-
 	return nil
 }
 
@@ -130,17 +99,6 @@ func (m *Setup) unmarshalOption(buf []byte, previousType *uint64, ver version.Ve
 	return pos, nil
 }
 
-func (m Setup) optionCount() int {
-	n := 0
-	if m.Path != "" {
-		n++
-	}
-	if m.Authority != "" {
-		n++
-	}
-	return n
-}
-
 func (m Setup) optionsSize(ver version.Version) int {
 	size := 0
 	var previousType varint.Varint
@@ -163,28 +121,11 @@ func (m Setup) optionsSize(ver version.Version) int {
 	return size
 }
 
-func (m Setup) marshalSize(t varint.Varint, withCount bool, ver version.Version) int {
-	size := marshalTypeAndPayloadSizeSize(t, ver) + m.optionsSize(ver)
-	if withCount {
-		size += varint.Varint(m.optionCount()).MarshalSize(ver)
-	}
-	return size
-}
-
-func (m Setup) marshalTo(buf []byte, t varint.Varint, withCount bool, ver version.Version) (int, error) {
+func (m Setup) marshalTo(buf []byte, payloadSize int, ver version.Version) (int, error) {
 	var k int
-	payloadSize := len(buf) - marshalTypeAndPayloadSizeSize(t, ver)
-	n, err := marshalTypeAndPayloadSize(t, payloadSize, buf, ver)
+	n, err := marshalTypeAndPayloadSize(typeSetup, payloadSize, buf, ver)
 	if err != nil {
 		return 0, err
-	}
-
-	if withCount {
-		k, err = varint.Varint(m.optionCount()).MarshalTo(buf[n:], ver)
-		if err != nil {
-			return 0, err
-		}
-		n += k
 	}
 
 	var previousType varint.Varint
@@ -225,8 +166,9 @@ func (m Setup) marshalTo(buf []byte, t varint.Varint, withCount bool, ver versio
 
 // Marshal implements Message.
 func (m Setup) Marshal(ver version.Version) ([]byte, error) {
-	buf := make([]byte, m.marshalSize(typeSetup, false, ver))
-	_, err := m.marshalTo(buf, typeSetup, false, ver)
+	payloadSize := m.optionsSize(ver)
+	buf := make([]byte, marshalTypeAndPayloadSizeSize(typeSetup, ver)+payloadSize)
+	_, err := m.marshalTo(buf, payloadSize, ver)
 	if err != nil {
 		return nil, err
 	}

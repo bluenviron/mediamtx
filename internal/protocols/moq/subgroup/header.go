@@ -11,7 +11,7 @@ import (
 
 // Header is the SUBGROUP_HEADER structure.
 // spec:
-// - draft-16/17, section 10.4.2
+// - draft-17, section 10.4.2
 // - draft-18/19/20, section 11.4.2
 // - draft-21/22, section 11.3.1
 type Header struct {

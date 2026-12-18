@@ -96,7 +96,6 @@ func TestHeaderVersionSpecific(t *testing.T) {
 		version version.Version
 		enc     []byte
 	}{
-		{"draft-16", version.Draft16, []byte{0x30, 0x01, 0x40, 0xff}},
 		{"draft-17", version.Draft17, []byte{0x30, 0x01, 0x80, 0xff}},
 		{"draft-22", version.Draft22, []byte{0x30, 0x01, 0x80, 0xff}},
 	} {
@@ -115,23 +114,25 @@ func TestHeaderVersionSpecific(t *testing.T) {
 func TestHeaderFirstObjectBit(t *testing.T) {
 	h := subgroup.Header{IsFirstObject: true, TrackAlias: 1}
 
-	for _, ver := range []version.Version{version.Draft16, version.Draft17} {
-		marshaled4, err := h.Marshal(ver)
+	t.Run(version.Draft17.String(), func(t *testing.T) {
+		enc, err := h.Marshal(version.Draft17)
 		require.NoError(t, err)
-		require.Equal(t, []byte{0x30, 0x01, 0x00}, marshaled4)
+		require.Equal(t, []byte{0x30, 0x01, 0x00}, enc)
 
 		var dec subgroup.Header
-		require.Error(t, dec.Read(bytes.NewReader([]byte{0x70, 0x01, 0x00}), ver))
-	}
+		require.Error(t, dec.Read(bytes.NewReader([]byte{0x70, 0x01, 0x00}), version.Draft17))
+	})
 
 	for _, ver := range []version.Version{version.Draft18, version.Draft22} {
-		marshaled5, err := h.Marshal(ver)
-		require.NoError(t, err)
-		require.Equal(t, []byte{0x70, 0x01, 0x00}, marshaled5)
+		t.Run(ver.String(), func(t *testing.T) {
+			enc, err := h.Marshal(ver)
+			require.NoError(t, err)
+			require.Equal(t, []byte{0x70, 0x01, 0x00}, enc)
 
-		var dec subgroup.Header
-		require.NoError(t, dec.Read(bytes.NewReader([]byte{0x70, 0x01, 0x00}), ver))
-		require.Equal(t, h, dec)
+			var dec subgroup.Header
+			require.NoError(t, dec.Read(bytes.NewReader(enc), ver))
+			require.Equal(t, h, dec)
+		})
 	}
 }
 

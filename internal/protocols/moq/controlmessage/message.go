@@ -12,7 +12,7 @@ import (
 
 // Message is a control message.
 // spec:
-// - draft-16/17, section 9
+// - draft-17, section 9
 // - draft-18/19/20, section 10
 // - draft-21/22, section 9
 type Message interface {
@@ -48,10 +48,6 @@ func Read(r io.Reader, ver version.Version) (Message, error) {
 	switch t {
 	case typeSetup:
 		m = &Setup{}
-	case typeClientSetup:
-		m = &ClientSetup{}
-	case typeServerSetup:
-		m = &ServerSetup{}
 	case typeSubscribe:
 		m = &Subscribe{}
 	case typeSubscribeOk:

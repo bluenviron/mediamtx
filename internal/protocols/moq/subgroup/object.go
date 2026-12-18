@@ -16,7 +16,7 @@ const (
 
 // Object status codes.
 // spec:
-// - draft-16/17, section 10.2.1.1
+// - draft-17, section 10.2.1.1
 // - draft-18/19/20, section 11.2.1.1
 // - draft-21, section 11.1.2
 // - draft-22, section 11.1.1
@@ -27,7 +27,7 @@ const (
 
 // Object is an object of a subgroup stream.
 // spec:
-// - draft-16/17, section 10.4.2
+// - draft-17, section 10.4.2
 // - draft-18/19/20, section 11.4.2
 // - draft-21/22, section 11.3.1
 type Object struct {

@@ -40,16 +40,14 @@ func (m *PublishStateNotify) unmarshal(buf []byte, ver version.Version) error {
 		return fmt.Errorf("unexpected bytes after PUBLISH_STATE_NOTIFY parameters")
 	}
 
-	if ver != version.Draft16 {
-		for _, p := range m.Parameters {
-			switch p.(type) {
-			case *parameter.LargestObject, *parameter.LocationFilter:
-				if ver >= version.Draft20 {
-					continue
-				}
+	for _, p := range m.Parameters {
+		switch p.(type) {
+		case *parameter.LargestObject, *parameter.LocationFilter:
+			if ver >= version.Draft20 {
+				continue
 			}
-			return &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", p)}
 		}
+		return &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", p)}
 	}
 
 	return nil

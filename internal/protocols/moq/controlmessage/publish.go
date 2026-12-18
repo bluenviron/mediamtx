@@ -23,7 +23,6 @@ func checkRequiredRequestIDDelta(requestID uint64, delta uint64) error {
 
 // Publish is the PUBLISH control message.
 // spec:
-// - draft-16, section 9.13
 // - draft-17, section 9.11
 // - draft-18/19, section 10.10
 // - draft-20, section 10.11
@@ -125,18 +124,16 @@ func (m *Publish) unmarshal(buf []byte, ver version.Version) error {
 	}
 	buf = buf[consumed:]
 
-	if ver != version.Draft16 {
-		for _, p := range m.Parameters {
-			switch p.(type) {
-			case *parameter.AuthorizationToken, *parameter.Expires, *parameter.LargestObject:
+	for _, p := range m.Parameters {
+		switch p.(type) {
+		case *parameter.AuthorizationToken, *parameter.Expires, *parameter.LargestObject:
+			continue
+		case *parameter.SubscriberPriority, *parameter.LocationFilter, *parameter.GroupOrder:
+			if ver >= version.Draft20 {
 				continue
-			case *parameter.SubscriberPriority, *parameter.LocationFilter, *parameter.GroupOrder:
-				if ver >= version.Draft20 {
-					continue
-				}
 			}
-			return &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", p)}
 		}
+		return &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", p)}
 	}
 
 	return m.TrackProperties.Unmarshal(buf, ver)

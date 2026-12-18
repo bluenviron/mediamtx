@@ -11,7 +11,6 @@ const typeAuthorizationToken = 0x03
 
 // AuthorizationTokenAliasType specifies how the token uses aliases.
 // spec:
-// - draft-16, section 9.2.2.1
 // - draft-17, section 9.3.2
 // - draft-18/19/20, section 10.2.2
 // - draft-21/22, section 8.9
@@ -22,7 +21,6 @@ const AuthorizationTokenAliasTypeUseValue AuthorizationTokenAliasType = 0x03
 
 // AuthorizationToken is the AUTHORIZATION_TOKEN parameter.
 // spec:
-// - draft-16, section 9.2.2.1
 // - draft-17, section 9.3.2
 // - draft-18/19/20, section 10.2.2
 // - draft-21, section 9.20.3

@@ -3,7 +3,6 @@ package errors
 
 // ProtocolViolationCode is the session termination code for a protocol violation.
 // spec:
-// - draft-16, section 3.4
 // - draft-17/18/19/20, section 3.5
 // - draft-21/22, section 12.2
 const ProtocolViolationCode = 0x3

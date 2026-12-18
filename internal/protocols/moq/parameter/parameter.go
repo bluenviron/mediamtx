@@ -14,7 +14,6 @@ const parametersUntilEnd = -1
 
 // Parameter is a parameter of a control message.
 // spec:
-// - draft-16, section 9.2
 // - draft-17, section 9.3
 // - draft-18/19/20, section 10.2
 // - draft-21/22, section 9.20
@@ -27,7 +26,6 @@ type Parameter interface {
 
 // Parameters is a list of parameters.
 // spec:
-// - draft-16, section 9.2
 // - draft-17, section 9.3
 // - draft-18/19/20, section 10.2
 // - draft-21/22, section 9.20
