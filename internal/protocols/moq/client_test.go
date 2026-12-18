@@ -398,7 +398,7 @@ func TestClientSetupReadTimeout(t *testing.T) {
 }
 
 func TestClientSetupStream(t *testing.T) {
-	for _, ca := range []version.Version{version.Draft16, testVersion} {
+	for _, ca := range []version.Version{version.Draft17, testVersion} {
 		t.Run(ca.String(), func(t *testing.T) {
 			cert, err := tls.X509KeyPair(test.TLSCertPub, test.TLSCertKey)
 			require.NoError(t, err)
@@ -428,54 +428,28 @@ func TestClientSetupStream(t *testing.T) {
 			require.NoError(t, err)
 			defer peer.CloseWithError(0, "") //nolint:errcheck
 
-			var setupReader interface {
-				io.Reader
-				SetReadDeadline(time.Time) error
-			}
-			var setupWriter io.Closer
+			w, err := peer.OpenUniStreamSync(ctx)
+			require.NoError(t, err)
+			marshaled7, err := controlmessage.Setup{}.Marshal(ca)
+			require.NoError(t, err)
+			_, err = w.Write(marshaled7)
+			require.NoError(t, err)
 
-			if ca == version.Draft16 {
-				var bidi *quic.Stream
-				bidi, err = peer.AcceptStream(ctx)
-				require.NoError(t, err)
-				_, err = controlmessage.Read(bidi, ca)
-				require.NoError(t, err)
-				var marshaled6 []byte
-				marshaled6, err = controlmessage.ServerSetup{}.Marshal(ca)
-				require.NoError(t, err)
-				_, err = bidi.Write(marshaled6)
-				require.NoError(t, err)
-				setupReader = bidi
-				setupWriter = bidi
-			} else {
-				var w *quic.SendStream
-				w, err = peer.OpenUniStreamSync(ctx)
-				require.NoError(t, err)
-				var marshaled7 []byte
-				marshaled7, err = controlmessage.Setup{}.Marshal(ca)
-				require.NoError(t, err)
-				_, err = w.Write(marshaled7)
-				require.NoError(t, err)
-
-				var r *quic.ReceiveStream
-				r, err = peer.AcceptUniStream(ctx)
-				require.NoError(t, err)
-				_, err = controlmessage.Read(r, ca)
-				require.NoError(t, err)
-				setupReader = r
-				setupWriter = w
-			}
+			r, err := peer.AcceptUniStream(ctx)
+			require.NoError(t, err)
+			_, err = controlmessage.Read(r, ca)
+			require.NoError(t, err)
 
 			require.NoError(t, <-result)
 			defer client.Close()
 
 			// the SETUP stream must stay open for the whole session.
-			setupReader.SetReadDeadline(time.Now().Add(200 * time.Millisecond)) //nolint:errcheck
-			_, err = setupReader.Read(make([]byte, 1))
+			r.SetReadDeadline(time.Now().Add(200 * time.Millisecond)) //nolint:errcheck
+			_, err = r.Read(make([]byte, 1))
 			require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 
 			// closing the SETUP stream must terminate the session.
-			setupWriter.Close() //nolint:errcheck
+			w.Close() //nolint:errcheck
 
 			waitErr := make(chan error, 1)
 			go func() { waitErr <- client.Wait() }()

@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -76,21 +75,6 @@ func (l *logRecorder) contains(substr string) bool {
 
 func performWTSetup(ctx context.Context, t *testing.T, sx *webtransport.Session, versio version.Version) {
 	t.Helper()
-
-	if versio == version.Draft16 {
-		setupBidi, err := sx.OpenStreamSync(ctx)
-		require.NoError(t, err)
-
-		marshaled1, err := controlmessage.ClientSetup(controlmessage.Setup{}).Marshal(version.Draft16)
-		require.NoError(t, err)
-		_, err = setupBidi.Write(marshaled1)
-		require.NoError(t, err)
-
-		setupMsg, err := controlmessage.Read(setupBidi, version.Draft16)
-		require.NoError(t, err)
-		require.Equal(t, &controlmessage.ServerSetup{}, setupMsg)
-		return
-	}
 
 	setupStream, err := sx.AcceptUniStream(ctx)
 	require.NoError(t, err)
@@ -259,11 +243,6 @@ func TestServer(t *testing.T) {
 		catalogName     string
 	}{
 		{
-			name:            "draft-16",
-			clientProtocols: []version.Version{version.Draft16},
-			expectedVersion: version.Draft16,
-		},
-		{
 			name:            "draft-17",
 			clientProtocols: []version.Version{version.Draft17},
 			expectedVersion: version.Draft17,
@@ -300,7 +279,7 @@ func TestServer(t *testing.T) {
 		},
 		{
 			name:            "highest-preferred",
-			clientProtocols: []version.Version{version.Draft16, version.Draft17, version.Draft18, version.Draft19},
+			clientProtocols: []version.Version{version.Draft17, version.Draft18, version.Draft19},
 			expectedVersion: version.Draft19,
 		},
 		{
@@ -570,9 +549,9 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 		catalogName     string
 	}{
 		{
-			name:            "draft-16",
-			clientProtocols: []version.Version{version.Draft16},
-			expectedVersion: version.Draft16,
+			name:            "draft-17",
+			clientProtocols: []version.Version{version.Draft17},
+			expectedVersion: version.Draft17,
 		},
 		{
 			name:            "draft-20",
@@ -700,7 +679,7 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 }
 
 func TestServerNativeQUICSetupStream(t *testing.T) {
-	for _, ca := range []version.Version{version.Draft16, version.Draft22} {
+	for _, ca := range []version.Version{version.Draft17, version.Draft22} {
 		t.Run(ca.String(), func(t *testing.T) {
 			pm := &test.PathManager{
 				FindPathConfImpl: func(_ defs.PathFindPathConfReq) (*defs.PathFindPathConfRes, error) {
@@ -738,57 +717,27 @@ func TestServerNativeQUICSetupStream(t *testing.T) {
 			require.NoError(t, err)
 			defer c.CloseWithError(0, "") //nolint:errcheck
 
-			var setupReader interface {
-				io.Reader
-				SetReadDeadline(time.Time) error
-			}
-			var setupWriter io.Closer
+			w, err := c.OpenUniStreamSync(ctx)
+			require.NoError(t, err)
+			marshaled6, err := controlmessage.Setup{Path: "/teststream"}.Marshal(ca)
+			require.NoError(t, err)
+			_, err = w.Write(marshaled6)
+			require.NoError(t, err)
 
-			if ca == version.Draft16 {
-				var bidi *quic.Stream
-				bidi, err = c.OpenStreamSync(ctx)
-				require.NoError(t, err)
-				var marshaled5 []byte
-				marshaled5, err = controlmessage.ClientSetup{Path: "/teststream"}.Marshal(ca)
-				require.NoError(t, err)
-				_, err = bidi.Write(marshaled5)
-				require.NoError(t, err)
+			r, err := c.AcceptUniStream(ctx)
+			require.NoError(t, err)
 
-				var msg controlmessage.Message
-				msg, err = controlmessage.Read(bidi, ca)
-				require.NoError(t, err)
-				require.Equal(t, &controlmessage.ServerSetup{}, msg)
-				setupReader = bidi
-				setupWriter = bidi
-			} else {
-				var w *quic.SendStream
-				w, err = c.OpenUniStreamSync(ctx)
-				require.NoError(t, err)
-				var marshaled6 []byte
-				marshaled6, err = controlmessage.Setup{Path: "/teststream"}.Marshal(ca)
-				require.NoError(t, err)
-				_, err = w.Write(marshaled6)
-				require.NoError(t, err)
-
-				var r *quic.ReceiveStream
-				r, err = c.AcceptUniStream(ctx)
-				require.NoError(t, err)
-
-				var msg controlmessage.Message
-				msg, err = controlmessage.Read(r, ca)
-				require.NoError(t, err)
-				require.Equal(t, &controlmessage.Setup{}, msg)
-				setupReader = r
-				setupWriter = w
-			}
+			msg, err := controlmessage.Read(r, ca)
+			require.NoError(t, err)
+			require.Equal(t, &controlmessage.Setup{}, msg)
 
 			// the SETUP stream must stay open for the whole session.
-			setupReader.SetReadDeadline(time.Now().Add(200 * time.Millisecond)) //nolint:errcheck
-			_, err = setupReader.Read(make([]byte, 1))
+			r.SetReadDeadline(time.Now().Add(200 * time.Millisecond)) //nolint:errcheck
+			_, err = r.Read(make([]byte, 1))
 			require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 
 			// closing the SETUP stream must terminate the session.
-			setupWriter.Close() //nolint:errcheck
+			w.Close() //nolint:errcheck
 
 			select {
 			case <-c.Context().Done():
@@ -1312,7 +1261,7 @@ func TestServerForbiddenParameter(t *testing.T) {
 			since version.Version
 			param parameter.Parameter
 		}{
-			{"top-level", version.Draft16, &parameter.Expires{Value: 5}},
+			{"top-level", version.Draft17, &parameter.Expires{Value: 5}},
 			{"nested", version.Draft20, &parameter.FillParameters{
 				Parameters: parameter.Parameters{&parameter.Expires{Value: 5}},
 			}},
@@ -1350,16 +1299,8 @@ func TestServerForbiddenParameter(t *testing.T) {
 				_, err = bidi.Write(buf)
 				require.NoError(t, err)
 
-				if ver == version.Draft16 {
-					require.NoError(t, bidi.SetReadDeadline(time.Now().Add(3*time.Second)))
-					msg, readErr := controlmessage.Read(bidi, ver)
-					require.NoError(t, readErr)
-					require.IsType(t, &controlmessage.RequestError{}, msg)
-					require.Equal(t, "reader unavailable", msg.(*controlmessage.RequestError).Reason)
-				} else {
-					_, acceptErr := sx.AcceptStream(ctx)
-					require.ErrorIs(t, acceptErr, &webtransport.SessionError{Remote: true, ErrorCode: 0x3})
-				}
+				_, acceptErr := sx.AcceptStream(ctx)
+				require.ErrorIs(t, acceptErr, &webtransport.SessionError{Remote: true, ErrorCode: 0x3})
 			})
 		}
 	}

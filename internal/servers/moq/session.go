@@ -213,11 +213,9 @@ func (s *session) runInner() error {
 		return s.runBidiStreamAcceptor(errGroupCtx, errGroup)
 	})
 
-	if s.conn.Version != version.Draft16 {
-		errGroup.Go(func() error {
-			return s.runSetupWriter()
-		})
-	}
+	errGroup.Go(func() error {
+		return s.runSetupWriter()
+	})
 
 	return errGroup.Wait()
 }
@@ -281,10 +279,6 @@ func (s *session) onUniMessage(stream *conn.IncomingUniStream) error {
 
 	switch m := msg.(type) {
 	case *controlmessage.Setup:
-		if s.conn.Version == version.Draft16 {
-			return fmt.Errorf("received SETUP over unidirectional stream with draft-16")
-		}
-
 		err = s.processSetupMessage(m)
 		if err != nil {
 			return err
@@ -356,39 +350,6 @@ func (s *session) runBidiStream(
 	errGroup *errgroup.Group,
 	wstream *conn.ControlStream,
 ) error {
-	if s.conn.Version == version.Draft16 {
-		select {
-		case <-s.setupReceived:
-		default:
-			wstream.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
-			msg, err := wstream.ReadMessage()
-			if err != nil {
-				return err
-			}
-			wstream.SetReadDeadline(time.Time{}) //nolint:errcheck
-
-			setupMsg, ok := msg.(*controlmessage.ClientSetup)
-			if !ok {
-				return fmt.Errorf("expected CLIENT_SETUP as first message on draft-16 bidirectional stream")
-			}
-
-			err = s.processSetupMessage((*controlmessage.Setup)(setupMsg))
-			if err != nil {
-				return err
-			}
-
-			wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-			err = wstream.WriteMessage(&controlmessage.ServerSetup{})
-			if err != nil {
-				return err
-			}
-
-			wstream.Drain() //nolint:errcheck
-
-			return fmt.Errorf("SETUP stream closed")
-		}
-	}
-
 	select {
 	case <-s.setupReceived:
 	case <-errGroupCtx.Done():
@@ -415,7 +376,7 @@ func (s *session) runBidiStream(
 			return s.onPublishCatalog(errGroupCtx, errGroup, wstream, m)
 		}
 
-		return s.onPublishTrack(wstream, m)
+		return s.onPublishTrack(wstream)
 
 	default:
 		return fmt.Errorf("unsupported message type: %T", msg)
@@ -431,15 +392,13 @@ func (s *session) getPathNameAndQuery() (string, string) {
 
 func (s *session) rejectRequest(
 	wstream *conn.ControlStream,
-	requestID uint64,
 	code controlmessage.RequestErrorCode,
 	err error,
 ) error {
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
 	if writeErr := wstream.WriteMessage(&controlmessage.RequestError{
-		RequestID: requestID,
-		Code:      code,
-		Reason:    err.Error(),
+		Code:   code,
+		Reason: err.Error(),
 	}); writeErr != nil {
 		return err
 	}
@@ -493,7 +452,7 @@ func (s *session) onSubscribeCatalog(
 			code = controlmessage.RequestErrorCodeNotSupported
 		}
 
-		return s.rejectRequest(wstream, m.RequestID, code, err)
+		return s.rejectRequest(wstream, code, err)
 	}
 
 	if addRes.AuthRes.ExpiresAt != nil {
@@ -524,7 +483,7 @@ func (s *session) onSubscribeCatalog(
 	s.Log(logger.Info, "is reading from path %s", pathName)
 
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-	err = wstream.WriteMessage(&controlmessage.SubscribeOk{RequestID: m.RequestID, TrackAlias: m.RequestID})
+	err = wstream.WriteMessage(&controlmessage.SubscribeOk{TrackAlias: m.RequestID})
 	if err != nil {
 		return err
 	}
@@ -634,7 +593,7 @@ func (s *session) onSubscribeTrack(
 	defer s.stream.RemoveReader(r)
 
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-	err = wstream.WriteMessage(&controlmessage.SubscribeOk{RequestID: m.RequestID, TrackAlias: m.RequestID})
+	err = wstream.WriteMessage(&controlmessage.SubscribeOk{TrackAlias: m.RequestID})
 	if err != nil {
 		return err
 	}
@@ -674,14 +633,14 @@ func (s *session) onPublishCatalog(
 		var cat catalog.Catalog
 		err := cat.Unmarshal(payload)
 		if err != nil {
-			return s.rejectRequest(wstream, m.RequestID, controlmessage.RequestErrorCodeUninterested, err)
+			return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
 		}
 
 		var subStream *stream.SubStream
 
 		medias, writeFuncs, err := moq.ToStream(&cat, &subStream)
 		if err != nil {
-			return s.rejectRequest(wstream, m.RequestID, controlmessage.RequestErrorCodeUninterested, err)
+			return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
 		}
 
 		s.inboundTracks = make(map[uint64]*inboundTrack)
@@ -725,7 +684,7 @@ func (s *session) onPublishCatalog(
 				code = controlmessage.RequestErrorCodeUninterested
 			}
 
-			return s.rejectRequest(wstream, m.RequestID, code, err)
+			return s.rejectRequest(wstream, code, err)
 		}
 
 		if addRes.AuthRes.ExpiresAt != nil {
@@ -757,8 +716,8 @@ func (s *session) onPublishCatalog(
 	}
 
 	var ack controlmessage.Message
-	if s.conn.Version == version.Draft16 || s.conn.Version == version.Draft17 {
-		ack = &controlmessage.PublishOk{RequestID: m.RequestID}
+	if s.conn.Version == version.Draft17 {
+		ack = &controlmessage.PublishOk{}
 	} else {
 		ack = &controlmessage.RequestOk{}
 	}
@@ -775,7 +734,7 @@ func (s *session) onPublishCatalog(
 	return fmt.Errorf("PUBLISH catalog stream closed")
 }
 
-func (s *session) onPublishTrack(wstream *conn.ControlStream, m *controlmessage.Publish) error {
+func (s *session) onPublishTrack(wstream *conn.ControlStream) error {
 	s.mutex.Lock()
 	if s.state != defs.APIMoQSessionStatePublish {
 		s.mutex.Unlock()
@@ -784,8 +743,8 @@ func (s *session) onPublishTrack(wstream *conn.ControlStream, m *controlmessage.
 	s.mutex.Unlock()
 
 	var ack controlmessage.Message
-	if s.conn.Version == version.Draft16 || s.conn.Version == version.Draft17 {
-		ack = &controlmessage.PublishOk{RequestID: m.RequestID}
+	if s.conn.Version == version.Draft17 {
+		ack = &controlmessage.PublishOk{}
 	} else {
 		ack = &controlmessage.RequestOk{}
 	}

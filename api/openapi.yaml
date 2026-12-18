@@ -142,7 +142,6 @@ components:
     MoQVersion:
       type: string
       enum:
-        - moqt-16
         - moqt-17
         - moqt-18
         - moqt-19

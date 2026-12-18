@@ -14,7 +14,6 @@ const typeSubscribe varint.Varint = 0x03
 
 // Subscribe is the SUBSCRIBE control message.
 // spec:
-// - draft-16, section 9.9
 // - draft-17, section 9.8
 // - draft-18/19/20, section 10.7
 // - draft-21/22, section 9.6
@@ -104,23 +103,21 @@ func (m *Subscribe) unmarshal(buf []byte, ver version.Version) error {
 		return fmt.Errorf("unexpected bytes after SUBSCRIBE parameters")
 	}
 
-	if ver != version.Draft16 {
-		for _, p := range m.Parameters {
-			switch p.(type) {
-			case *parameter.AuthorizationToken, *parameter.SubscriberPriority, *parameter.GroupOrder:
+	for _, p := range m.Parameters {
+		switch p.(type) {
+		case *parameter.AuthorizationToken, *parameter.SubscriberPriority, *parameter.GroupOrder:
+			continue
+		case *parameter.LocationFilter, *parameter.SubgroupFilter, *parameter.ObjectIDFilter,
+			*parameter.PriorityFilter, *parameter.ObjectPropertyFilter:
+			if ver >= version.Draft19 {
 				continue
-			case *parameter.LocationFilter, *parameter.SubgroupFilter, *parameter.ObjectIDFilter,
-				*parameter.PriorityFilter, *parameter.ObjectPropertyFilter:
-				if ver >= version.Draft19 {
-					continue
-				}
-			case *parameter.FillParameters, *parameter.IncludeProperties:
-				if ver >= version.Draft20 {
-					continue
-				}
 			}
-			return &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", p)}
+		case *parameter.FillParameters, *parameter.IncludeProperties:
+			if ver >= version.Draft20 {
+				continue
+			}
 		}
+		return &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", p)}
 	}
 
 	return nil

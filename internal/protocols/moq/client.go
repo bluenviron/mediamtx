@@ -278,38 +278,6 @@ func (c *Client) Close() {
 }
 
 func (c *Client) performSetup(ctx context.Context, path string) error {
-	if c.conn.Version == version.Draft16 {
-		bidiStream, err := c.conn.OpenStreamSync(ctx)
-		if err != nil {
-			return err
-		}
-
-		bidiStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
-		err = bidiStream.WriteMessage(&controlmessage.ClientSetup{Path: path})
-		if err != nil {
-			return err
-		}
-
-		bidiStream.SetReadDeadline(time.Now().Add(c.ReadTimeout)) //nolint:errcheck
-		msg, err := bidiStream.ReadMessage()
-		if err != nil {
-			return err
-		}
-
-		if _, ok := msg.(*controlmessage.ServerSetup); !ok {
-			return fmt.Errorf("unexpected setup response: %T", msg)
-		}
-
-		// keep the SETUP stream open
-		c.errGroup.Go(func() error {
-			bidiStream.SetReadDeadline(time.Time{}) //nolint:errcheck
-			bidiStream.Drain()                      //nolint:errcheck
-			return fmt.Errorf("SETUP stream closed")
-		})
-
-		return nil
-	}
-
 	clientStream, err := c.conn.OpenUniStreamSync(ctx)
 	if err != nil {
 		return err

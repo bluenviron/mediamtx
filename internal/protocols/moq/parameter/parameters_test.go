@@ -241,12 +241,6 @@ var cases = []struct {
 		dec:      parameter.Parameters{&parameter.Expires{Value: 0}},
 	},
 	{
-		name:     "expires",
-		versions: []version.Version{version.Draft16},
-		enc:      []byte{0x08, 0x41, 0x00},
-		dec:      parameter.Parameters{&parameter.Expires{Value: 256}},
-	},
-	{
 		name: "expires",
 		versions: []version.Version{
 			version.Draft17, version.Draft18, version.Draft19, version.Draft20, version.Draft21, version.Draft22,
@@ -255,30 +249,12 @@ var cases = []struct {
 		dec: parameter.Parameters{&parameter.Expires{Value: 256}},
 	},
 	{
-		name:     "subscriber priority",
-		versions: []version.Version{version.Draft16},
-		enc:      []byte{0x20, 0x40, 0x80},
-		dec:      parameter.Parameters{&parameter.SubscriberPriority{Value: 128}},
-	},
-	{
-		name:     "maximum subscriber priority",
-		versions: []version.Version{version.Draft16},
-		enc:      []byte{0x20, 0x40, 0xff},
-		dec:      parameter.Parameters{&parameter.SubscriberPriority{Value: 255}},
-	},
-	{
 		name: "subscriber priority",
 		versions: []version.Version{
 			version.Draft17, version.Draft18, version.Draft19, version.Draft20, version.Draft21, version.Draft22,
 		},
 		enc: []byte{0x20, 0x80},
 		dec: parameter.Parameters{&parameter.SubscriberPriority{Value: 128}},
-	},
-	{
-		name:     "largest object",
-		versions: []version.Version{version.Draft16},
-		enc:      []byte{0x09, 0x03, 0x40, 0xff, 0x05},
-		dec:      parameter.Parameters{&parameter.LargestObject{Group: 255, Object: 5}},
 	},
 	{
 		name:     "largest object",
@@ -316,15 +292,6 @@ func TestMarshal(t *testing.T) {
 	}
 }
 
-func TestUnmarshalDraft16GroupOrder(t *testing.T) {
-	buf := []byte{0x22, 0x40, 0x02}
-	var params parameter.Parameters
-	n, err := params.Unmarshal(1, buf, version.Draft16)
-	require.NoError(t, err)
-	require.Equal(t, len(buf), n)
-	require.Equal(t, parameter.Parameters{&parameter.GroupOrder{Value: 2}}, params)
-}
-
 func TestUnmarshalError(t *testing.T) {
 	for _, ca := range []struct {
 		name     string
@@ -342,17 +309,10 @@ func TestUnmarshalError(t *testing.T) {
 		},
 		{
 			"fill timeout before draft-18",
-			[]version.Version{version.Draft16, version.Draft17},
+			[]version.Version{version.Draft17},
 			1,
 			[]byte{0x0a, 0x05},
 			"unsupported parameter type",
-		},
-		{
-			"group order above 255",
-			[]version.Version{version.Draft16},
-			1,
-			[]byte{0x22, 0x41, 0x01},
-			"invalid group order",
 		},
 		{
 			"fill parameters before draft-20",
@@ -466,27 +426,6 @@ func TestUnmarshalError(t *testing.T) {
 			[]byte{0x23, 0x01, 0x0a, 0x12, 0x00},
 			"failed to unmarshal parameter 10",
 		},
-		{
-			"subscriber priority above 255",
-			[]version.Version{version.Draft16},
-			1,
-			[]byte{0x20, 0x41, 0x00},
-			"invalid subscriber priority",
-		},
-		{
-			"truncated subscriber priority",
-			[]version.Version{version.Draft16},
-			1,
-			[]byte{0x20, 0x40},
-			"not enough bytes",
-		},
-		{
-			"truncated expires",
-			[]version.Version{version.Draft16},
-			1,
-			[]byte{0x08, 0x41},
-			"failed to unmarshal parameter 8",
-		},
 		{"truncated expires", []version.Version{
 			version.Draft17, version.Draft18, version.Draft19, version.Draft20, version.Draft21, version.Draft22,
 		}, 1, []byte{0x08, 0x81}, "failed to unmarshal parameter 8"},
@@ -510,7 +449,7 @@ func TestUnmarshalTypeOverflow(t *testing.T) {
 }
 
 func TestRangeFilterUnmarshalUnsupported(t *testing.T) {
-	for _, ver := range []version.Version{version.Draft16, version.Draft17, version.Draft18} {
+	for _, ver := range []version.Version{version.Draft17, version.Draft18} {
 		t.Run(ver.String(), func(t *testing.T) {
 			for _, typ := range []byte{0x25, 0x26, 0x27, 0x28, 0x29} {
 				var params parameter.Parameters

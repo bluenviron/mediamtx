@@ -9,7 +9,6 @@ const typeExpires = 0x08
 
 // Expires is the advisory time until a subscription expires, in milliseconds. Zero means no known expiry.
 // spec:
-// - draft-16, section 9.2.2.6
 // - draft-17, section 9.3.8
 // - draft-18, section 10.2.10
 // - draft-19, section 10.2.15

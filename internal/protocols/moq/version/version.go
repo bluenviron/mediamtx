@@ -11,7 +11,6 @@ type Version int
 
 // supported versions, ordered from older to newer.
 const (
-	Draft16 Version = 16
 	Draft17 Version = 17
 	Draft18 Version = 18
 	Draft19 Version = 19
@@ -28,7 +27,6 @@ var List = []Version{
 	Draft19,
 	Draft18,
 	Draft17,
-	Draft16,
 }
 
 // ListAsString is List in string format.
@@ -55,7 +53,7 @@ func Parse(value string) (Version, bool) {
 	tmp := Version(n)
 
 	switch tmp {
-	case Draft16, Draft17, Draft18, Draft19, Draft20, Draft21, Draft22:
+	case Draft17, Draft18, Draft19, Draft20, Draft21, Draft22:
 		return tmp, true
 	default:
 		return 0, false
