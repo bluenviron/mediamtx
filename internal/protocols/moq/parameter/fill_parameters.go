@@ -3,6 +3,7 @@ package parameter
 import (
 	"fmt"
 
+	moqerrors "github.com/bluenviron/mediamtx/internal/protocols/moq/errors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
@@ -50,11 +51,11 @@ func (p *FillParameters) unmarshal(buf []byte, ver version.Version) (int, error)
 	}
 
 	for _, param := range params {
-		switch typ := param.paramType(); typ {
-		case typeFillTimeout, typeSubscriberPriority, typeLocationFilter, typeGroupOrder,
-			typeSubgroupFilter, typeObjectIDFilter, typePriorityFilter, typeObjectPropertyFilter:
+		switch param.(type) {
+		case *FillTimeout, *SubscriberPriority, *LocationFilter, *GroupOrder,
+			*SubgroupFilter, *ObjectIDFilter, *PriorityFilter, *ObjectPropertyFilter:
 		default:
-			return 0, fmt.Errorf("parameter type %#x is not allowed inside FILL_PARAMETERS", typ)
+			return 0, &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", param)}
 		}
 	}
 

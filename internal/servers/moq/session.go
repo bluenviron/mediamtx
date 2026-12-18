@@ -29,6 +29,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/catalog"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/conn"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/controlmessage"
+	moqerrors "github.com/bluenviron/mediamtx/internal/protocols/moq/errors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/parameter"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/rawconn"
@@ -196,7 +197,11 @@ func (s *session) runInner() error {
 
 	errGroup.Go(func() error {
 		<-errGroupCtx.Done()
-		s.conn.CloseWithError(0, "")
+		if _, ok := errors.AsType[*moqerrors.ProtocolViolationError](context.Cause(errGroupCtx)); ok {
+			s.conn.CloseWithError(moqerrors.ProtocolViolationCode, "")
+		} else {
+			s.conn.CloseWithError(0, "")
+		}
 		return errors.New("terminated")
 	})
 

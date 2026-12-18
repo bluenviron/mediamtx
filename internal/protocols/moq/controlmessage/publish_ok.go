@@ -4,6 +4,7 @@ package controlmessage
 import (
 	"fmt"
 
+	moqerrors "github.com/bluenviron/mediamtx/internal/protocols/moq/errors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/parameter"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
@@ -67,7 +68,7 @@ func (m *PublishOk) unmarshal(buf []byte, ver version.Version) error {
 					continue
 				}
 			}
-			return fmt.Errorf("parameter %T is not allowed in PUBLISH_OK", p)
+			return &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", p)}
 		}
 	}
 

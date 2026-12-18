@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	moqerrors "github.com/bluenviron/mediamtx/internal/protocols/moq/errors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
@@ -73,10 +74,10 @@ func (p *Parameters) unmarshal(count int, buf []byte, ver version.Version, insid
 			param = &LocationFilter{}
 
 		case typeFillParameters:
-			if insideFill {
-				return 0, fmt.Errorf("FILL_PARAMETERS is not allowed inside FILL_PARAMETERS")
-			}
 			param = &FillParameters{}
+			if insideFill {
+				return 0, &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", param)}
+			}
 
 		case typeIncludeProperties:
 			param = &IncludeProperties{}
