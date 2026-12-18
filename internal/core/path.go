@@ -1275,11 +1275,20 @@ func (pa *path) APIReadersList() ([]defs.APIPathReader, error) {
 }
 
 func (pa *path) APIForwardDestsList() *defs.APIForwardDestList {
-	return pa.forwardManager.APIList()
+	list := pa.forwardManager.APIList()
+	for i := range list.Items {
+		list.Items[i].Conf = redactForwardDest(list.Items[i].Conf)
+	}
+	return list
 }
 
 func (pa *path) APIForwardDestsGet(destID uuid.UUID) (*defs.APIForwardDest, error) {
-	return pa.forwardManager.APIGet(destID)
+	item, err := pa.forwardManager.APIGet(destID)
+	if err != nil {
+		return nil, err
+	}
+	item.Conf = redactForwardDest(item.Conf)
+	return item, nil
 }
 
 func (pa *path) APIStaticSourcesGet(req pathAPIStaticSourcesGetReq) (*defs.APIStaticSource, error) {
