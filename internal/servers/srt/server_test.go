@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"reflect"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -40,6 +41,12 @@ func (l *logRecorder) Log(_ logger.Level, format string, args ...any) {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
 	fmt.Fprintf(&l.logs, format+"\n", args...)
+}
+
+func (l *logRecorder) String() string {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+	return l.logs.String()
 }
 
 func TestServerListenError(t *testing.T) {
@@ -287,7 +294,7 @@ func TestServerDoesNotLogStreamID(t *testing.T) {
 		t.Run(ca.name, func(t *testing.T) {
 			logs := &logRecorder{}
 			s := &Server{
-				Address:           "127.0.0.1:8890",
+				Address:           "127.0.0.1:0",
 				ReadTimeout:       conf.Duration(time.Second),
 				WriteTimeout:      conf.Duration(time.Second),
 				UDPMaxPayloadSize: 1462,
@@ -303,19 +310,20 @@ func TestServerDoesNotLogStreamID(t *testing.T) {
 			clientConf := srt.DefaultConfig()
 			clientConf.StreamId = ca.streamID
 			clientConf.ConnectionTimeout = time.Second
-			client, err := srt.Dial("srt", s.Address, clientConf)
-			if client != nil {
-				client.Close()
-			}
-			s.Close()
+			_, err := srt.Dial("srt", s.ln.Addr().String(), clientConf)
 			require.Error(t, err)
 
-			output := logs.logs.String()
+			require.Eventually(t, func() bool {
+				return strings.Contains(logs.String(), ca.closeLog)
+			}, time.Second, 10*time.Millisecond, "expected close log %q; got:\n%s", ca.closeLog, logs)
+
+			s.Close()
+
+			output := logs.String()
 			require.NotContains(t, output, ca.streamID)
 			require.NotContains(t, output, "stream-id-secret")
 			require.NotContains(t, output, "stream-id-query")
 			require.NotContains(t, output, "stream-id-mode")
-			require.Contains(t, output, ca.closeLog)
 		})
 	}
 }
