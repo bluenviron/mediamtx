@@ -1409,3 +1409,107 @@ func TestServerPreAuthTrackDataNotRead(t *testing.T) {
 	case <-time.After(time.Second):
 	}
 }
+
+func TestServerRefuseUnsupportedRequest(t *testing.T) {
+	pm := &test.PathManager{
+		FindPathConfImpl: func(_ defs.PathFindPathConfReq) (*defs.PathFindPathConfRes, error) {
+			return &defs.PathFindPathConfRes{Conf: &conf.Path{}, AuthRes: &auth.Result{}}, nil
+		},
+	}
+
+	serverCertFile := test.CreateTempFile(t, test.TLSCertPub)
+	serverKeyFile := test.CreateTempFile(t, test.TLSCertKey)
+
+	s := &moq.Server{
+		HTTP2Address:   "127.0.0.1:19895",
+		HTTP3Address:   "127.0.0.1:19896",
+		QUICAddress:    "127.0.0.1:19897",
+		ServerCert:     serverCertFile,
+		ServerKey:      serverKeyFile,
+		AllowOrigins:   []string{"*"},
+		TrustedProxies: conf.IPNetworks{},
+		ReadTimeout:    conf.Duration(10 * time.Second),
+		WriteTimeout:   conf.Duration(10 * time.Second),
+		PathManager:    pm,
+		Parent:         test.NilLogger,
+	}
+	err := s.Initialize()
+	require.NoError(t, err)
+	defer s.Close()
+
+	for _, ca := range []version.Version{version.Draft16, version.Draft22} {
+		t.Run(ca.String(), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+
+			c, err2 := quic.DialAddr(ctx, "127.0.0.1:19897", &tls.Config{
+				InsecureSkipVerify: true, //nolint:gosec
+				NextProtos:         []string{ca.String()},
+			}, nil)
+			require.NoError(t, err2)
+			defer c.CloseWithError(0, "") //nolint:errcheck
+
+			if ca == version.Draft16 {
+				setupBidi, err3 := c.OpenStreamSync(ctx)
+				require.NoError(t, err3)
+				marshaled, err3 := controlmessage.ClientSetup{Path: "/teststream"}.Marshal(ca)
+				require.NoError(t, err3)
+				_, err3 = setupBidi.Write(marshaled)
+				require.NoError(t, err3)
+
+				msg, err3 := controlmessage.Read(setupBidi, ca)
+				require.NoError(t, err3)
+				require.Equal(t, &controlmessage.ServerSetup{}, msg)
+			} else {
+				setupWriter, err3 := c.OpenUniStreamSync(ctx)
+				require.NoError(t, err3)
+				marshaled, err3 := controlmessage.Setup{Path: "/teststream"}.Marshal(ca)
+				require.NoError(t, err3)
+				_, err3 = setupWriter.Write(marshaled)
+				require.NoError(t, err3)
+			}
+
+			// refusals must not end the session, and must release their stream.
+			// 101 requests exceed the default limit of concurrent incoming streams (100).
+			for i := range 101 {
+				bidi, err3 := c.OpenStreamSync(ctx)
+				require.NoError(t, err3)
+
+				expected := &controlmessage.RequestError{
+					Code:   controlmessage.RequestErrorCodeNotSupported,
+					Reason: "not supported",
+				}
+
+				var req []byte
+				if ca == version.Draft16 {
+					req = []byte{
+						0x11,       // type = SUBSCRIBE_NAMESPACE
+						0x00, 0x05, // length = 5
+						0x40, byte(i * 2), // Request ID
+						0x00, // Track Namespace Prefix = empty
+						0x00, // Subscribe Options = PUBLISH
+						0x00, // Number of Parameters = 0
+					}
+					expected.RequestID = uint64(i * 2)
+				} else {
+					req = []byte{
+						0x50,       // type = SUBSCRIBE_NAMESPACE
+						0x00, 0x04, // length = 4
+						0x80, byte(i * 2), // Request ID
+						0x00, // Track Namespace Prefix = empty
+						0x00, // Number of Parameters = 0
+					}
+				}
+
+				_, err3 = bidi.Write(req)
+				require.NoError(t, err3)
+
+				msg, err3 := controlmessage.Read(bidi, ca)
+				require.NoError(t, err3)
+				require.Equal(t, expected, msg)
+
+				require.NoError(t, bidi.Close())
+			}
+		})
+	}
+}

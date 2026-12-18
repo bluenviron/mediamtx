@@ -24,6 +24,17 @@ type Message interface {
 	unmarshal(buf []byte, ver version.Version) error
 }
 
+// UnknownMessageTypeError is returned by Read when a message has a type that is not supported.
+type UnknownMessageTypeError struct {
+	Type    uint64
+	Payload []byte
+}
+
+// Error implements the error interface.
+func (e UnknownMessageTypeError) Error() string {
+	return fmt.Sprintf("unknown message type: 0x%x", e.Type)
+}
+
 // Read reads a Message from a Reader.
 func Read(r io.Reader, ver version.Version) (Message, error) {
 	var t varint.Varint
@@ -68,7 +79,7 @@ func Read(r io.Reader, ver version.Version) (Message, error) {
 	case typePublishStateNotify:
 		m = &PublishStateNotify{}
 	default:
-		return nil, fmt.Errorf("unknown message type: 0x%x", t)
+		return nil, UnknownMessageTypeError{Type: uint64(t), Payload: payload}
 	}
 
 	err = m.unmarshal(payload, ver)

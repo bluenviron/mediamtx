@@ -34,6 +34,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/rawconn"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/reorderer"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/subgroup"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 	"github.com/bluenviron/mediamtx/internal/stream"
 )
@@ -410,6 +411,10 @@ func (s *session) runBidiStream(
 	wstream.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
 	msg, err := wstream.ReadMessage()
 	if err != nil {
+		unknownErr, ok := errors.AsType[controlmessage.UnknownMessageTypeError](err)
+		if ok && isRequest(unknownErr.Type, s.conn.Version) {
+			return s.refuseRequest(wstream, unknownErr)
+		}
 		return err
 	}
 	wstream.SetReadDeadline(time.Time{}) //nolint:errcheck
@@ -439,6 +444,67 @@ func (s *session) getPathNameAndQuery() (string, string) {
 	defer s.mutex.Unlock()
 
 	return s.pathName, s.query
+}
+
+// isRequest reports whether a message type starts a request stream.
+// spec:
+// * draft-16/17, section 9 (message types 0x06, 0x0D, 0x11, 0x16)
+// * draft-18 to draft-22, section 9 (message types 0x06, 0x0D, 0x16, 0x50, 0x51)
+func isRequest(typ uint64, versio version.Version) bool {
+	switch typ {
+	case 0x06, 0x0D, 0x16: // PUBLISH_NAMESPACE, TRACK_STATUS, FETCH
+		return true
+
+	case 0x11: // SUBSCRIBE_NAMESPACE
+		return versio <= version.Draft17
+
+	case 0x50, 0x51: // SUBSCRIBE_NAMESPACE, SUBSCRIBE_TRACKS
+		return versio >= version.Draft18
+	}
+
+	return false
+}
+
+// refuseRequest answers a request that is valid but not supported,
+// keeping the session open.
+// spec: draft-22, section 1.6
+func (s *session) refuseRequest(
+	wstream *conn.ControlStream,
+	unknownErr controlmessage.UnknownMessageTypeError,
+) error {
+	var requestID varint.Varint
+
+	// in draft-16, responses carry the Request ID, which is the first field of every request.
+	if s.conn.Version == version.Draft16 {
+		_, err := requestID.Unmarshal(unknownErr.Payload, s.conn.Version)
+		if err != nil {
+			return fmt.Errorf("invalid request ID: %w", err)
+		}
+	}
+
+	s.Log(logger.Debug, "refusing request: %v", unknownErr)
+
+	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
+	err := wstream.WriteMessage(&controlmessage.RequestError{
+		RequestID: uint64(requestID),
+		Code:      controlmessage.RequestErrorCodeNotSupported,
+		Reason:    "not supported",
+	})
+	if err != nil {
+		return err
+	}
+
+	err = wstream.Close()
+	if err != nil {
+		return err
+	}
+
+	// Read until the client closes its side, otherwise the stream is never released
+	// and counts against the limit of concurrent streams.
+	wstream.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
+	wstream.Drain()                                                       //nolint:errcheck
+
+	return nil
 }
 
 func (s *session) rejectRequest(
