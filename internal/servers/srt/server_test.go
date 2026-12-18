@@ -307,6 +307,14 @@ func TestServerDoesNotLogStreamID(t *testing.T) {
 			if client != nil {
 				client.Close()
 			}
+
+			// wait for the close reason, otherwise s.Close() can replace it with "terminated"
+			require.Eventually(t, func() bool {
+				logs.mutex.Lock()
+				defer logs.mutex.Unlock()
+				return bytes.Contains(logs.logs.Bytes(), []byte("closed:"))
+			}, 2*time.Second, 10*time.Millisecond)
+
 			s.Close()
 			require.Error(t, err)
 
