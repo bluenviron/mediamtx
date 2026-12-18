@@ -37,6 +37,9 @@ paths:
       - dest: srt://localhost:9000?passphrase=secret1234&streamid=publish:cam:relay:password&latency=200
       - dest: whip://localhost/upstream/whip
         whipBearerToken: test-token
+      - dest: rtmp://relay:relay-password@localhost/live#push%23key
+      - dest: rtmps://localhost/live?option=value#secure-key
+      - dest: 'rtmp://localhost/live#'
 `))
 	p, ok := core.New([]string{configPath})
 	require.True(t, ok)
@@ -65,6 +68,9 @@ paths:
 		{dest: "rtsp://<redacted>:<redacted>@localhost/upstream"},
 		{dest: "srt://localhost:9000?passphrase=<redacted>&streamid=<redacted>&latency=200"},
 		{dest: "whip://localhost/upstream/whip", token: "<redacted>"},
+		{dest: "rtmp://<redacted>:<redacted>@localhost/live#<redacted>"},
+		{dest: "rtmps://localhost/live?option=value#<redacted>"},
+		{dest: "rtmp://localhost/live#"},
 	}
 
 	for _, route := range []string{"forward-dests", "forward"} {

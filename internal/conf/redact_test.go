@@ -138,6 +138,18 @@ func TestRedactedWordIsReserved(t *testing.T) {
 				"this word is reserved to avoid confusion with redacted values returned by the API",
 		},
 		{
+			"forward dest RTMP stream key",
+			"paths:\n  test:\n    forward:\n      - dest: rtmp://host/app#<redacted>\n",
+			"invalid 'forward': entry 0: 'dest' cannot contain \"<redacted>\", " +
+				"this word is reserved to avoid confusion with redacted values returned by the API",
+		},
+		{
+			"source RTMPS stream key",
+			"paths:\n  test:\n    source: rtmps://host/app#<redacted>\n",
+			"'source' cannot contain \"<redacted>\", " +
+				"this word is reserved to avoid confusion with redacted values returned by the API",
+		},
+		{
 			"authHTTPAddress",
 			"authMethod: http\nauthHTTPAddress: http://user:<redacted>@host/auth\n",
 			"'authHTTPAddress' cannot contain \"<redacted>\", " +
