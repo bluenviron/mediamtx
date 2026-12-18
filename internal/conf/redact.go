@@ -30,6 +30,11 @@ func checkURLNotRedacted(value string) error {
 	} else {
 		u := SplitURLUserinfo(value)
 		redacted = u.HasValue && (u.User == RedactedCredential || u.Pass == RedactedCredential)
+
+		if strings.HasPrefix(value, "rtmp://") || strings.HasPrefix(value, "rtmps://") {
+			_, streamKey, _ := strings.Cut(value, "#")
+			redacted = redacted || streamKey == RedactedCredential
+		}
 	}
 
 	if redacted {

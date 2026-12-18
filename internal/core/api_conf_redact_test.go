@@ -189,6 +189,9 @@ authHTTPExclude:
 }
 
 func TestAPIConfigRedactedSecretsRoundTrip(t *testing.T) {
+	const rtmpDest = "rtmp://pubuser:pubpass@host/app#pub%23key"
+	const rtmpSource = "rtmps://host/app#pull%23key"
+
 	p, hc := newConfigAPI(t, "hlsCDNSecret: cdnsecret\n"+
 		"authHTTPAddress: http://authuser:authpass@127.0.0.1:9120/auth\n"+
 		"authJWTJWKS: https://jwkuser:jwkpass@127.0.0.1:9120/keys?x=a@b\n"+
@@ -206,8 +209,14 @@ func TestAPIConfigRedactedSecretsRoundTrip(t *testing.T) {
 		"    sourceOnDemand: yes\n"+
 		"    whepBearerToken: wheptoken\n"+
 		"    forward:\n"+
-		"      - dest: rtmp://pubuser:pubpass@host/app\n"+
+		"      - dest: "+rtmpDest+"\n"+
 		"        whipBearerToken: whiptoken\n"+
+		"  rtmpcam:\n"+
+		"    source: "+rtmpSource+"\n"+
+		"    sourceOnDemand: yes\n"+
+		"  hlscam:\n"+
+		"    source: hlss://host/live.m3u8#fragment\n"+
+		"    sourceOnDemand: yes\n"+
 		"  srtcam:\n"+
 		"    source: srt://127.0.0.1:9000?streamid=read:cam:user:pass&passphrase=secret1234&latency=200\n"+
 		"    sourceOnDemand: yes\n"+
@@ -224,7 +233,15 @@ func TestAPIConfigRedactedSecretsRoundTrip(t *testing.T) {
 	path := configAPIRequest(t, hc, http.MethodGet, "paths/get/cam", nil, http.StatusOK)
 	require.Equal(t, "rtsp://<redacted>:<redacted>@127.0.0.1:8554/stream", path["source"])
 	require.Equal(t, "<redacted>", path["whepBearerToken"])
-	require.Equal(t, "rtmp://<redacted>:<redacted>@host/app", path["forward"].([]any)[0].(map[string]any)["dest"])
+	require.Equal(t, "rtmp://<redacted>:<redacted>@host/app#<redacted>",
+		path["forward"].([]any)[0].(map[string]any)["dest"])
+
+	rtmpPath := configAPIRequest(t, hc, http.MethodGet, "paths/get/rtmpcam", nil, http.StatusOK)
+	require.Equal(t, "rtmps://host/app#<redacted>", rtmpPath["source"])
+	rtmpPath["maxReaders"] = 1
+	configAPIRequest(t, hc, http.MethodPatch, "paths/patch/rtmpcam", rtmpPath, http.StatusOK)
+	waitConfigAPIReload(t, p, hc, func(c *conf.Conf) bool { return c.Paths["rtmpcam"].MaxReaders == 1 })
+	require.Equal(t, rtmpSource, p.APIConfigUnredactedSnapshot().Paths["rtmpcam"].Source)
 
 	require.Equal(t, "cdnsecret", p.APIConfigUnredactedSnapshot().HLSCDNSecret)
 	require.Equal(t, "wheptoken", p.APIConfigUnredactedSnapshot().Paths["cam"].WHEPBearerToken)
@@ -244,17 +261,24 @@ func TestAPIConfigRedactedSecretsRoundTrip(t *testing.T) {
 	cam := p.APIConfigUnredactedSnapshot().Paths["cam"]
 	require.Equal(t, "rtsp://camuser:campass@127.0.0.1:8554/stream", cam.Source)
 	require.Equal(t, "wheptoken", cam.WHEPBearerToken)
-	require.Equal(t, "rtmp://pubuser:pubpass@host/app", cam.Forward[0].Dest)
+	require.Equal(t, rtmpDest, cam.Forward[0].Dest)
 	require.Equal(t, "whiptoken", cam.Forward[0].WHIPBearerToken)
 
 	path["maxReaders"] = 2
+	path["source"] = "rtsps://<redacted>:<redacted>@127.0.0.1:8554/stream"
+	path["forward"].([]any)[0].(map[string]any)["dest"] = "rtmps://<redacted>:<redacted>@host/app#<redacted>"
 	configAPIRequest(t, hc, http.MethodPost, "paths/replace/cam", path, http.StatusOK)
 	waitConfigAPIReload(t, p, hc, func(c *conf.Conf) bool { return c.Paths["cam"].MaxReaders == 2 })
 	cam = p.APIConfigUnredactedSnapshot().Paths["cam"]
-	require.Equal(t, "rtsp://camuser:campass@127.0.0.1:8554/stream", cam.Source)
+	require.Equal(t, "rtsps://camuser:campass@127.0.0.1:8554/stream", cam.Source)
 	require.Equal(t, "wheptoken", cam.WHEPBearerToken)
-	require.Equal(t, "rtmp://pubuser:pubpass@host/app", cam.Forward[0].Dest)
+	require.Equal(t, "rtmps://pubuser:pubpass@host/app#pub%23key", cam.Forward[0].Dest)
 	require.Equal(t, "whiptoken", cam.Forward[0].WHIPBearerToken)
+
+	res := configAPIRequest(t, hc, http.MethodPost, "paths/replace/hlscam", map[string]any{
+		"source": "rtmps://host/app#<redacted>",
+	}, http.StatusBadRequest)
+	require.Contains(t, res["error"], "'source' cannot contain \"<redacted>\"")
 
 	srtPath := configAPIRequest(t, hc, http.MethodGet, "paths/get/srtcam", nil, http.StatusOK)
 	require.Equal(t, "srt://127.0.0.1:9000?streamid=<redacted>&passphrase=<redacted>&latency=200", srtPath["source"])

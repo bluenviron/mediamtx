@@ -63,6 +63,12 @@ func redactURL(s string) string {
 		})
 	}
 
+	if strings.HasPrefix(s, "rtmp://") || strings.HasPrefix(s, "rtmps://") {
+		if base, streamKey, _ := strings.Cut(s, "#"); streamKey != "" {
+			s = base + "#" + conf.RedactedCredential
+		}
+	}
+
 	u := conf.SplitURLUserinfo(s)
 	if !u.HasValue {
 		return s
@@ -150,7 +156,10 @@ func restoreLegacyICEServer(server string, old string) string {
 }
 
 func restoreURL(s string, old string) string {
-	if strings.HasPrefix(s, "srt://") {
+	newScheme, _, _ := strings.Cut(s, "://")
+
+	switch newScheme {
+	case "srt":
 		return replaceSRTSecretParams(s, func(name string, value string) string {
 			if value == conf.RedactedCredential {
 				if oldValue, ok := findSRTSecretParam(old, name); ok {
@@ -159,6 +168,15 @@ func restoreURL(s string, old string) string {
 			}
 			return value
 		})
+
+	case "rtmp", "rtmps":
+		oldScheme, _, _ := strings.Cut(old, "://")
+		base, streamKey, _ := strings.Cut(s, "#")
+		_, oldKey, _ := strings.Cut(old, "#")
+		if strings.TrimSuffix(newScheme, "s") == strings.TrimSuffix(oldScheme, "s") &&
+			streamKey == conf.RedactedCredential && oldKey != "" {
+			s = base + "#" + oldKey
+		}
 	}
 
 	u := conf.SplitURLUserinfo(s)
