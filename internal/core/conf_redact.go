@@ -70,6 +70,12 @@ func redactURL(s string) string {
 	return u.Join(redactSecretString(u.User), redactSecretString(u.Pass))
 }
 
+func redactForwardDest(dest conf.ForwardDest) conf.ForwardDest {
+	dest.Dest = redactURL(dest.Dest)
+	dest.WHIPBearerToken = redactSecretString(dest.WHIPBearerToken)
+	return dest
+}
+
 func redactPath(p *conf.Path) {
 	p.Source = redactURL(p.Source)
 
@@ -78,8 +84,7 @@ func redactPath(p *conf.Path) {
 	p.WHEPBearerToken = redactSecretString(p.WHEPBearerToken)
 
 	for i := range p.Forward {
-		p.Forward[i].Dest = redactURL(p.Forward[i].Dest)
-		p.Forward[i].WHIPBearerToken = redactSecretString(p.Forward[i].WHIPBearerToken)
+		p.Forward[i] = redactForwardDest(p.Forward[i])
 	}
 
 	if p.PublishPass != nil {
