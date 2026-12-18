@@ -2,6 +2,7 @@ package recorder
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	amp4 "github.com/abema/go-mp4"
+	"github.com/asticode/go-astits"
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	rtspformat "github.com/bluenviron/gortsplib/v5/pkg/format"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
@@ -1533,5 +1535,126 @@ func TestRecorderTimeDriftDetector(t *testing.T) {
 				require.Equal(t, "."+ext, filepath.Ext(entry.Name()))
 			}
 		})
+	}
+}
+
+func TestRecorderMPEGTSSegmentStartsWithTables(t *testing.T) {
+	desc := &description.Session{Medias: []*description.Media{
+		{
+			Type:    description.MediaTypeVideo,
+			Formats: []rtspformat.Format{test.FormatH264},
+		},
+		{
+			Type:    description.MediaTypeAudio,
+			Formats: []rtspformat.Format{test.FormatMPEG4Audio},
+		},
+	}}
+
+	strm := &stream.Stream{
+		OrigDesc:          desc,
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1462,
+		Parent:            test.NilLogger,
+	}
+	err := strm.Initialize()
+	require.NoError(t, err)
+	defer strm.Close()
+
+	subStream := &stream.SubStream{
+		Stream:        strm,
+		UseRTPPackets: false,
+	}
+	err = subStream.Initialize()
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+
+	var mutex sync.Mutex
+	var segments []string
+
+	w := &Recorder{
+		location:        time.UTC,
+		PathFormat:      filepath.Join(dir, "%path/%Y-%m-%d_%H-%M-%S-%f"),
+		Format:          conf.RecordFormatMPEGTS,
+		PartDuration:    100 * time.Millisecond,
+		MaxPartSize:     50 * 1024 * 1024,
+		SegmentDuration: 1 * time.Second,
+		PathName:        "mypath",
+		Stream:          strm,
+		Parent:          test.NilLogger,
+		OnSegmentComplete: func(segPath string, _ time.Duration) {
+			mutex.Lock()
+			defer mutex.Unlock()
+			segments = append(segments, segPath)
+		},
+	}
+	w.Initialize()
+
+	pts := 50 * time.Second
+	ntp := time.Date(2008, 5, 20, 22, 15, 25, 0, time.UTC)
+
+	// audio is received before the first IDR, therefore it becomes the PCR track.
+	subStream.WriteUnit(desc.Medias[1], desc.Medias[1].Formats[0], &unit.Unit{
+		PTS:     int64(pts) * 44100 / int64(time.Second),
+		NTP:     ntp,
+		Payload: unit.PayloadMPEG4Audio{{1, 2}},
+	})
+
+	pts += 100 * time.Millisecond
+	ntp = ntp.Add(100 * time.Millisecond)
+
+	subStream.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0], &unit.Unit{
+		PTS: int64(pts) * 90000 / int64(time.Second),
+		NTP: ntp,
+		Payload: unit.PayloadH264{
+			{5}, // IDR
+		},
+	})
+
+	pts += 1100 * time.Millisecond
+	ntp = ntp.Add(1100 * time.Millisecond)
+
+	// segment switch happens here. The stream ends before the next audio unit,
+	// therefore the new segment contains only this IDR.
+	subStream.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0], &unit.Unit{
+		PTS: int64(pts) * 90000 / int64(time.Second),
+		NTP: ntp,
+		Payload: unit.PayloadH264{
+			{5}, // IDR
+		},
+	})
+
+	time.Sleep(50 * time.Millisecond)
+
+	w.Close()
+
+	mutex.Lock()
+	defer mutex.Unlock()
+
+	require.Len(t, segments, 2)
+
+	pid := func(pkt []byte) uint16 {
+		return uint16(pkt[1]&0x1f)<<8 | uint16(pkt[2])
+	}
+
+	for _, seg := range segments {
+		byts, err2 := os.ReadFile(seg)
+		require.NoError(t, err2)
+
+		// each segment must start with PAT and PMT (RFC 8216, section 3.2).
+		dem := astits.NewDemuxer(context.Background(), bytes.NewReader(byts))
+
+		data, err2 := dem.NextData()
+		require.NoError(t, err2, seg)
+		require.NotNil(t, data.PAT, seg)
+
+		data, err2 = dem.NextData()
+		require.NoError(t, err2, seg)
+		require.NotNil(t, data.PMT, seg)
+
+		require.GreaterOrEqual(t, len(byts), 2*188, seg)
+		require.Equal(t, uint16(0), pid(byts[0:188]), seg)
+		require.Equal(t, data.PID, pid(byts[188:2*188]), seg)
+		require.Len(t, data.PMT.ElementaryStreams, 2, seg)
 	}
 }
