@@ -1186,6 +1186,10 @@ components:
           type: string
         recordSegmentDuration:
           type: string
+        recordTracks:
+          type: array
+          items:
+            type: string
         rpiCameraAWB:
           type: string
         rpiCameraAWBGains:
