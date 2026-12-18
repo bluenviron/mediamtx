@@ -1289,9 +1289,8 @@ func TestServerNonDefaultParametersReachReader(t *testing.T) {
 	}
 }
 
-func TestServerErrorTooManyTracks(t *testing.T) {
-	serverCertFile := test.CreateTempFile(t, test.TLSCertPub)
-	serverKeyFile := test.CreateTempFile(t, test.TLSCertKey)
+func TestServerCatalogLimits(t *testing.T) {
+	const maxCatalogSize = 128 * 1024
 
 	var addPublisherCalled atomic.Bool
 	pm := &test.PathManager{
@@ -1301,39 +1300,19 @@ func TestServerErrorTooManyTracks(t *testing.T) {
 		},
 	}
 
-	parent := &logRecorder{}
 	s := &moq.Server{
-		HTTP2Address:   "127.0.0.1:19895",
-		HTTP3Address:   "127.0.0.1:19896",
-		QUICAddress:    "127.0.0.1:19897",
-		ServerCert:     serverCertFile,
-		ServerKey:      serverKeyFile,
-		AllowOrigins:   []string{"*"},
-		TrustedProxies: conf.IPNetworks{},
-		ReadTimeout:    conf.Duration(10 * time.Second),
-		WriteTimeout:   conf.Duration(10 * time.Second),
-		PathManager:    pm,
-		Parent:         parent,
+		HTTP2Address: "127.0.0.1:0",
+		HTTP3Address: "127.0.0.1:19896",
+		QUICAddress:  "127.0.0.1:0",
+		ServerCert:   test.CreateTempFile(t, test.TLSCertPub),
+		ServerKey:    test.CreateTempFile(t, test.TLSCertKey),
+		ReadTimeout:  conf.Duration(10 * time.Second),
+		WriteTimeout: conf.Duration(10 * time.Second),
+		PathManager:  pm,
+		Parent:       test.NilLogger,
 	}
-	err := s.Initialize()
-	require.NoError(t, err)
+	require.NoError(t, s.Initialize())
 	defer s.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	u, err := url.Parse("moqt://127.0.0.1:19896/teststream")
-	require.NoError(t, err)
-
-	client := &protomoq.Client{
-		URL:       u,
-		Transport: conf.MoQTransportWebTransport,
-		TLSConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
-		Log:       test.NilLogger,
-	}
-	err = client.Initialize(ctx)
-	require.NoError(t, err)
-	defer client.Close()
 
 	tracks := make([]catalog.Track, 51)
 	for i := range tracks {
@@ -1344,20 +1323,47 @@ func TestServerErrorTooManyTracks(t *testing.T) {
 			Codec:     "avc3.640028",
 		}
 	}
-
 	cat, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: tracks})
 	require.NoError(t, err)
 
-	err = client.WriteSubGroup(ctx, 0, 0, nil, cat)
-	require.NoError(t, err)
+	for _, ca := range []struct {
+		name    string
+		payload []byte
+		wantErr string
+	}{
+		{
+			name:    "too many tracks at size limit",
+			payload: append(cat, strings.Repeat(" ", maxCatalogSize-len(cat))...),
+			wantErr: "too many catalog tracks: 51",
+		},
+		{
+			name:    "oversized malformed JSON",
+			payload: []byte(strings.Repeat(" ", maxCatalogSize+1)),
+			wantErr: "catalog payload too large: 131073",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
 
-	err = client.Publish(ctx, "catalog", 0, nil)
-	require.Error(t, err)
+			var u *url.URL
+			u, err = url.Parse("moqt://" + s.HTTP3Address + "/teststream")
+			require.NoError(t, err)
 
-	require.Eventually(t, func() bool {
-		return parent.contains("too many catalog tracks: 51")
-	}, time.Second, 50*time.Millisecond)
-	require.False(t, addPublisherCalled.Load())
+			client := &protomoq.Client{
+				URL:       u,
+				Transport: conf.MoQTransportWebTransport,
+				TLSConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+				Log:       test.NilLogger,
+			}
+			require.NoError(t, client.Initialize(ctx))
+			defer client.Close()
+
+			require.NoError(t, client.WriteSubGroup(ctx, 0, 0, nil, ca.payload))
+			require.EqualError(t, client.Publish(ctx, "catalog", 0, nil), "publish failed: "+ca.wantErr)
+			require.False(t, addPublisherCalled.Load())
+		})
+	}
 }
 
 func TestServerPreAuthTrackDataNotRead(t *testing.T) {
