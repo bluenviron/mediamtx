@@ -8,14 +8,13 @@ import (
 	"github.com/bluenviron/mediamtx/internal/conf"
 )
 
-func replaceSRTSecretParams(s string, replace func(name string, value string) string) string {
+func redactSRTURL(s string) string {
 	var out strings.Builder
 	last := 0
 	for _, param := range conf.SRTSecretParams(s) {
-		value := s[param.ValueStart:param.ValueEnd]
-		if replaced := replace(param.Name, value); replaced != value {
+		if param.ValueStart != param.ValueEnd {
 			out.WriteString(s[last:param.ValueStart])
-			out.WriteString(replaced)
+			out.WriteString(conf.RedactedCredential)
 			last = param.ValueEnd
 		}
 	}
@@ -24,15 +23,6 @@ func replaceSRTSecretParams(s string, replace func(name string, value string) st
 	}
 	out.WriteString(s[last:])
 	return out.String()
-}
-
-func findSRTSecretParam(s string, name string) (string, bool) {
-	for _, param := range conf.SRTSecretParams(s) {
-		if param.Name == name {
-			return s[param.ValueStart:param.ValueEnd], true
-		}
-	}
-	return "", false
 }
 
 func redactSecretString(s string) string {
@@ -58,9 +48,7 @@ func redactLegacyICEServer(server string) string {
 
 func redactURL(s string) string {
 	if strings.HasPrefix(s, "srt://") {
-		return replaceSRTSecretParams(s, func(_ string, value string) string {
-			return redactSecretString(value)
-		})
+		return redactSRTURL(s)
 	}
 
 	if strings.HasPrefix(s, "rtmp://") || strings.HasPrefix(s, "rtmps://") {
@@ -156,35 +144,10 @@ func restoreLegacyICEServer(server string, old string) string {
 }
 
 func restoreURL(s string, old string) string {
-	newScheme, _, _ := strings.Cut(s, "://")
-
-	switch newScheme {
-	case "srt":
-		return replaceSRTSecretParams(s, func(name string, value string) string {
-			if value == conf.RedactedCredential {
-				if oldValue, ok := findSRTSecretParam(old, name); ok {
-					return oldValue
-				}
-			}
-			return value
-		})
-
-	case "rtmp", "rtmps":
-		oldScheme, _, _ := strings.Cut(old, "://")
-		base, streamKey, _ := strings.Cut(s, "#")
-		_, oldKey, _ := strings.Cut(old, "#")
-		if strings.TrimSuffix(newScheme, "s") == strings.TrimSuffix(oldScheme, "s") &&
-			streamKey == conf.RedactedCredential && oldKey != "" {
-			s = base + "#" + oldKey
-		}
+	if s == redactURL(old) {
+		return old
 	}
-
-	u := conf.SplitURLUserinfo(s)
-	oldU := conf.SplitURLUserinfo(old)
-	if !u.HasValue || !oldU.HasValue {
-		return s
-	}
-	return u.Join(restoreSecret(u.User, oldU.User), restoreSecret(u.Pass, oldU.Pass))
+	return s
 }
 
 func restoreURLField(values reflect.Value, name string, old string) {
