@@ -14,23 +14,36 @@ import (
 const durationDay = 24 * time.Hour
 
 var (
-	reDays         = regexp.MustCompile("^([+-]?)([0-9]+)d")
+	reDays         = regexp.MustCompile("^([0-9]+)d")
 	reDurationPart = regexp.MustCompile("^[0-9.]+[^0-9.]+")
 )
 
-func parseDayDuration(in string, match []string) (time.Duration, error) {
-	days, err := strconv.ParseUint(match[2], 10, 64)
-	if err != nil || days > math.MaxInt64/uint64(durationDay) {
-		return 0, fmt.Errorf("invalid duration %q", in)
+func parseDuration(in string) (time.Duration, error) {
+	switch in {
+	case "", "0", "+0", "-0":
+		return 0, nil
 	}
 
-	total := time.Duration(days) * durationDay
-	sign := match[1]
-	if sign == "-" {
-		total = -total
+	rest, sign := in, ""
+	if len(rest) > 1 && (rest[0] == '+' || rest[0] == '-') {
+		sign, rest = rest[:1], rest[1:]
 	}
 
-	for rest := in[len(match[0]):]; rest != ""; {
+	var total time.Duration
+	if match := reDays.FindStringSubmatch(rest); match != nil {
+		days, err := strconv.ParseUint(match[1], 10, 64)
+		if err != nil || days > math.MaxInt64/uint64(durationDay) {
+			return 0, fmt.Errorf("invalid duration %q", in)
+		}
+
+		total = time.Duration(days) * durationDay
+		if sign == "-" {
+			total = -total
+		}
+		rest = rest[len(match[0]):]
+	}
+
+	for rest != "" {
 		part := reDurationPart.FindString(rest)
 		if part == "" {
 			return 0, fmt.Errorf("invalid duration %q", in)
@@ -80,26 +93,6 @@ func (d Duration) MarshalJSON() ([]byte, error) {
 	return json.Marshal(d.marshalInternal())
 }
 
-func (d *Duration) unmarshalInternal(in string) error {
-	if in == "" {
-		*d = 0
-		return nil
-	}
-
-	var value time.Duration
-	var err error
-	if m := reDays.FindStringSubmatch(in); m != nil {
-		value, err = parseDayDuration(in, m)
-	} else {
-		value, err = time.ParseDuration(in)
-	}
-	if err != nil {
-		return err
-	}
-	*d = Duration(value)
-	return nil
-}
-
 // UnmarshalJSON implements json.Unmarshaler.
 func (d *Duration) UnmarshalJSON(b []byte) error {
 	var in string
@@ -107,11 +100,11 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 		return err
 	}
 
-	err := d.unmarshalInternal(in)
+	value, err := parseDuration(in)
 	if err != nil {
 		return err
 	}
-
+	*d = Duration(value)
 	return nil
 }
 
