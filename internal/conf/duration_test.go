@@ -51,6 +51,7 @@ func TestDurationUnmarshalOverflow(t *testing.T) {
 		`"106752d"`,
 		`"106751d23h47m16.854775808s"`,
 		`"-106752d"`,
+		`"-106751d23h47m16.854775808s1ns"`,
 		`"9223372036854775808d"`,
 	} {
 		t.Run(input, func(t *testing.T) {
@@ -58,6 +59,12 @@ func TestDurationUnmarshalOverflow(t *testing.T) {
 			require.Error(t, duration.UnmarshalJSON([]byte(input)))
 		})
 	}
+}
+
+func TestDurationUnmarshalDayComponents(t *testing.T) {
+	var duration conf.Duration
+	require.NoError(t, duration.UnmarshalJSON([]byte(`"+1d1.s.5s1µs1μs"`)))
+	require.Equal(t, conf.Duration(24*time.Hour+1500*time.Millisecond+2*time.Microsecond), duration)
 }
 
 func TestDurationUnmarshal(t *testing.T) {
