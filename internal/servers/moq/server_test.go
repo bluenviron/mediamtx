@@ -1289,6 +1289,82 @@ func TestServerNonDefaultParametersReachReader(t *testing.T) {
 	}
 }
 
+func TestServerForbiddenParameter(t *testing.T) {
+	s := &moq.Server{
+		HTTP2Address: "127.0.0.1:0",
+		HTTP3Address: "127.0.0.1:19896",
+		QUICAddress:  "127.0.0.1:0",
+		ServerCert:   test.CreateTempFile(t, test.TLSCertPub),
+		ServerKey:    test.CreateTempFile(t, test.TLSCertKey),
+		ReadTimeout:  conf.Duration(3 * time.Second),
+		WriteTimeout: conf.Duration(3 * time.Second),
+		PathManager: &test.PathManager{AddReaderImpl: func(_ defs.PathAddReaderReq) (*defs.PathAddReaderRes, error) {
+			return nil, fmt.Errorf("reader unavailable")
+		}},
+		Parent: test.NilLogger,
+	}
+	require.NoError(t, s.Initialize())
+	defer s.Close()
+
+	for _, ver := range version.List {
+		for _, ca := range []struct {
+			name  string
+			since version.Version
+			param parameter.Parameter
+		}{
+			{"top-level", version.Draft16, &parameter.Expires{Value: 5}},
+			{"nested", version.Draft20, &parameter.FillParameters{
+				Parameters: parameter.Parameters{&parameter.Expires{Value: 5}},
+			}},
+		} {
+			if ver < ca.since {
+				continue
+			}
+
+			t.Run(ver.String()+"/"+ca.name, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				d := &webtransport.Transport{
+					TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+					QUICConfig: &quic.Config{
+						EnableDatagrams:                  true,
+						EnableStreamResetPartialDelivery: true,
+					},
+					ApplicationProtocols: []string{ver.String()},
+				}
+				defer d.Close() //nolint:errcheck
+				res, sx, err := d.Dial(ctx, "https://127.0.0.1:19896/teststream", nil)
+				require.NoError(t, err)
+				defer res.Body.Close()         //nolint:errcheck
+				defer sx.CloseWithError(0, "") //nolint:errcheck
+				performWTSetup(ctx, t, sx, ver)
+
+				bidi, err := sx.OpenStreamSync(ctx)
+				require.NoError(t, err)
+				defer bidi.Close() //nolint:errcheck
+				buf, err := (controlmessage.Subscribe{
+					TrackName:  "catalog",
+					Parameters: parameter.Parameters{ca.param},
+				}).Marshal(ver)
+				require.NoError(t, err)
+				_, err = bidi.Write(buf)
+				require.NoError(t, err)
+
+				if ver == version.Draft16 {
+					require.NoError(t, bidi.SetReadDeadline(time.Now().Add(3*time.Second)))
+					msg, readErr := controlmessage.Read(bidi, ver)
+					require.NoError(t, readErr)
+					require.IsType(t, &controlmessage.RequestError{}, msg)
+					require.Equal(t, "reader unavailable", msg.(*controlmessage.RequestError).Reason)
+				} else {
+					_, acceptErr := sx.AcceptStream(ctx)
+					require.ErrorIs(t, acceptErr, &webtransport.SessionError{Remote: true, ErrorCode: 0x3})
+				}
+			})
+		}
+	}
+}
+
 func TestServerCatalogLimits(t *testing.T) {
 	const maxCatalogSize = 128 * 1024
 
