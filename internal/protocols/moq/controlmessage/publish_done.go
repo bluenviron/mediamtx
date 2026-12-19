@@ -14,7 +14,7 @@ const typePublishDone varint.Varint = 0x0B
 // - draft-17, section 14.5.3
 // - draft-18, section 15.10.3
 // - draft-19/20, section 15.11.3
-// - draft-21/22, section 12.4
+// - draft-21/22/23, section 12.4
 type PublishDoneStatusCode uint64
 
 // PublishDoneStatusTrackEnded indicates that the track has finished.
@@ -25,7 +25,7 @@ const PublishDoneStatusTrackEnded PublishDoneStatusCode = 0x02
 // - draft-17, section 9.13
 // - draft-18/19, section 10.11
 // - draft-20, section 10.12
-// - draft-21/22, section 9.9
+// - draft-21/22/23, section 9.9
 type PublishDone struct {
 	StatusCode  PublishDoneStatusCode
 	StreamCount uint64
@@ -37,7 +37,7 @@ func (m PublishDone) String() string {
 }
 
 func (m *PublishDone) unmarshal(buf []byte, ver version.Version) error {
-	var status, count, length varint.Varint
+	var status, count varint.Varint
 	n, err := status.Unmarshal(buf, ver)
 	if err != nil {
 		return err
@@ -50,49 +50,64 @@ func (m *PublishDone) unmarshal(buf []byte, ver version.Version) error {
 	}
 	buf = buf[n:]
 
-	n, err = length.Unmarshal(buf, ver)
+	reason, n, err := unmarshalReason(buf, ver)
 	if err != nil {
 		return err
 	}
-	buf = buf[n:]
-	if length != varint.Varint(len(buf)) {
-		return fmt.Errorf("invalid PUBLISH_DONE reason length: %d", length)
+	if n != len(buf) {
+		return fmt.Errorf("unexpected bytes after PUBLISH_DONE reason phrase")
 	}
 
 	m.StatusCode = PublishDoneStatusCode(status)
 	m.StreamCount = uint64(count)
-	m.Reason = string(buf)
+	m.Reason = reason
 	return nil
+}
+
+func (m PublishDone) payloadSize(ver version.Version) int {
+	return varint.Varint(m.StatusCode).MarshalSize(ver) +
+		varint.Varint(m.StreamCount).MarshalSize(ver) +
+		varint.Varint(len(m.Reason)).MarshalSize(ver) + len(m.Reason)
+}
+
+func (m PublishDone) marshalSize(ver version.Version) int {
+	return marshalTypeAndPayloadSizeSize(typePublishDone, m.payloadSize(ver), ver) + m.payloadSize(ver)
+}
+
+func (m PublishDone) marshalTo(buf []byte, ver version.Version) (int, error) {
+	n, err := marshalTypeAndPayloadSize(typePublishDone, m.payloadSize(ver), buf, ver)
+	if err != nil {
+		return 0, err
+	}
+
+	k, err := varint.Varint(m.StatusCode).MarshalTo(buf[n:], ver)
+	if err != nil {
+		return 0, err
+	}
+	n += k
+
+	k, err = varint.Varint(m.StreamCount).MarshalTo(buf[n:], ver)
+	if err != nil {
+		return 0, err
+	}
+	n += k
+
+	k, err = varint.Varint(len(m.Reason)).MarshalTo(buf[n:], ver)
+	if err != nil {
+		return 0, err
+	}
+	n += k
+
+	n += copy(buf[n:], m.Reason)
+	return n, nil
 }
 
 // Marshal implements Message.
 func (m PublishDone) Marshal(ver version.Version) ([]byte, error) {
-	status := varint.Varint(m.StatusCode)
-	count := varint.Varint(m.StreamCount)
-	length := varint.Varint(len(m.Reason))
-	payloadSize := status.MarshalSize(ver) + count.MarshalSize(ver) + length.MarshalSize(ver) + len(m.Reason)
-	buf := make([]byte, marshalTypeAndPayloadSizeSize(typePublishDone, ver)+payloadSize)
-	n, err := marshalTypeAndPayloadSize(typePublishDone, payloadSize, buf, ver)
+	buf := make([]byte, m.marshalSize(ver))
+	_, err := m.marshalTo(buf, ver)
 	if err != nil {
 		return nil, err
 	}
-
-	k, err := status.MarshalTo(buf[n:], ver)
-	if err != nil {
-		return nil, err
-	}
-	n += k
-
-	k, err = count.MarshalTo(buf[n:], ver)
-	if err != nil {
-		return nil, err
-	}
-	n += k
-
-	k, err = length.MarshalTo(buf[n:], ver)
-	if err != nil {
-		return nil, err
-	}
-	copy(buf[n+k:], m.Reason)
 	return buf, nil
 }

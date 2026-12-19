@@ -13,9 +13,15 @@ func TestParse(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, version.Draft19, v)
 
-	v, ok = version.Parse("moq-30")
-	require.False(t, ok)
-	require.Zero(t, v)
+	v, ok = version.Parse("moqt-23")
+	require.True(t, ok)
+	require.Equal(t, version.Draft23, v)
+
+	for _, invalid := range []string{"moq-30", "moqt-24"} {
+		v, ok = version.Parse(invalid)
+		require.False(t, ok)
+		require.Zero(t, v)
+	}
 }
 
 func TestOldestSupportedVersion(t *testing.T) {
@@ -30,4 +36,10 @@ func TestOldestSupportedVersion(t *testing.T) {
 
 	_, ok = version.Parse(previous)
 	require.False(t, ok)
+}
+
+func TestPreference(t *testing.T) {
+	require.Equal(t, []string{
+		"moqt-23", "moqt-22", "moqt-21", "moqt-20", "moqt-19", "moqt-18", "moqt-17",
+	}, version.ListAsString)
 }

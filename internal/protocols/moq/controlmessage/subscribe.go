@@ -3,7 +3,7 @@ package controlmessage
 import (
 	"fmt"
 
-	moqerrors "github.com/bluenviron/mediamtx/internal/protocols/moq/errors"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/moqerrors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/namespace"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/parameter"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
@@ -16,7 +16,7 @@ const typeSubscribe varint.Varint = 0x03
 // spec:
 // - draft-17, section 9.8
 // - draft-18/19/20, section 10.7
-// - draft-21/22, section 9.6
+// - draft-21/22/23, section 9.6
 type Subscribe struct {
 	RequestID              uint64
 	RequiredRequestIDDelta uint64 // draft-17 only
@@ -34,6 +34,7 @@ type Subscribe struct {
 	//   - ObjectPropertyFilter (since draft-19)
 	//   - FillParameters (since draft-20)
 	//   - IncludeProperties (since draft-20)
+	//   - Paused (since draft-23)
 	Parameters parameter.Parameters
 }
 
@@ -80,7 +81,7 @@ func (m *Subscribe) unmarshal(buf []byte, ver version.Version) error {
 	}
 	buf = buf[n:]
 
-	if uint64(len(buf)) < uint64(tnLen) {
+	if uint64(len(buf)) < uint64(tnLen) || (ver >= version.Draft23 && tnLen == 0) {
 		return fmt.Errorf("invalid track name length: %d", tnLen)
 	}
 
@@ -105,7 +106,7 @@ func (m *Subscribe) unmarshal(buf []byte, ver version.Version) error {
 
 	for _, p := range m.Parameters {
 		switch p.(type) {
-		case *parameter.AuthorizationToken, *parameter.SubscriberPriority, *parameter.GroupOrder:
+		case *parameter.AuthorizationToken, *parameter.SubscriberPriority, *parameter.GroupOrder, *parameter.Paused:
 			continue
 		case *parameter.LocationFilter, *parameter.SubgroupFilter, *parameter.ObjectIDFilter,
 			*parameter.PriorityFilter, *parameter.ObjectPropertyFilter:
@@ -117,7 +118,10 @@ func (m *Subscribe) unmarshal(buf []byte, ver version.Version) error {
 				continue
 			}
 		}
-		return &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", p)}
+		return &moqerrors.CodedError{
+			Code: notAllowedCode(ver),
+			Err:  fmt.Errorf("parameter %T is not allowed", p),
+		}
 	}
 
 	return nil
@@ -138,7 +142,7 @@ func (m Subscribe) marshalSize(ver version.Version) int {
 		varint.Varint(len(m.Parameters)).MarshalSize(ver) +
 		m.Parameters.MarshalSize(ver)
 
-	return marshalTypeAndPayloadSizeSize(typeSubscribe, ver) + payloadSize
+	return marshalTypeAndPayloadSizeSize(typeSubscribe, payloadSize, ver) + payloadSize
 }
 
 func (m Subscribe) marshalTo(buf []byte, ver version.Version) (int, error) {

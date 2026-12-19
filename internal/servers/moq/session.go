@@ -29,7 +29,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/catalog"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/conn"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/controlmessage"
-	moqerrors "github.com/bluenviron/mediamtx/internal/protocols/moq/errors"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/moqerrors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/parameter"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/rawconn"
@@ -197,13 +197,35 @@ func (s *session) runInner() error {
 
 	errGroup.Go(func() error {
 		<-errGroupCtx.Done()
-		if _, ok := errors.AsType[*moqerrors.ProtocolViolationError](context.Cause(errGroupCtx)); ok {
-			s.conn.CloseWithError(moqerrors.ProtocolViolationCode, "")
-		} else {
-			s.conn.CloseWithError(0, "")
+
+		var code moqerrors.Code
+		if err, ok := errors.AsType[*moqerrors.CodedError](context.Cause(errGroupCtx)); ok {
+			code = err.Code
 		}
+
+		s.conn.CloseWithError(uint64(code), "")
+
 		return errors.New("terminated")
 	})
+
+	errGroup.Go(func() error {
+		return s.writeSetup(errGroupCtx, errGroup)
+	})
+
+	return errGroup.Wait()
+}
+
+func (s *session) writeSetup(errGroupCtx context.Context, errGroup *errgroup.Group) error {
+	wstream, err := s.conn.OpenUniStreamSync(context.Background())
+	if err != nil {
+		return err
+	}
+
+	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
+	err = wstream.WriteMessage(&controlmessage.Setup{})
+	if err != nil {
+		return err
+	}
 
 	errGroup.Go(func() error {
 		return s.runUniStreamAcceptor(errGroupCtx, errGroup)
@@ -213,21 +235,7 @@ func (s *session) runInner() error {
 		return s.runBidiStreamAcceptor(errGroupCtx, errGroup)
 	})
 
-	errGroup.Go(func() error {
-		return s.runSetupWriter()
-	})
-
-	return errGroup.Wait()
-}
-
-func (s *session) runSetupWriter() error {
-	wstream, err := s.conn.OpenUniStreamSync(context.Background())
-	if err != nil {
-		return err
-	}
-
-	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-	return wstream.WriteMessage(&controlmessage.Setup{})
+	return nil
 }
 
 func (s *session) runUniStreamAcceptor(errGroupCtx context.Context, errGroup *errgroup.Group) error {
@@ -238,7 +246,7 @@ func (s *session) runUniStreamAcceptor(errGroupCtx context.Context, errGroup *er
 		}
 
 		errGroup.Go(func() error {
-			return s.runUniStream(errGroupCtx, stream)
+			return s.runUniStream(errGroupCtx, errGroup, stream)
 		})
 	}
 }
@@ -256,7 +264,11 @@ func (s *session) runBidiStreamAcceptor(errGroupCtx context.Context, errGroup *e
 	}
 }
 
-func (s *session) runUniStream(errGroupCtx context.Context, stream *conn.IncomingUniStream) error {
+func (s *session) runUniStream(
+	errGroupCtx context.Context,
+	errGroup *errgroup.Group,
+	stream *conn.IncomingUniStream,
+) error {
 	stream.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
 	isSubGroup, err := stream.IsSubGroup()
 	if err != nil {
@@ -267,27 +279,18 @@ func (s *session) runUniStream(errGroupCtx context.Context, stream *conn.Incomin
 		return s.onUniSubGroup(errGroupCtx, stream)
 	}
 
-	return s.onUniMessage(stream)
+	return s.onUniMessage(errGroup, stream)
 }
 
-func (s *session) onUniMessage(stream *conn.IncomingUniStream) error {
+func (s *session) onUniMessage(errGroup *errgroup.Group, stream *conn.IncomingUniStream) error {
 	msg, err := stream.ReadMessage()
 	if err != nil {
 		return err
 	}
 
-	stream.SetReadDeadline(time.Time{}) //nolint:errcheck
-
 	switch m := msg.(type) {
 	case *controlmessage.Setup:
-		err = s.processSetupMessage(m)
-		if err != nil {
-			return err
-		}
-
-		stream.Drain() //nolint:errcheck
-
-		return fmt.Errorf("SETUP stream closed")
+		return s.processSetupMessage(errGroup, stream, m)
 
 	default:
 		return fmt.Errorf("unsupported stream type: %T", msg)
@@ -302,7 +305,11 @@ func (s *session) transport() defs.APIMoQSessionTransport {
 	return defs.APIMoQSessionTransportWebTransport
 }
 
-func (s *session) processSetupMessage(m *controlmessage.Setup) error {
+func (s *session) processSetupMessage(
+	errGroup *errgroup.Group,
+	stream *conn.IncomingUniStream,
+	m *controlmessage.Setup,
+) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -342,8 +349,16 @@ func (s *session) processSetupMessage(m *controlmessage.Setup) error {
 		return fmt.Errorf("SETUP stream is already present")
 	default:
 		close(s.setupReceived)
-		return nil
 	}
+
+	// keep the SETUP stream open and monitor it
+	errGroup.Go(func() error {
+		stream.SetReadDeadline(time.Time{}) //nolint:errcheck
+		stream.Drain()                      //nolint:errcheck
+		return fmt.Errorf("SETUP stream closed")
+	})
+
+	return nil
 }
 
 func (s *session) runBidiStream(
@@ -362,8 +377,6 @@ func (s *session) runBidiStream(
 	if err != nil {
 		return err
 	}
-
-	wstream.SetReadDeadline(time.Time{}) //nolint:errcheck
 
 	switch m := msg.(type) {
 	case *controlmessage.Subscribe:
@@ -581,7 +594,6 @@ func (s *session) onSubscribeTrack(
 	r := &stream.Reader{Parent: s}
 
 	groupID := uint64(0)
-	writeContext := wstream.Context() // Context() allows to detect STOP_SENDING
 
 	writeData := func(payload []byte, pts int64) error {
 		wstream, err2 := s.conn.OpenUniStreamSync(context.Background())
@@ -625,7 +637,8 @@ func (s *session) onSubscribeTrack(
 	}
 
 	errGroup.Go(func() error {
-		wstream.Drain() //nolint:errcheck
+		wstream.SetReadDeadline(time.Time{}) //nolint:errcheck
+		wstream.Drain()                      //nolint:errcheck
 		return nil
 	})
 
@@ -633,7 +646,7 @@ func (s *session) onSubscribeTrack(
 	case err = <-r.Error():
 		return err
 
-	case <-writeContext.Done():
+	case <-wstream.Context().Done(): // peer sent a STOP_SENDING
 		// tear down the session in case the client unsubscribes from a track.
 		// For the moment we do not support unsubscribing.
 		// this is a MediaMTX policy, not backed by the specification.
@@ -760,8 +773,9 @@ func (s *session) onPublishCatalog(
 		return err
 	}
 
-	wstream.Drain() //nolint:errcheck
-	wstream.Close() //nolint:errcheck
+	wstream.SetReadDeadline(time.Time{}) //nolint:errcheck
+	wstream.Drain()                      //nolint:errcheck
+	wstream.Close()                      //nolint:errcheck
 
 	return fmt.Errorf("PUBLISH catalog stream closed")
 }
@@ -787,8 +801,9 @@ func (s *session) onPublishTrack(wstream *conn.ControlStream) error {
 		return err
 	}
 
-	wstream.Drain() //nolint:errcheck
-	wstream.Close() //nolint:errcheck
+	wstream.SetReadDeadline(time.Time{}) //nolint:errcheck
+	wstream.Drain()                      //nolint:errcheck
+	wstream.Close()                      //nolint:errcheck
 
 	return fmt.Errorf("PUBLISH track stream closed")
 }

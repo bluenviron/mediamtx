@@ -249,23 +249,22 @@ func (c *Client) Initialize(ctx context.Context) error {
 	c.ctx, c.ctxCancel = context.WithCancel(context.Background())
 	c.errGroup, c.errGroupCtx = errgroup.WithContext(c.ctx)
 
-	err := c.performSetup(ctx, expectedSetupPath(transport, c.URL))
-	if err != nil {
-		c.ctxCancel()
-		c.conn.CloseWithError(0, "")
-		c.conn = nil
-		return err
-	}
-
-	// clients use even request IDs, starting at 0.
-	c.nextRequestID = 0
-	c.tracks = make(map[uint64]func(ctx context.Context, h subgroup.Header, objs subgroup.Objects) error)
-
 	c.errGroup.Go(func() error {
 		<-c.errGroupCtx.Done()
 		c.conn.CloseWithError(0, "")
 		return errors.New("terminated")
 	})
+
+	err := c.writeReadSetup(ctx, expectedSetupPath(transport, c.URL))
+	if err != nil {
+		c.ctxCancel()
+		c.errGroup.Wait() //nolint:errcheck
+		c.conn = nil
+		return err
+	}
+
+	c.nextRequestID = 0
+	c.tracks = make(map[uint64]func(ctx context.Context, h subgroup.Header, objs subgroup.Objects) error)
 
 	return nil
 }
@@ -277,15 +276,17 @@ func (c *Client) Close() {
 	c.Wait() //nolint:errcheck
 }
 
-func (c *Client) performSetup(ctx context.Context, path string) error {
-	clientStream, err := c.conn.OpenUniStreamSync(ctx)
+func (c *Client) writeReadSetup(ctx context.Context, path string) error {
+	openCtx, cancel := context.WithTimeout(ctx, c.WriteTimeout)
+	clientStream, err := c.conn.OpenUniStreamSync(openCtx)
+	cancel()
 	if err != nil {
 		return err
 	}
 
-	payload := controlmessage.Setup{}
-	if path != "" {
-		payload.Path = path
+	payload := controlmessage.Setup{Path: path}
+	if c.conn.IsQUIC() {
+		payload.Authority = c.URL.Host
 	}
 
 	clientStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
@@ -304,11 +305,17 @@ func (c *Client) performSetup(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	if _, ok := msg.(*controlmessage.Setup); !ok {
+
+	setup, ok := msg.(*controlmessage.Setup)
+	if !ok {
 		return fmt.Errorf("unexpected setup response: %T", msg)
 	}
 
-	// keep the SETUP stream open
+	if setup.Path != "" || setup.Authority != "" {
+		return fmt.Errorf("server sent PATH or AUTHORITY in SETUP")
+	}
+
+	// keep the SETUP stream open and monitor it
 	c.errGroup.Go(func() error {
 		serverStream.SetReadDeadline(time.Time{}) //nolint:errcheck
 		serverStream.Drain()                      //nolint:errcheck
@@ -427,6 +434,12 @@ func (c *Client) Subscribe(
 
 	case *controlmessage.RequestError:
 		bidi.Close() //nolint:errcheck
+		if msg.Code == controlmessage.RequestErrorCodeUnsupportedExtension {
+			if msg.Reason == "" {
+				return errors.New("subscribe failed: unsupported track properties")
+			}
+			return fmt.Errorf("subscribe failed: unsupported track properties: %s", msg.Reason)
+		}
 		return fmt.Errorf("subscribe failed: %s", msg.Reason)
 
 	default:
@@ -489,6 +502,12 @@ func (c *Client) Publish(
 
 	case *controlmessage.RequestError:
 		bidi.Close() //nolint:errcheck
+		if msg.Code == controlmessage.RequestErrorCodeUnsupportedExtension {
+			if msg.Reason == "" {
+				return errors.New("publish failed: unsupported track properties")
+			}
+			return fmt.Errorf("publish failed: unsupported track properties: %s", msg.Reason)
+		}
 		return fmt.Errorf("publish failed: %s", msg.Reason)
 
 	default:

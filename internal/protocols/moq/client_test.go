@@ -437,11 +437,15 @@ func TestClientSetupStream(t *testing.T) {
 
 			r, err := peer.AcceptUniStream(ctx)
 			require.NoError(t, err)
-			_, err = controlmessage.Read(r, ca)
+			msg, err := controlmessage.Read(r, ca)
 			require.NoError(t, err)
 
 			require.NoError(t, <-result)
 			defer client.Close()
+
+			setup, ok := msg.(*controlmessage.Setup)
+			require.True(t, ok)
+			require.Equal(t, u.Host, setup.Authority)
 
 			// the SETUP stream must stay open for the whole session.
 			r.SetReadDeadline(time.Now().Add(200 * time.Millisecond)) //nolint:errcheck
@@ -545,7 +549,6 @@ func TestClientControlMessageLogs(t *testing.T) {
 		{
 			name: "subscribe",
 			messages: []string{
-				"[c->s] SETUP path=/test authority=",
 				"[s->c] SETUP path= authority=",
 				"[c->s] SUBSCRIBE requestID=0 namespace=[] trackName=test",
 				"[s->c] SUBSCRIBE_OK trackAlias=7",
@@ -555,7 +558,6 @@ func TestClientControlMessageLogs(t *testing.T) {
 			name:    "publish",
 			publish: true,
 			messages: []string{
-				"[c->s] SETUP path=/test authority=",
 				"[s->c] SETUP path= authority=",
 				"[c->s] PUBLISH requestID=0 namespace=[] trackName=test trackAlias=7",
 				"[s->c] REQUEST_OK",
@@ -596,7 +598,8 @@ func TestClientControlMessageLogs(t *testing.T) {
 					}))
 			}
 
-			require.Equal(t, ca.messages, logs.entries)
+			expected := append([]string{"[c->s] SETUP path=/test authority=" + address.Host}, ca.messages...)
+			require.Equal(t, expected, logs.entries)
 		})
 	}
 }
@@ -733,7 +736,27 @@ func TestClientRequestIDs(t *testing.T) {
 	defer client.Close() //nolint:errcheck
 
 	// a client uses even request IDs, starting at 0 and increasing by 2.
-	for _, expected := range []uint64{0, 2, 4} {
+	for _, ca := range []struct {
+		requestID uint64
+		response  controlmessage.RequestError
+		wantErr   string
+	}{
+		{
+			0,
+			controlmessage.RequestError{Code: controlmessage.RequestErrorCodeNotSupported, Reason: "test"},
+			"subscribe failed: test",
+		},
+		{
+			2,
+			controlmessage.RequestError{Code: controlmessage.RequestErrorCodeUnsupportedExtension},
+			"subscribe failed: unsupported track properties",
+		},
+		{
+			4,
+			controlmessage.RequestError{Code: controlmessage.RequestErrorCodeUnsupportedExtension, Reason: "test"},
+			"subscribe failed: unsupported track properties: test",
+		},
+	} {
 		subscribed := make(chan error, 1)
 		go func() {
 			subscribed <- client.Subscribe(ctx, "test", func(context.Context, subgroup.Header, subgroup.Objects) error {
@@ -745,16 +768,13 @@ func TestClientRequestIDs(t *testing.T) {
 		require.NoError(t, err2)
 		msg, err2 := controlmessage.Read(bidi, testVersion)
 		require.NoError(t, err2)
-		require.Equal(t, expected, msg.(*controlmessage.Subscribe).RequestID)
+		require.Equal(t, ca.requestID, msg.(*controlmessage.Subscribe).RequestID)
 
-		marshaled9, marshalErr := controlmessage.RequestError{
-			Code:   controlmessage.RequestErrorCodeNotSupported,
-			Reason: "test",
-		}.Marshal(testVersion)
-		require.NoError(t, marshalErr)
-
-		_, err2 = bidi.Write(marshaled9)
+		response, err2 := ca.response.Marshal(testVersion)
 		require.NoError(t, err2)
-		require.Error(t, <-subscribed)
+
+		_, err2 = bidi.Write(response)
+		require.NoError(t, err2)
+		require.EqualError(t, <-subscribed, ca.wantErr)
 	}
 }

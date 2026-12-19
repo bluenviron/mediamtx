@@ -3,7 +3,7 @@ package controlmessage
 import (
 	"fmt"
 
-	moqerrors "github.com/bluenviron/mediamtx/internal/protocols/moq/errors"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/moqerrors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/parameter"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
@@ -16,7 +16,7 @@ const typeSubscribeOk varint.Varint = 0x04
 // spec:
 // - draft-17, section 9.9
 // - draft-18/19/20, section 10.8
-// - draft-21/22, section 9.7
+// - draft-21/22/23, section 9.7
 type SubscribeOk struct {
 	TrackAlias uint64
 
@@ -59,7 +59,10 @@ func (m *SubscribeOk) unmarshal(buf []byte, ver version.Version) error {
 		switch p.(type) {
 		case *parameter.Expires, *parameter.LargestObject:
 		default:
-			return &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", p)}
+			return &moqerrors.CodedError{
+				Code: notAllowedCode(ver),
+				Err:  fmt.Errorf("parameter %T is not allowed", p),
+			}
 		}
 	}
 
@@ -74,7 +77,7 @@ func (m SubscribeOk) payloadSize(ver version.Version) int {
 }
 
 func (m SubscribeOk) marshalSize(ver version.Version) int {
-	return marshalTypeAndPayloadSizeSize(typeSubscribeOk, ver) + m.payloadSize(ver)
+	return marshalTypeAndPayloadSizeSize(typeSubscribeOk, m.payloadSize(ver), ver) + m.payloadSize(ver)
 }
 
 func (m SubscribeOk) marshalTo(buf []byte, ver version.Version) (int, error) {

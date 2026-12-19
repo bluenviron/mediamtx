@@ -3,7 +3,7 @@ package controlmessage
 import (
 	"fmt"
 
-	moqerrors "github.com/bluenviron/mediamtx/internal/protocols/moq/errors"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/moqerrors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/namespace"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/parameter"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
@@ -26,7 +26,7 @@ func checkRequiredRequestIDDelta(requestID uint64, delta uint64) error {
 // - draft-17, section 9.11
 // - draft-18/19, section 10.10
 // - draft-20, section 10.11
-// - draft-21/22, section 9.8
+// - draft-21/22/23, section 9.8
 type Publish struct {
 	RequestID uint64
 
@@ -46,6 +46,8 @@ type Publish struct {
 	//   - SubscriberPriority (since draft-20)
 	//   - LocationFilter (since draft-20)
 	//   - GroupOrder (since draft-20)
+	//   - Paused (since draft-23)
+	//   - FillParameters (since draft-23)
 	Parameters parameter.Parameters
 
 	TrackProperties property.Properties
@@ -95,7 +97,7 @@ func (m *Publish) unmarshal(buf []byte, ver version.Version) error {
 	}
 	buf = buf[n:]
 
-	if uint64(len(buf)) < uint64(tnLen) {
+	if uint64(len(buf)) < uint64(tnLen) || (ver >= version.Draft23 && tnLen == 0) {
 		return fmt.Errorf("invalid track name length: %d", tnLen)
 	}
 
@@ -126,14 +128,21 @@ func (m *Publish) unmarshal(buf []byte, ver version.Version) error {
 
 	for _, p := range m.Parameters {
 		switch p.(type) {
-		case *parameter.AuthorizationToken, *parameter.Expires, *parameter.LargestObject:
+		case *parameter.AuthorizationToken, *parameter.Expires, *parameter.LargestObject, *parameter.Paused:
 			continue
 		case *parameter.SubscriberPriority, *parameter.LocationFilter, *parameter.GroupOrder:
 			if ver >= version.Draft20 {
 				continue
 			}
+		case *parameter.FillParameters:
+			if ver >= version.Draft23 {
+				continue
+			}
 		}
-		return &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", p)}
+		return &moqerrors.CodedError{
+			Code: notAllowedCode(ver),
+			Err:  fmt.Errorf("parameter %T is not allowed", p),
+		}
 	}
 
 	return m.TrackProperties.Unmarshal(buf, ver)
@@ -156,7 +165,7 @@ func (m Publish) marshalSize(ver version.Version) int {
 		m.Parameters.MarshalSize(ver) +
 		m.TrackProperties.MarshalSize(ver)
 
-	return marshalTypeAndPayloadSizeSize(typePublish, ver) + payloadSize
+	return marshalTypeAndPayloadSizeSize(typePublish, payloadSize, ver) + payloadSize
 }
 
 func (m Publish) marshalTo(buf []byte, ver version.Version) (int, error) {

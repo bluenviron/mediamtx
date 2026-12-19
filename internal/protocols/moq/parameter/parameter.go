@@ -5,18 +5,26 @@ import (
 	"fmt"
 	"math"
 
-	moqerrors "github.com/bluenviron/mediamtx/internal/protocols/moq/errors"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/moqerrors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
 
 const parametersUntilEnd = -1
 
+func notAllowedCode(ver version.Version) moqerrors.Code {
+	if ver >= version.Draft23 {
+		return moqerrors.CodeInvalidParameter
+	}
+	return moqerrors.CodeProtocolViolation
+}
+
 // Parameter is a parameter of a control message.
 // spec:
 // - draft-17, section 9.3
 // - draft-18/19/20, section 10.2
 // - draft-21/22, section 9.20
+// - draft-23, section 9.19
 type Parameter interface {
 	paramType() uint64
 	unmarshal(data []byte, ver version.Version) (int, error)
@@ -29,6 +37,7 @@ type Parameter interface {
 // - draft-17, section 9.3
 // - draft-18/19/20, section 10.2
 // - draft-21/22, section 9.20
+// - draft-23, section 9.19
 type Parameters []Parameter
 
 // Unmarshal decodes parameters. Returns the number of bytes consumed.
@@ -74,7 +83,10 @@ func (p *Parameters) unmarshal(count int, buf []byte, ver version.Version, insid
 		case typeFillParameters:
 			param = &FillParameters{}
 			if insideFill {
-				return 0, &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", param)}
+				return 0, &moqerrors.CodedError{
+					Code: notAllowedCode(ver),
+					Err:  fmt.Errorf("parameter %T is not allowed", param),
+				}
 			}
 
 		case typeIncludeProperties:
@@ -85,6 +97,9 @@ func (p *Parameters) unmarshal(count int, buf []byte, ver version.Version, insid
 
 		case typeLargestObject:
 			param = &LargestObject{}
+
+		case typePaused:
+			param = &Paused{}
 
 		case typeFillTimeout:
 			param = &FillTimeout{}
@@ -111,7 +126,10 @@ func (p *Parameters) unmarshal(count int, buf []byte, ver version.Version, insid
 			param = &TrackPropertyFilter{}
 
 		default:
-			return 0, fmt.Errorf("unsupported parameter type: %d", currentType)
+			return 0, &moqerrors.CodedError{
+				Code: notAllowedCode(ver),
+				Err:  fmt.Errorf("unsupported parameter type: %d", currentType),
+			}
 		}
 
 		n, err = param.unmarshal(buf, ver)

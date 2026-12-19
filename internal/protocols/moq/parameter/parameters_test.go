@@ -1,3 +1,4 @@
+//nolint:dupl
 package parameter_test
 
 import (
@@ -7,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/moqerrors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/parameter"
 	moqrange "github.com/bluenviron/mediamtx/internal/protocols/moq/range"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
@@ -119,6 +121,33 @@ var cases = []struct {
 		},
 	},
 	{
+		name:     "fill parameters",
+		versions: []version.Version{version.Draft23},
+		enc: []byte{
+			0x23, 0x08,
+			0x0a, 0x81, 0x00,
+			0x16, 0xff,
+			0x01, 0x02, 0x05, 0x01,
+			0x01, 0x02,
+			0x03, 0x02, 0x03, 0x05,
+			0x01, 0x02, 0x03, 0x06,
+			0x01, 0x02, 0x03, 0x07,
+			0x01, 0x03, 0x03, 0x02, 0x08,
+		},
+		dec: parameter.Parameters{
+			&parameter.FillParameters{Parameters: parameter.Parameters{
+				&parameter.FillTimeout{Value: 256},
+				&parameter.SubscriberPriority{Value: 255},
+				&parameter.LocationFilter{Type: 2, Fields: []uint64{5, 1}},
+				&parameter.GroupOrder{Value: 2},
+				&parameter.SubgroupFilter{SetID: 3, Ranges: moqrange.Ranges{{Start: 5}}},
+				&parameter.ObjectIDFilter{SetID: 3, Ranges: moqrange.Ranges{{Start: 6}}},
+				&parameter.PriorityFilter{SetID: 3, Ranges: moqrange.Ranges{{Start: 7}}},
+				&parameter.ObjectPropertyFilter{SetID: 3, PropertyType: 2, Ranges: moqrange.Ranges{{Start: 8}}},
+			}},
+		},
+	},
+	{
 		name:     "fill parameters payload",
 		versions: []version.Version{version.Draft20, version.Draft21},
 		enc: []byte{
@@ -168,7 +197,7 @@ var cases = []struct {
 	},
 	{
 		name:     "empty fill parameters followed by include properties",
-		versions: []version.Version{version.Draft20, version.Draft21, version.Draft22},
+		versions: []version.Version{version.Draft20, version.Draft21, version.Draft22, version.Draft23},
 		enc:      []byte{0x23, 0x00, 0x12, 0x01},
 		dec:      parameter.Parameters{&parameter.FillParameters{}, &parameter.IncludeProperties{Value: true}},
 	},
@@ -180,7 +209,7 @@ var cases = []struct {
 	},
 	{
 		name:     "include properties false",
-		versions: []version.Version{version.Draft20, version.Draft21, version.Draft22},
+		versions: []version.Version{version.Draft20, version.Draft21, version.Draft22, version.Draft23},
 		enc:      []byte{0x35, 0x00},
 		dec:      parameter.Parameters{&parameter.IncludeProperties{Value: false}},
 	},
@@ -198,7 +227,7 @@ var cases = []struct {
 	},
 	{
 		name:     "range filters",
-		versions: []version.Version{version.Draft19, version.Draft20, version.Draft21, version.Draft22},
+		versions: []version.Version{version.Draft19, version.Draft20, version.Draft21, version.Draft22, version.Draft23},
 		enc: []byte{
 			0x25, 0x05, 0xff, 0x03, 0x02, 0x05, 0x05,
 			0x01, 0x02, 0x01, 0x06,
@@ -233,6 +262,12 @@ var cases = []struct {
 		dec: parameter.Parameters{
 			&parameter.ObjectIDFilter{Ranges: moqrange.Ranges{{Start: 1, End: new(uint64(math.MaxUint64))}}},
 		},
+	},
+	{
+		name:     "paused",
+		versions: []version.Version{version.Draft23},
+		enc:      []byte{0x11, 0x01},
+		dec:      parameter.Parameters{&parameter.Paused{Value: true}},
 	},
 	{
 		name:     "expires zero",
@@ -320,6 +355,20 @@ func TestUnmarshalError(t *testing.T) {
 			1,
 			[]byte{0x23, 0x02, 0x0a, 0x05},
 			"unsupported parameter type",
+		},
+		{
+			"paused before draft-23",
+			[]version.Version{version.Draft22},
+			1,
+			[]byte{0x11, 0x01},
+			"unsupported parameter type",
+		},
+		{
+			"truncated fill parameter count",
+			[]version.Version{version.Draft23},
+			1,
+			[]byte{0x23, 0x02, 0x0a, 0x05},
+			"invalid fill parameter count",
 		},
 		{
 			"include properties before draft-20",
@@ -438,6 +487,25 @@ func TestUnmarshalError(t *testing.T) {
 				require.Empty(t, params)
 			})
 		}
+	}
+}
+
+func TestUnmarshalUnknownParameter(t *testing.T) {
+	for _, ca := range []struct {
+		ver  version.Version
+		code moqerrors.Code
+	}{
+		{version.Draft22, moqerrors.CodeProtocolViolation},
+		{version.Draft23, moqerrors.CodeInvalidParameter},
+	} {
+		t.Run(ca.ver.String(), func(t *testing.T) {
+			var params parameter.Parameters
+			_, err := params.Unmarshal(1, []byte{0x3e, 0x00}, ca.ver)
+			require.ErrorContains(t, err, "unsupported parameter type: 62")
+			var codedErr *moqerrors.CodedError
+			require.ErrorAs(t, err, &codedErr)
+			require.Equal(t, ca.code, codedErr.Code)
+		})
 	}
 }
 

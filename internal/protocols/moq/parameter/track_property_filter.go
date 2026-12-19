@@ -17,6 +17,7 @@ const typeTrackPropertyFilter = 0x29
 // - draft-19/20, section 10.2.14
 // - draft-21, section 9.20.15
 // - draft-22, section 9.20.14
+// - draft-23, section 9.19.14
 type TrackPropertyFilter struct {
 	SetID        uint8
 	PropertyType uint64

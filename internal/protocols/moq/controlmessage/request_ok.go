@@ -4,7 +4,7 @@ package controlmessage
 import (
 	"fmt"
 
-	moqerrors "github.com/bluenviron/mediamtx/internal/protocols/moq/errors"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/moqerrors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/parameter"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
@@ -17,7 +17,7 @@ const typeRequestOk varint.Varint = 0x07
 // spec:
 // - draft-17, section 9.6
 // - draft-18/19/20, section 10.5
-// - draft-21/22, section 9.3
+// - draft-21/22/23, section 9.3
 type RequestOk struct {
 	// Supported parameters:
 	//   - LargestObject
@@ -70,7 +70,10 @@ func (m *RequestOk) unmarshal(buf []byte, ver version.Version) error {
 				continue
 			}
 		}
-		return &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", p)}
+		return &moqerrors.CodedError{
+			Code: notAllowedCode(ver),
+			Err:  fmt.Errorf("parameter %T is not allowed", p),
+		}
 	}
 
 	return m.TrackProperties.Unmarshal(buf, ver)
@@ -83,7 +86,7 @@ func (m RequestOk) payloadSize(ver version.Version) int {
 }
 
 func (m RequestOk) marshalSize(ver version.Version) int {
-	return marshalTypeAndPayloadSizeSize(typeRequestOk, ver) + m.payloadSize(ver)
+	return marshalTypeAndPayloadSizeSize(typeRequestOk, m.payloadSize(ver), ver) + m.payloadSize(ver)
 }
 
 func (m RequestOk) marshalTo(buf []byte, ver version.Version) (int, error) {

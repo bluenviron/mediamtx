@@ -3,7 +3,7 @@ package controlmessage
 import (
 	"fmt"
 
-	moqerrors "github.com/bluenviron/mediamtx/internal/protocols/moq/errors"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/moqerrors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/parameter"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
@@ -14,11 +14,12 @@ const typePublishStateNotify varint.Varint = 0x22
 // PublishStateNotify is a unilateral publisher notification in drafts 20 and later.
 // spec:
 // - draft-20, section 10.10
-// - draft-21/22, section 9.10
+// - draft-21/22/23, section 9.10
 type PublishStateNotify struct {
 	// Supported parameters:
 	//   - LargestObject
 	//   - LocationFilter
+	//   - Paused (since draft-23)
 	Parameters parameter.Parameters
 }
 
@@ -42,12 +43,17 @@ func (m *PublishStateNotify) unmarshal(buf []byte, ver version.Version) error {
 
 	for _, p := range m.Parameters {
 		switch p.(type) {
+		case *parameter.Paused:
+			continue
 		case *parameter.LargestObject, *parameter.LocationFilter:
 			if ver >= version.Draft20 {
 				continue
 			}
 		}
-		return &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", p)}
+		return &moqerrors.CodedError{
+			Code: notAllowedCode(ver),
+			Err:  fmt.Errorf("parameter %T is not allowed", p),
+		}
 	}
 
 	return nil
@@ -56,7 +62,7 @@ func (m *PublishStateNotify) unmarshal(buf []byte, ver version.Version) error {
 func (m PublishStateNotify) marshalSize(ver version.Version) int {
 	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize(ver) + m.Parameters.MarshalSize(ver)
 
-	return marshalTypeAndPayloadSizeSize(typePublishStateNotify, ver) + payloadSize
+	return marshalTypeAndPayloadSizeSize(typePublishStateNotify, payloadSize, ver) + payloadSize
 }
 
 func (m PublishStateNotify) marshalTo(buf []byte, ver version.Version) (int, error) {
