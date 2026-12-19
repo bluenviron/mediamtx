@@ -241,7 +241,11 @@ func (s *testMoqServer) handleBidiStream(bidi *conn.ControlStream, c *conn.Conn)
 		return fmt.Errorf("unknown track")
 	}
 
-	err = bidi.WriteMessage(&controlmessage.SubscribeOk{TrackAlias: sub.RequestID})
+	reply := &controlmessage.SubscribeOk{TrackAlias: sub.RequestID}
+	if sub.TrackName != "catalog" {
+		reply.TrackProperties = property.Properties{new(property.Timescale(1000000))}
+	}
+	err = bidi.WriteMessage(reply)
 	if err != nil {
 		return err
 	}
@@ -326,9 +330,8 @@ func (s *testMoqServer) writeSubGroup(c *conn.Conn, trackName string, trackAlias
 	}}
 
 	if trackName != "catalog" {
-		ts := property.Timestamp(0)
 		h.HasProperties = true
-		objs[0].Properties = property.Properties{&ts}
+		objs[0].Properties = property.Properties{new(property.Timestamp(20000))}
 	}
 
 	return uni.WriteSubGroup(h, objs)
@@ -463,8 +466,9 @@ func TestSource(t *testing.T) {
 					Context:        ctx,
 					ResolvedSource: resolved,
 					Conf: &conf.Path{
-						MoQTransport:      ca.transport,
-						SourceFingerprint: server.fingerprint,
+						MoQTransport:         ca.transport,
+						SourceFingerprint:    server.fingerprint,
+						UseAbsoluteTimestamp: true,
 					},
 					ReloadConf: reloadConf,
 				})
@@ -473,6 +477,8 @@ func TestSource(t *testing.T) {
 			select {
 			case u := <-p.Unit:
 				require.Equal(t, unit.PayloadH264{test.FormatH264.SPS, test.FormatH264.PPS, {5, 1}}, u.Payload)
+				require.True(t, u.NTP.IsZero())
+				require.Equal(t, int64(1800), u.PTS)
 
 				require.Eventually(t, func() bool {
 					info := so.Info()

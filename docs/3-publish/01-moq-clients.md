@@ -13,7 +13,7 @@ Media-over-QUIC has a wide range of features and variants, most of them in activ
 - The server accepts both browsers (through HTTP/3 + WebTransport) and native QUIC clients.
 - The server support the `PUBLISH` and `SUBSCRIBE` messages only, which are the ones meant to be used with a routing solution like _MediaMTX_.
 - The server uses the MOQT Streaming Format (MSF) to advertise tracks, described in [this specification](https://datatracker.ietf.org/doc/html/draft-ietf-moq-msf), in particular version `-00`.
-- The server uses the Low Overhead Media Container (LOC) to ship frames, described in [this specification](https://datatracker.ietf.org/doc/html/draft-ietf-moq-loc), in particular version `-02`.
+- The server uses the Low Overhead Media Container (LOC) to ship media, described in [this specification](https://datatracker.ietf.org/doc/html/draft-ietf-moq-loc), in particular version `-05`. Track timescale is set at track-level and every media object must have a timestamp.
 - Web pages are hosted through a HTTP/2 listener, while the WebTransport endpoint is hosted through a HTTP/3 listener. This hybrid setup allows to use self-signed certificates, that are normally forbidden when using exclusively HTTP/3.
 
 There are some server requirements:

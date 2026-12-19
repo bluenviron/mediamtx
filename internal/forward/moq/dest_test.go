@@ -219,15 +219,18 @@ func (s *testMoqServer) handleBidiStream(bidi *conn.ControlStream) error {
 		return err
 	}
 
-	if m, ok := msg.(*controlmessage.Publish); ok {
+	if m, isPublish := msg.(*controlmessage.Publish); isPublish {
 		switch m.TrackAlias {
 		case 0:
-			if m.TrackName != "catalog" {
-				return fmt.Errorf("unexpected catalog track name: %s", m.TrackName)
+			if m.TrackName != "catalog" || len(m.TrackProperties) != 0 {
+				return fmt.Errorf("unexpected catalog PUBLISH name or properties")
 			}
 		case 1:
-			if m.TrackName != "0" {
-				return fmt.Errorf("unexpected media track name: %s", m.TrackName)
+			if m.TrackName != "0" || len(m.TrackProperties) != 1 {
+				return fmt.Errorf("unexpected media PUBLISH name or properties")
+			}
+			if timescale, ok := m.TrackProperties[0].(*property.Timescale); !ok || *timescale != 90000 {
+				return fmt.Errorf("expected 90000 Hz Timescale on media track")
 			}
 		default:
 			return fmt.Errorf("unexpected track alias: %d", m.TrackAlias)
@@ -275,6 +278,9 @@ func (s *testMoqServer) handleUniStream(uni *conn.IncomingUniStream) error {
 		hasTS := false
 		var ptsValue int64
 		for _, pr := range objs[0].Properties {
+			if _, ok := pr.(*property.Timescale); ok {
+				return fmt.Errorf("unexpected Timescale on object")
+			}
 			if ts, ok := pr.(*property.Timestamp); ok {
 				hasTS = true
 				ptsValue = int64(*ts)

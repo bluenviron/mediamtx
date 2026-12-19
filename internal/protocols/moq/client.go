@@ -165,6 +165,12 @@ func dialWebTransport(
 	return session, transport, res.Body, version, nil
 }
 
+// OnSubGroupFunc is called for each incoming subgroup.
+type OnSubGroupFunc func(ctx context.Context, h subgroup.Header, objs subgroup.Objects) error
+
+// OnSubscribeOkFunc is called after SubscribeOk is received.
+type OnSubscribeOkFunc func(trackProps property.Properties) (OnSubGroupFunc, error)
+
 // Client is a MoQ client.
 //
 // Subscribe, Publish and Close must not be called concurrently.
@@ -178,16 +184,16 @@ type Client struct {
 	UDPMaxPayloadSize int
 	Log               logger.Writer
 
-	conn            *conn.Conn
-	nextRequestID   uint64
-	acceptorStarted bool
-	ctx             context.Context
-	ctxCancel       context.CancelFunc
-	errGroup        *errgroup.Group
-	errGroupCtx     context.Context
+	conn          *conn.Conn
+	nextRequestID uint64
+	ctx           context.Context
+	ctxCancel     context.CancelFunc
+	errGroup      *errgroup.Group
+	errGroupCtx   context.Context
 
-	tracksMutex sync.RWMutex
-	tracks      map[uint64]func(ctx context.Context, h subgroup.Header, objs subgroup.Objects) error
+	tracksMutex     sync.RWMutex
+	onSubGroups     map[uint64]OnSubGroupFunc
+	acceptorStarted bool
 }
 
 // RemoteAddr returns the remote address of the connection.
@@ -264,7 +270,7 @@ func (c *Client) Initialize(ctx context.Context) error {
 	}
 
 	c.nextRequestID = 0
-	c.tracks = make(map[uint64]func(ctx context.Context, h subgroup.Header, objs subgroup.Objects) error)
+	c.onSubGroups = make(map[uint64]OnSubGroupFunc)
 
 	return nil
 }
@@ -351,7 +357,7 @@ func (c *Client) handleUniStream(uni *conn.IncomingUniStream) error {
 	}
 
 	c.tracksMutex.RLock()
-	onSubGroup := c.tracks[h.TrackAlias]
+	onSubGroup := c.onSubGroups[h.TrackAlias]
 	c.tracksMutex.RUnlock()
 
 	if onSubGroup == nil {
@@ -375,7 +381,7 @@ func (c *Client) handleUniStream(uni *conn.IncomingUniStream) error {
 func (c *Client) Subscribe(
 	ctx context.Context,
 	trackName string,
-	onSubGroup func(ctx context.Context, h subgroup.Header, objs subgroup.Objects) error,
+	onSubscribeOk OnSubscribeOkFunc,
 ) error {
 	requestID := c.nextRequestID
 	c.nextRequestID += 2
@@ -414,7 +420,14 @@ func (c *Client) Subscribe(
 
 	switch msg := msg.(type) {
 	case *controlmessage.SubscribeOk:
-		c.tracks[msg.TrackAlias] = onSubGroup
+		onSubGroup, err2 := onSubscribeOk(msg.TrackProperties)
+		if err2 != nil {
+			bidi.Close() //nolint:errcheck
+			return err2
+		}
+
+		c.onSubGroups[msg.TrackAlias] = onSubGroup
+
 		if !c.acceptorStarted {
 			c.acceptorStarted = true
 
@@ -453,7 +466,7 @@ func (c *Client) Publish(
 	ctx context.Context,
 	trackName string,
 	trackAlias uint64,
-	trackProperties property.Properties,
+	timescale *int,
 ) error {
 	bidi, err := c.conn.OpenStreamSync(ctx)
 	if err != nil {
@@ -469,14 +482,19 @@ func (c *Client) Publish(
 	requestID := c.nextRequestID
 	c.nextRequestID += 2
 
+	publish := &controlmessage.Publish{
+		RequestID:  requestID,
+		TrackName:  trackName,
+		TrackAlias: trackAlias,
+		Parameters: params,
+	}
+
+	if timescale != nil {
+		publish.TrackProperties = property.Properties{new(property.Timescale(*timescale))}
+	}
+
 	bidi.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
-	err = bidi.WriteMessage(&controlmessage.Publish{
-		RequestID:       requestID,
-		TrackName:       trackName,
-		TrackAlias:      trackAlias,
-		Parameters:      params,
-		TrackProperties: trackProperties,
-	})
+	err = bidi.WriteMessage(publish)
 	if err != nil {
 		bidi.Close() //nolint:errcheck
 		return err

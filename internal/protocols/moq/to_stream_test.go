@@ -11,27 +11,32 @@ import (
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/catalog"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
 )
 
 func TestToStream(t *testing.T) {
 	cat := &catalog.Catalog{
 		Tracks: []catalog.Track{
-			{Codec: "av01.0.04M.08"},
-			{Codec: "vp09.00.10.08"},
-			{Codec: "vp8"},
-			{Codec: "hev1.1.6.L93.B0"},
-			{Codec: "hvc1.1.6.L93.B0"},
-			{Codec: "avc3.640028"},
-			{Codec: "avc1.640028"},
-			{Codec: "opus"},
-			{Codec: "mp4a.40.2", Samplerate: 44100, Channels: 2},
-			{Codec: "mp4a.40.2", Samplerate: 48000, Channels: 8},
-			{Codec: "mp4a.40.2", Samplerate: 48000, Channels: 7},
+			{Name: "av1", Codec: "av01.0.04M.08"},
+			{Name: "vp9", Codec: "vp09.00.10.08"},
+			{Name: "vp8", Codec: "vp8"},
+			{Name: "hev1", Codec: "hev1.1.6.L93.B0"},
+			{Name: "hvc1", Codec: "hvc1.1.6.L93.B0"},
+			{Name: "avc3", Codec: "avc3.640028"},
+			{Name: "avc1", Codec: "avc1.640028"},
+			{Name: "opus", Codec: "opus"},
+			{Name: "aac-stereo", Codec: "mp4a.40.2", Samplerate: 44100, Channels: 2},
+			{Name: "aac-8", Codec: "mp4a.40.2", Samplerate: 48000, Channels: 8},
+			{Name: "aac-7", Codec: "mp4a.40.2", Samplerate: 48000, Channels: 7},
 		},
 	}
 
-	medias, _, err := moq.ToStream(cat, nil)
+	medias, trackFuncs, err := moq.ToStream(cat, nil)
 	require.NoError(t, err)
+	require.Len(t, trackFuncs, len(cat.Tracks))
+	for _, track := range cat.Tracks {
+		require.NotNil(t, trackFuncs[track.Name])
+	}
 
 	require.Equal(t, []*description.Media{
 		{
@@ -145,4 +150,17 @@ func TestToStreamRejectsOutOfRangeChannelCount(t *testing.T) {
 			require.ErrorContains(t, err, "channel count")
 		})
 	}
+}
+
+func TestBindSubGroupWriterRequiresPositiveTimescale(t *testing.T) {
+	_, bindWriters, err := moq.ToStream(&catalog.Catalog{Tracks: []catalog.Track{{Name: "audio", Codec: "opus"}}}, nil)
+	require.NoError(t, err)
+
+	writer, err := bindWriters["audio"](nil)
+	require.ErrorContains(t, err, "timescale track property is required")
+	require.Nil(t, writer)
+
+	writer, err = bindWriters["audio"](property.Properties{new(property.Timescale(0))})
+	require.ErrorContains(t, err, "timescale must be positive")
+	require.Nil(t, writer)
 }
