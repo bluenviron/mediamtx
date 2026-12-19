@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -450,8 +449,10 @@ func TestDest(t *testing.T) {
 					switch rec.alias {
 					case 0:
 						var cat catalog.Catalog
-						require.NoError(t, json.Unmarshal(rec.payload, &cat))
+						require.NoError(t, cat.Unmarshal(rec.payload))
+						require.Equal(t, "draft-02", cat.Version)
 						require.Len(t, cat.Tracks, 1)
+						require.Equal(t, 200_000_000, cat.Tracks[0].Bitrate)
 						gotCatalog = true
 					case 1:
 						expected, err := mediacommonh264.AVCC{test.FormatH264.SPS, test.FormatH264.PPS, {5, 1}}.Marshal()
