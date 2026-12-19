@@ -231,8 +231,7 @@
               deviceId: audioId,
             };
 
-            const voice = audioForm.voice.checked;
-            if (!voice) {
+            if (!audioForm.voice.checked) {
               audioOpts.autoGainControl = false;
               audioOpts.echoCancellation = false;
               audioOpts.noiseSuppression = false;
@@ -244,6 +243,14 @@
             audio: audioOpts,
           });
         } else {
+          const audioOpts = {};
+
+          if (!audioForm.voice.checked) {
+            audioOpts.autoGainControl = false;
+            audioOpts.echoCancellation = false;
+            audioOpts.noiseSuppression = false;
+          }
+
           mediaPromise = navigator.mediaDevices.getDisplayMedia({
             video: {
               width: { ideal: videoForm.width.value },
@@ -251,7 +258,7 @@
               frameRate: { ideal: videoForm.framerate.value },
               cursor: "always",
             },
-            audio: true,
+            audio: audioOpts,
           });
         }
 
