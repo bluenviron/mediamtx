@@ -2,6 +2,7 @@ package conf
 
 import (
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -9,7 +10,7 @@ import (
 // RedactedCredential is the reserved placeholder for credentials in API responses.
 const RedactedCredential = "<redacted>"
 
-var reSRTSecretParam = regexp.MustCompile(`[?&](passphrase|streamid)=([^&#]*)`)
+var reSRTSecretParam = regexp.MustCompile(`[?&](?:passphrase|streamid)=([^&#]*)`)
 
 func checkNotRedacted(value string) error {
 	if value == RedactedCredential {
@@ -30,6 +31,12 @@ func checkURLNotRedacted(value string) error {
 	} else {
 		u := SplitURLUserinfo(value)
 		redacted = u.HasValue && (u.User == RedactedCredential || u.Pass == RedactedCredential)
+
+		if strings.HasPrefix(value, "rtmp://") || strings.HasPrefix(value, "rtmps://") {
+			_, fragment, _ := strings.Cut(value, "#")
+			streamKey, err := url.PathUnescape(fragment)
+			redacted = redacted || (err == nil && streamKey == RedactedCredential)
+		}
 	}
 
 	if redacted {
@@ -91,22 +98,20 @@ func (u URLUserinfo) Join(user string, pass string) string {
 	return u.head + userinfo + u.tail
 }
 
-// SRTSecretParam identifies a secret parameter and its value span in an SRT URL.
+// SRTSecretParam identifies the value span of a secret parameter in an SRT URL.
 type SRTSecretParam struct {
-	Name       string
 	ValueStart int
 	ValueEnd   int
 }
 
-// SRTSecretParams returns the names and value spans of secret parameters in an SRT URL.
+// SRTSecretParams returns the value spans of secret parameters in an SRT URL.
 func SRTSecretParams(s string) []SRTSecretParam {
 	matches := reSRTSecretParam.FindAllStringSubmatchIndex(s, -1)
 	params := make([]SRTSecretParam, len(matches))
 	for i, match := range matches {
 		params[i] = SRTSecretParam{
-			Name:       s[match[2]:match[3]],
-			ValueStart: match[4],
-			ValueEnd:   match[5],
+			ValueStart: match[2],
+			ValueEnd:   match[3],
 		}
 	}
 	return params

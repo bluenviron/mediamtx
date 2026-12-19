@@ -39,18 +39,18 @@ var cases = []testCase{
 	},
 	{
 		name: "5 bytes",
-		enc:  []byte{0xf0, 0x10, 0x00, 0x00, 0x00},
-		dec:  268435456,
+		enc:  []byte{0xf7, 0x12, 0x34, 0x56, 0x78},
+		dec:  0x712345678,
 	},
 	{
 		name: "6 bytes",
-		enc:  []byte{0xf8, 0x08, 0x00, 0x00, 0x00, 0x00},
-		dec:  34359738368,
+		enc:  []byte{0xfa, 0xab, 0x89, 0xab, 0xcd, 0xef},
+		dec:  0x2ab89abcdef,
 	},
 	{
 		name: "7 bytes",
-		enc:  []byte{0xfc, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00},
-		dec:  4398046511104,
+		enc:  []byte{0xfd, 0xef, 0xab, 0x10, 0x23, 0x45, 0x67},
+		dec:  0x1efab10234567,
 	},
 	{
 		name: "8 bytes",
@@ -68,7 +68,7 @@ var draft17Cases = func() []testCase {
 	ret := make([]testCase, 0, len(cases))
 	for _, ca := range cases {
 		if ca.name == "7 bytes" {
-			ca.enc = []byte{0xfe, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00}
+			ca.enc = []byte{0xfe, 0x01, 0xef, 0xab, 0x10, 0x23, 0x45, 0x67}
 		}
 		ret = append(ret, ca)
 	}
@@ -76,45 +76,11 @@ var draft17Cases = func() []testCase {
 }()
 
 // RFC 9000, appendix A.1.
-var draft16Cases = []testCase{
-	{
-		name: "1 byte",
-		enc:  []byte{0x25},
-		dec:  37,
-	},
-	{
-		name: "2 bytes",
-		enc:  []byte{0x7b, 0xbd},
-		dec:  15293,
-	},
-	{
-		name: "4 bytes",
-		enc:  []byte{0x9d, 0x7f, 0x3e, 0x7d},
-		dec:  494878333,
-	},
-	{
-		name: "8 bytes",
-		enc:  []byte{0xc2, 0x19, 0x7c, 0x5e, 0xff, 0x14, 0xe8, 0x8c},
-		dec:  151288809941952652,
-	},
-	{
-		name: "2 byte boundary",
-		enc:  []byte{0x40, 0x40},
-		dec:  64,
-	},
-	{
-		name: "group 255",
-		enc:  []byte{0x40, 0xff},
-		dec:  255,
-	},
-}
-
 var versionCases = []struct {
 	name    string
 	version version.Version
 	cases   []testCase
 }{
-	{"draft-16", version.Draft16, draft16Cases},
 	{"draft-17", version.Draft17, draft17Cases},
 	{"draft-18", version.Draft18, cases},
 	{"draft-19", version.Draft19, cases},
@@ -156,7 +122,6 @@ func TestUnmarshalNonMinimal(t *testing.T) {
 		version version.Version
 		enc     []byte
 	}{
-		{"draft-16", version.Draft16, []byte{0x40, 0x25}},
 		{"draft-17", version.Draft17, []byte{0x80, 0x25}},
 		{"draft-18", version.Draft18, []byte{0x80, 0x25}},
 		{"draft-22", version.Draft22, []byte{0xc0, 0x00, 0x25}},
@@ -209,31 +174,15 @@ func TestMarshal(t *testing.T) {
 	}
 }
 
-func TestMarshalDraft16Overflow(t *testing.T) {
+func TestMarshalLargeValues(t *testing.T) {
 	for _, v := range []varint.Varint{1 << 62, 1 << 63, 1<<64 - 1} {
-		_, err := v.Marshal(version.Draft16)
-		require.Error(t, err)
-
-		buf := make([]byte, v.MarshalSize(version.Draft16))
-		_, err = v.MarshalTo(buf, version.Draft16)
-		require.Error(t, err)
-
 		for _, ver := range version.List {
-			if ver == version.Draft16 {
-				continue
-			}
-
-			var enc []byte
-			enc, err = v.Marshal(ver)
+			enc, err := v.Marshal(ver)
 			require.NoError(t, err)
 			require.Equal(t, v, roundTrip(t, v, ver))
 			require.Len(t, enc, v.MarshalSize(ver))
 		}
 	}
-
-	v := varint.Varint(1<<62 - 1)
-	_, err := v.Marshal(version.Draft16)
-	require.NoError(t, err)
 }
 
 func FuzzUnmarshal(f *testing.F) {

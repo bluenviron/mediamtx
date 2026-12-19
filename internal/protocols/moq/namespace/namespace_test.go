@@ -73,7 +73,6 @@ func TestVersionSpecificLength(t *testing.T) {
 		version   version.Version
 		lenPrefix []byte
 	}{
-		{"draft-16", version.Draft16, []byte{0x40, 0x80}},
 		{"draft-17", version.Draft17, []byte{0x80, 0x80}},
 		{"draft-22", version.Draft22, []byte{0x80, 0x80}},
 	} {

@@ -36,7 +36,10 @@ import (
 	"github.com/bluenviron/mediamtx/internal/unit"
 )
 
-const testVersion = version.Draft19
+const (
+	testVersion        = version.Draft19
+	maxTestCatalogSize = 128 * 1024
+)
 
 type testMoqServer struct {
 	address            string
@@ -44,6 +47,7 @@ type testMoqServer struct {
 	expectedAuth       string
 	fingerprint        string
 	transport          conf.MoQTransport
+	catalogPayload     []byte
 
 	ctx       context.Context
 	ctxCancel func()
@@ -55,6 +59,7 @@ func newTestMoqServer(
 	transport conf.MoQTransport,
 	expectedRequestURI string,
 	expectedAuth string,
+	catalogPayload []byte,
 ) *testMoqServer {
 	t.Helper()
 
@@ -65,6 +70,7 @@ func newTestMoqServer(
 		expectedAuth:       expectedAuth,
 		fingerprint:        "",
 		transport:          transport,
+		catalogPayload:     catalogPayload,
 		ctx:                ctx,
 		ctxCancel:          ctxCancel,
 	}
@@ -223,10 +229,7 @@ func (s *testMoqServer) handleBidiStream(bidi *conn.ControlStream, c *conn.Conn)
 	var payload []byte
 	switch sub.TrackName {
 	case "catalog":
-		payload, err = catalogPayload()
-		if err != nil {
-			return err
-		}
+		payload = s.catalogPayload
 
 	case "0":
 		payload, err = mediaPayload()
@@ -342,16 +345,29 @@ func basicAuthToken(user string, pass string) string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+pass))
 }
 
-func catalogPayload() ([]byte, error) {
-	return json.Marshal(catalog.Catalog{
-		Version: 1,
-		Tracks: []catalog.Track{{
-			Name:      "0",
+func catalogPayload(t *testing.T, trackCount int) []byte {
+	t.Helper()
+
+	tracks := make([]catalog.Track, trackCount)
+	for i := range tracks {
+		tracks[i] = catalog.Track{
+			Name:      fmt.Sprint(i),
 			Packaging: "loc",
 			IsLive:    true,
 			Codec:     "avc3.640028",
-		}},
-	})
+		}
+	}
+
+	payload, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: tracks})
+	require.NoError(t, err)
+	return payload
+}
+
+func paddedCatalogPayload(t *testing.T, size int) []byte {
+	t.Helper()
+
+	payload := catalogPayload(t, 1)
+	return append(payload, strings.Repeat(" ", size-len(payload))...)
 }
 
 func mediaPayload() ([]byte, error) {
@@ -375,11 +391,11 @@ func freeUDPAddress(t *testing.T) string {
 	return addr
 }
 
-type fingerprintErrorParent struct{}
+type notReadyParent struct{}
 
-func (*fingerprintErrorParent) Log(_ logger.Level, _ string, _ ...any) {}
+func (*notReadyParent) Log(_ logger.Level, _ string, _ ...any) {}
 
-func (*fingerprintErrorParent) SetReady(_ defs.PathSourceStaticSetReadyReq) defs.PathSourceStaticSetReadyRes {
+func (*notReadyParent) SetReady(_ defs.PathSourceStaticSetReadyReq) defs.PathSourceStaticSetReadyRes {
 	panic("should not happen")
 }
 
@@ -419,7 +435,8 @@ func TestSource(t *testing.T) {
 				expectedAuth = basicAuthToken("myuser", "mypass")
 			}
 
-			server := newTestMoqServer(t, ca.transport, expectedRequestURI, expectedAuth)
+			server := newTestMoqServer(t, ca.transport, expectedRequestURI, expectedAuth,
+				paddedCatalogPayload(t, maxTestCatalogSize))
 			defer server.Close()
 
 			p := &test.StaticSourceParent{}
@@ -464,8 +481,7 @@ func TestSource(t *testing.T) {
 				}, 5*time.Second, 10*time.Millisecond)
 
 			case err := <-sourceErr:
-				require.NoError(t, err)
-				return
+				t.Fatalf("source exited before sending a unit: %v", err)
 
 			case <-ctx.Done():
 				t.Fatal("timeout waiting for unit")
@@ -488,14 +504,50 @@ func TestSource(t *testing.T) {
 	}
 }
 
+func TestSourceCatalogLimits(t *testing.T) {
+	for _, ca := range []struct {
+		name    string
+		payload []byte
+		wantErr string
+	}{
+		{"too_large", paddedCatalogPayload(t, maxTestCatalogSize+1), "catalog payload too large: 131073"},
+		{"too_many_tracks", catalogPayload(t, 51), "too many catalog tracks: 51"},
+	} {
+		for _, transport := range []conf.MoQTransport{conf.MoQTransportQUIC, conf.MoQTransportWebTransport} {
+			t.Run(ca.name+"/"+string(transport), func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+
+				server := newTestMoqServer(t, transport, "/teststream", "", ca.payload)
+				defer server.Close()
+
+				so := &ssmoq.Source{
+					ReadTimeout: conf.Duration(5 * time.Second),
+					Parent:      &notReadyParent{},
+				}
+				err := so.Run(defs.StaticSourceRunParams{
+					Context:        ctx,
+					ResolvedSource: "moqt://" + server.address + "/teststream",
+					Conf: &conf.Path{
+						MoQTransport:      transport,
+						SourceFingerprint: server.fingerprint,
+					},
+					ReloadConf: make(chan *conf.Path),
+				})
+				require.EqualError(t, err, ca.wantErr)
+			})
+		}
+	}
+}
+
 func TestSourceWebTransportFingerprintError(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	server := newTestMoqServer(t, conf.MoQTransportWebTransport, "/teststream", "")
+	server := newTestMoqServer(t, conf.MoQTransportWebTransport, "/teststream", "", nil)
 	defer server.Close()
 
-	so := &ssmoq.Source{Parent: &fingerprintErrorParent{}}
+	so := &ssmoq.Source{Parent: &notReadyParent{}}
 
 	err := so.Run(defs.StaticSourceRunParams{
 		Context:        ctx,
@@ -513,10 +565,10 @@ func TestSourceFingerprintError(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	server := newTestMoqServer(t, conf.MoQTransportQUIC, "/teststream", "")
+	server := newTestMoqServer(t, conf.MoQTransportQUIC, "/teststream", "", nil)
 	defer server.Close()
 
-	so := &ssmoq.Source{Parent: &fingerprintErrorParent{}}
+	so := &ssmoq.Source{Parent: &notReadyParent{}}
 
 	err := so.Run(defs.StaticSourceRunParams{
 		Context:        ctx,

@@ -1,6 +1,7 @@
 package rtmp
 
 import (
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"strconv"
@@ -31,7 +32,9 @@ func durationToTimestamp(d time.Duration, clockRate int) int64 {
 }
 
 func fourCCToString(c message.FourCC) string {
-	return string([]byte{byte(c >> 24), byte(c >> 16), byte(c >> 8), byte(c)})
+	var buf [4]byte
+	binary.BigEndian.PutUint32(buf[:], uint32(c))
+	return string(buf[:])
 }
 
 // ToStream maps a RTMP stream to a MediaMTX stream.

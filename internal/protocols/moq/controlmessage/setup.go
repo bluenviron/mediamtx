@@ -3,6 +3,7 @@ package controlmessage
 import (
 	"fmt"
 
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/moqerrors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
@@ -11,27 +12,25 @@ const typeSetup varint.Varint = 0x2F00
 
 // SETUP option types.
 // spec:
-// - draft-16, section 9.3.1
 // - draft-17, section 9.4.1
 // - draft-18/19/20, section 10.3.1
-// - draft-21/22, section 9.1
+// - draft-21/22/23, section 9.1
 const (
-	setupOptionPath      varint.Varint = 0x01
-	setupOptionAuthority varint.Varint = 0x05
+	setupOptionPath                  varint.Varint = 0x01
+	setupOptionAuthority             varint.Varint = 0x05
+	setupOptionMaxControlMessageSize varint.Varint = 0x09
 )
 
 // Setup is the SETUP control message.
 // spec:
-// - draft-16, section 9.3
 // - draft-17, section 9.4
 // - draft-18/19/20, section 10.3
-// - draft-21/22, section 9.1
+// - draft-21/22/23, section 9.1
 type Setup struct {
-	Path      string
-	Authority string
+	Path                  string
+	Authority             string
+	MaxControlMessageSize uint64
 }
-
-func (*Setup) isMessage() {}
 
 func (m Setup) String() string {
 	return fmt.Sprintf("SETUP path=%s authority=%s", m.Path, m.Authority)
@@ -46,35 +45,6 @@ func (m *Setup) unmarshal(buf []byte, ver version.Version) error {
 		}
 		buf = buf[n:]
 	}
-	return nil
-}
-
-func (m *Setup) unmarshalWithCount(buf []byte, ver version.Version) error {
-	var count varint.Varint
-	n, err := count.Unmarshal(buf, ver)
-	if err != nil {
-		return err
-	}
-	buf = buf[n:]
-
-	// every option takes at least 2 bytes
-	if uint64(count) > uint64(len(buf)/2) {
-		return fmt.Errorf("setup parameter count (%d) exceeds available bytes", count)
-	}
-
-	var previousType uint64
-	for i := uint64(0); i < uint64(count); i++ {
-		n, err = m.unmarshalOption(buf, &previousType, ver)
-		if err != nil {
-			return err
-		}
-		buf = buf[n:]
-	}
-
-	if len(buf) != 0 {
-		return fmt.Errorf("%d unread bytes after setup parameters", len(buf))
-	}
-
 	return nil
 }
 
@@ -114,36 +84,42 @@ func (m *Setup) unmarshalOption(buf []byte, previousType *uint64, ver version.Ve
 	}
 	pos += n
 
+	if ver >= version.Draft23 && l > maxBodySize {
+		return 0, &moqerrors.CodedError{
+			Code: moqerrors.CodeFieldLengthExceeded,
+			Err:  fmt.Errorf("field length exceeded: setup option size %d", l),
+		}
+	}
+
 	if uint64(len(buf)-pos) < uint64(l) {
 		return 0, fmt.Errorf("not enough bytes for setup option")
 	}
 
-	value := string(buf[pos : pos+int(l)])
+	value := buf[pos : pos+int(l)]
 	pos += int(l)
 
 	switch varint.Varint(currentType) {
 	case setupOptionPath:
-		m.Path = value
+		m.Path = string(value)
 
 	case setupOptionAuthority:
-		m.Authority = value
+		m.Authority = string(value)
+
+	case setupOptionMaxControlMessageSize:
+		if ver >= version.Draft23 {
+			var limit varint.Varint
+			decoded, decodeErr := limit.Unmarshal(value, ver)
+			if decodeErr != nil || decoded != len(value) || limit < maxBodySize || m.MaxControlMessageSize != 0 {
+				return 0, fmt.Errorf("invalid MAX_CONTROL_MESSAGE_SIZE setup option")
+			}
+			m.MaxControlMessageSize = uint64(limit)
+		}
 	}
 
 	return pos, nil
 }
 
-func (m Setup) optionCount() int {
-	n := 0
-	if m.Path != "" {
-		n++
-	}
-	if m.Authority != "" {
-		n++
-	}
-	return n
-}
-
-func (m Setup) optionsSize(ver version.Version) int {
+func (m Setup) payloadSize(ver version.Version) int {
 	size := 0
 	var previousType varint.Varint
 
@@ -160,33 +136,23 @@ func (m Setup) optionsSize(ver version.Version) int {
 		size += delta.MarshalSize(ver) +
 			varint.Varint(len(m.Authority)).MarshalSize(ver) +
 			len(m.Authority)
+		previousType = setupOptionAuthority
+	}
+
+	if ver >= version.Draft23 && m.MaxControlMessageSize != 0 {
+		delta := setupOptionMaxControlMessageSize - previousType
+		length := varint.Varint(varint.Varint(m.MaxControlMessageSize).MarshalSize(ver))
+		size += delta.MarshalSize(ver) + length.MarshalSize(ver) + int(length)
 	}
 
 	return size
 }
 
-func (m Setup) marshalSize(t varint.Varint, withCount bool, ver version.Version) int {
-	size := marshalTypeAndPayloadSizeSize(t, ver) + m.optionsSize(ver)
-	if withCount {
-		size += varint.Varint(m.optionCount()).MarshalSize(ver)
-	}
-	return size
-}
-
-func (m Setup) marshalTo(buf []byte, t varint.Varint, withCount bool, ver version.Version) (int, error) {
+func (m Setup) marshalTo(buf []byte, payloadSize int, ver version.Version) (int, error) {
 	var k int
-	payloadSize := len(buf) - marshalTypeAndPayloadSizeSize(t, ver)
-	n, err := marshalTypeAndPayloadSize(t, payloadSize, buf, ver)
+	n, err := marshalTypeAndPayloadSize(typeSetup, payloadSize, buf, ver)
 	if err != nil {
 		return 0, err
-	}
-
-	if withCount {
-		k, err = varint.Varint(m.optionCount()).MarshalTo(buf[n:], ver)
-		if err != nil {
-			return 0, err
-		}
-		n += k
 	}
 
 	var previousType varint.Varint
@@ -220,6 +186,27 @@ func (m Setup) marshalTo(buf []byte, t varint.Varint, withCount bool, ver versio
 		}
 		n += k
 		n += copy(buf[n:], m.Authority)
+		previousType = setupOptionAuthority
+	}
+
+	if ver >= version.Draft23 && m.MaxControlMessageSize != 0 {
+		value := varint.Varint(m.MaxControlMessageSize)
+		delta := setupOptionMaxControlMessageSize - previousType
+		k, err = delta.MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
+		k, err = varint.Varint(value.MarshalSize(ver)).MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
+		k, err = value.MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
 	}
 
 	return n, nil
@@ -227,8 +214,9 @@ func (m Setup) marshalTo(buf []byte, t varint.Varint, withCount bool, ver versio
 
 // Marshal implements Message.
 func (m Setup) Marshal(ver version.Version) ([]byte, error) {
-	buf := make([]byte, m.marshalSize(typeSetup, false, ver))
-	_, err := m.marshalTo(buf, typeSetup, false, ver)
+	payloadSize := m.payloadSize(ver)
+	buf := make([]byte, marshalTypeAndPayloadSizeSize(typeSetup, payloadSize, ver)+payloadSize)
+	_, err := m.marshalTo(buf, payloadSize, ver)
 	if err != nil {
 		return nil, err
 	}

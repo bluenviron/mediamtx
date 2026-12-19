@@ -2,6 +2,7 @@ package playback_test
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -209,7 +210,7 @@ func writeDuration(f io.ReadWriteSeeker, d time.Duration) error {
 		return fmt.Errorf("ftyp box not found")
 	}
 
-	ftypSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
+	ftypSize := binary.BigEndian.Uint32(buf)
 
 	_, err = f.Seek(int64(ftypSize), io.SeekStart)
 	if err != nil {
@@ -227,7 +228,7 @@ func writeDuration(f io.ReadWriteSeeker, d time.Duration) error {
 		return fmt.Errorf("moov box not found")
 	}
 
-	moovSize := uint32(buf[0])<<24 | uint32(buf[1])<<16 | uint32(buf[2])<<8 | uint32(buf[3])
+	moovSize := binary.BigEndian.Uint32(buf)
 
 	moovPos, err := f.Seek(8, io.SeekCurrent)
 	if err != nil {

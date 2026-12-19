@@ -479,7 +479,8 @@ func TestPathForward(t *testing.T) {
 	require.NotNil(t, rtmpItem)
 	require.NotNil(t, moqItem)
 	require.Equal(t, rtmpDest, apiMapString(rtmpItem["conf"].(map[string]any), "dest"))
-	require.Equal(t, moqDest, apiMapString(moqItem["conf"].(map[string]any), "dest"))
+	require.Equal(t, "moqt://<redacted>:<redacted>@"+moqServer.address+"/teststream?key=value",
+		apiMapString(moqItem["conf"].(map[string]any), "dest"))
 	require.Equal(t, string(defs.APIForwardDestProtocolRTMP), apiMapString(rtmpItem, "protocol"))
 	require.Equal(t, string(defs.APIForwardDestProtocolMoQ), apiMapString(moqItem, "protocol"))
 	require.Equal(t, float64(1), apiMapNumber(rtmpItem, "pos"))

@@ -2,6 +2,8 @@ package conf
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"time"
@@ -9,7 +11,56 @@ import (
 	"github.com/bluenviron/mediamtx/internal/conf/jsonwrapper"
 )
 
-var reDays = regexp.MustCompile("^(-?[0-9]+)d")
+const durationDay = 24 * time.Hour
+
+var (
+	reDays         = regexp.MustCompile("^([0-9]+)d")
+	reDurationPart = regexp.MustCompile("^[0-9.]+[^0-9.]+")
+)
+
+func parseDuration(in string) (time.Duration, error) {
+	switch in {
+	case "", "0", "+0", "-0":
+		return 0, nil
+	}
+
+	rest, sign := in, ""
+	if len(rest) > 1 && (rest[0] == '+' || rest[0] == '-') {
+		sign, rest = rest[:1], rest[1:]
+	}
+
+	var total time.Duration
+	if match := reDays.FindStringSubmatch(rest); match != nil {
+		days, err := strconv.ParseUint(match[1], 10, 64)
+		if err != nil || days > math.MaxInt64/uint64(durationDay) {
+			return 0, fmt.Errorf("invalid duration %q", in)
+		}
+
+		total = time.Duration(days) * durationDay
+		if sign == "-" {
+			total = -total
+		}
+		rest = rest[len(match[0]):]
+	}
+
+	for rest != "" {
+		part := reDurationPart.FindString(rest)
+		if part == "" {
+			return 0, fmt.Errorf("invalid duration %q", in)
+		}
+
+		value, err := time.ParseDuration(sign + part)
+		if err != nil || (value > 0 && total > math.MaxInt64-value) ||
+			(value < 0 && total < math.MinInt64-value) {
+			return 0, fmt.Errorf("invalid duration %q", in)
+		}
+
+		total += value
+		rest = rest[len(part):]
+	}
+
+	return total, nil
+}
 
 // Duration is a duration. It differs from the standard duration in these ways:
 // - it is unmarshaled/marshaled from/to a string (instead of a number)
@@ -17,19 +68,13 @@ var reDays = regexp.MustCompile("^(-?[0-9]+)d")
 type Duration time.Duration
 
 func (d Duration) marshalInternal() string {
-	negative := false
-	if d < 0 {
-		negative = true
-		d = -d
-	}
-
-	day := Duration(86400 * time.Second)
-	days := d / day
-	nonDays := d % day
-
+	days := time.Duration(d) / durationDay
+	nonDays := time.Duration(d) % durationDay
 	ret := ""
-	if negative {
-		ret += "-"
+	if d < 0 {
+		ret = "-"
+		days = -days
+		nonDays = -nonDays
 	}
 
 	if days > 0 {
@@ -37,7 +82,7 @@ func (d Duration) marshalInternal() string {
 	}
 
 	if nonDays != 0 {
-		ret += time.Duration(nonDays).String()
+		ret += nonDays.String()
 	}
 
 	return ret
@@ -48,40 +93,6 @@ func (d Duration) MarshalJSON() ([]byte, error) {
 	return json.Marshal(d.marshalInternal())
 }
 
-func (d *Duration) unmarshalInternal(in string) error {
-	negative := false
-	days := int64(0)
-
-	m := reDays.FindStringSubmatch(in)
-	if m != nil {
-		days, _ = strconv.ParseInt(m[1], 10, 64)
-		if days < 0 {
-			negative = true
-			days = -days
-		}
-
-		in = in[len(m[0]):]
-	}
-
-	var nonDays time.Duration
-
-	if len(in) != 0 {
-		var err error
-		nonDays, err = time.ParseDuration(in)
-		if err != nil {
-			return err
-		}
-	}
-
-	nonDays += time.Duration(days) * 24 * time.Hour
-	if negative {
-		nonDays = -nonDays
-	}
-
-	*d = Duration(nonDays)
-	return nil
-}
-
 // UnmarshalJSON implements json.Unmarshaler.
 func (d *Duration) UnmarshalJSON(b []byte) error {
 	var in string
@@ -89,11 +100,11 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 		return err
 	}
 
-	err := d.unmarshalInternal(in)
+	value, err := parseDuration(in)
 	if err != nil {
 		return err
 	}
-
+	*d = Duration(value)
 	return nil
 }
 

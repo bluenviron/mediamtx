@@ -3,6 +3,7 @@ package controlmessage
 import (
 	"fmt"
 
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/moqerrors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/namespace"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/parameter"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
@@ -13,19 +14,29 @@ const typeSubscribe varint.Varint = 0x03
 
 // Subscribe is the SUBSCRIBE control message.
 // spec:
-// - draft-16, section 9.9
 // - draft-17, section 9.8
 // - draft-18/19/20, section 10.7
-// - draft-21/22, section 9.6
+// - draft-21/22/23, section 9.6
 type Subscribe struct {
 	RequestID              uint64
 	RequiredRequestIDDelta uint64 // draft-17 only
 	Namespace              namespace.Namespace
 	TrackName              string
-	Parameters             parameter.Parameters
-}
 
-func (*Subscribe) isMessage() {}
+	// Supported parameters:
+	//   - AuthorizationToken
+	//   - SubscriberPriority
+	//   - GroupOrder
+	//   - LocationFilter (since draft-19)
+	//   - SubgroupFilter (since draft-19)
+	//   - ObjectIDFilter (since draft-19)
+	//   - PriorityFilter (since draft-19)
+	//   - ObjectPropertyFilter (since draft-19)
+	//   - FillParameters (since draft-20)
+	//   - IncludeProperties (since draft-20)
+	//   - Paused (since draft-23)
+	Parameters parameter.Parameters
+}
 
 func (m Subscribe) String() string {
 	return fmt.Sprintf("SUBSCRIBE requestID=%d namespace=%s trackName=%s", m.RequestID, m.Namespace, m.TrackName)
@@ -70,7 +81,7 @@ func (m *Subscribe) unmarshal(buf []byte, ver version.Version) error {
 	}
 	buf = buf[n:]
 
-	if uint64(len(buf)) < uint64(tnLen) {
+	if uint64(len(buf)) < uint64(tnLen) || (ver >= version.Draft23 && tnLen == 0) {
 		return fmt.Errorf("invalid track name length: %d", tnLen)
 	}
 
@@ -93,6 +104,26 @@ func (m *Subscribe) unmarshal(buf []byte, ver version.Version) error {
 		return fmt.Errorf("unexpected bytes after SUBSCRIBE parameters")
 	}
 
+	for _, p := range m.Parameters {
+		switch p.(type) {
+		case *parameter.AuthorizationToken, *parameter.SubscriberPriority, *parameter.GroupOrder, *parameter.Paused:
+			continue
+		case *parameter.LocationFilter, *parameter.SubgroupFilter, *parameter.ObjectIDFilter,
+			*parameter.PriorityFilter, *parameter.ObjectPropertyFilter:
+			if ver >= version.Draft19 {
+				continue
+			}
+		case *parameter.FillParameters, *parameter.IncludeProperties:
+			if ver >= version.Draft20 {
+				continue
+			}
+		}
+		return &moqerrors.CodedError{
+			Code: notAllowedCode(ver),
+			Err:  fmt.Errorf("parameter %T is not allowed", p),
+		}
+	}
+
 	return nil
 }
 
@@ -111,7 +142,7 @@ func (m Subscribe) marshalSize(ver version.Version) int {
 		varint.Varint(len(m.Parameters)).MarshalSize(ver) +
 		m.Parameters.MarshalSize(ver)
 
-	return marshalTypeAndPayloadSizeSize(typeSubscribe, ver) + payloadSize
+	return marshalTypeAndPayloadSizeSize(typeSubscribe, payloadSize, ver) + payloadSize
 }
 
 func (m Subscribe) marshalTo(buf []byte, ver version.Version) (int, error) {

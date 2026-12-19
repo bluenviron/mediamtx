@@ -13,11 +13,10 @@ const typeIncludeProperties = 0x35
 // - draft-20, section 10.2.21
 // - draft-21, section 9.20.22
 // - draft-22, section 9.20.21
+// - draft-23, section 9.19.22
 type IncludeProperties struct {
 	Value bool
 }
-
-func (*IncludeProperties) isParameter() {}
 
 func (*IncludeProperties) paramType() uint64 { return typeIncludeProperties }
 

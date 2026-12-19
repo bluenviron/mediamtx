@@ -2,6 +2,7 @@ package recorder
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"slices"
 	"time"
@@ -102,11 +103,11 @@ func jpegExtractSize(image []byte) (int, int) {
 			jpeg.MarkerComment,
 			jpeg.MarkerDefineQuantizationTable,
 			jpeg.MarkerDefineRestartInterval:
-			mlen := int(image[0])<<8 | int(image[1])
+			mlen := int(binary.BigEndian.Uint16(image))
 			image = image[mlen:]
 
 		case jpeg.MarkerStartOfFrame1:
-			mlen := int(image[0])<<8 | int(image[1])
+			mlen := int(binary.BigEndian.Uint16(image))
 
 			var sof jpeg.StartOfFrame1
 			err := sof.Unmarshal(image[2:mlen])

@@ -33,7 +33,7 @@ func (s *IncomingUniStream) IsSubGroup() (bool, error) {
 
 // ReadMessage reads and logs a control message.
 func (s *IncomingUniStream) ReadMessage() (controlmessage.Message, error) {
-	return readControlMessage(s.reader, s.conn)
+	return readControlMessage(s.conn, s.reader)
 }
 
 // ReadSubGroupHeader reads the header of a subgroup.

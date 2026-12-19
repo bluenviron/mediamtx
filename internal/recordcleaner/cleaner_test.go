@@ -28,6 +28,10 @@ func TestCleaner(t *testing.T) {
 	err = os.WriteFile(filepath.Join(dir, specialChars+"_mypath", "2008-05-20_22-15-25-000125.mp4"), []byte{1}, 0o644)
 	require.NoError(t, err)
 
+	backup := filepath.Join(dir, specialChars+"_mypath", "2008-05-20_22-15-25-000125.mp4.bak")
+	err = os.WriteFile(backup, []byte{1}, 0o644)
+	require.NoError(t, err)
+
 	err = os.WriteFile(filepath.Join(dir, specialChars+"_mypath", "2009-05-20_22-15-25-000427.mp4"), []byte{1}, 0o644)
 	require.NoError(t, err)
 
@@ -50,6 +54,8 @@ func TestCleaner(t *testing.T) {
 
 	_, err = os.Stat(filepath.Join(dir, specialChars+"_mypath", "2008-05-20_22-15-25-000125.mp4"))
 	require.Error(t, err)
+
+	require.FileExists(t, backup)
 
 	_, err = os.Stat(filepath.Join(dir, specialChars+"_mypath", "2009-05-20_22-15-25-000427.mp4"))
 	require.NoError(t, err)

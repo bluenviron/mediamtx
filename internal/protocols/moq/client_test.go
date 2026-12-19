@@ -398,7 +398,7 @@ func TestClientSetupReadTimeout(t *testing.T) {
 }
 
 func TestClientSetupStream(t *testing.T) {
-	for _, ca := range []version.Version{version.Draft16, testVersion} {
+	for _, ca := range []version.Version{version.Draft17, testVersion} {
 		t.Run(ca.String(), func(t *testing.T) {
 			cert, err := tls.X509KeyPair(test.TLSCertPub, test.TLSCertKey)
 			require.NoError(t, err)
@@ -428,54 +428,32 @@ func TestClientSetupStream(t *testing.T) {
 			require.NoError(t, err)
 			defer peer.CloseWithError(0, "") //nolint:errcheck
 
-			var setupReader interface {
-				io.Reader
-				SetReadDeadline(time.Time) error
-			}
-			var setupWriter io.Closer
+			w, err := peer.OpenUniStreamSync(ctx)
+			require.NoError(t, err)
+			marshaled7, err := controlmessage.Setup{}.Marshal(ca)
+			require.NoError(t, err)
+			_, err = w.Write(marshaled7)
+			require.NoError(t, err)
 
-			if ca == version.Draft16 {
-				var bidi *quic.Stream
-				bidi, err = peer.AcceptStream(ctx)
-				require.NoError(t, err)
-				_, err = controlmessage.Read(bidi, ca)
-				require.NoError(t, err)
-				var marshaled6 []byte
-				marshaled6, err = controlmessage.ServerSetup{}.Marshal(ca)
-				require.NoError(t, err)
-				_, err = bidi.Write(marshaled6)
-				require.NoError(t, err)
-				setupReader = bidi
-				setupWriter = bidi
-			} else {
-				var w *quic.SendStream
-				w, err = peer.OpenUniStreamSync(ctx)
-				require.NoError(t, err)
-				var marshaled7 []byte
-				marshaled7, err = controlmessage.Setup{}.Marshal(ca)
-				require.NoError(t, err)
-				_, err = w.Write(marshaled7)
-				require.NoError(t, err)
-
-				var r *quic.ReceiveStream
-				r, err = peer.AcceptUniStream(ctx)
-				require.NoError(t, err)
-				_, err = controlmessage.Read(r, ca)
-				require.NoError(t, err)
-				setupReader = r
-				setupWriter = w
-			}
+			r, err := peer.AcceptUniStream(ctx)
+			require.NoError(t, err)
+			msg, err := controlmessage.Read(r, ca)
+			require.NoError(t, err)
 
 			require.NoError(t, <-result)
 			defer client.Close()
 
+			setup, ok := msg.(*controlmessage.Setup)
+			require.True(t, ok)
+			require.Equal(t, u.Host, setup.Authority)
+
 			// the SETUP stream must stay open for the whole session.
-			setupReader.SetReadDeadline(time.Now().Add(200 * time.Millisecond)) //nolint:errcheck
-			_, err = setupReader.Read(make([]byte, 1))
+			r.SetReadDeadline(time.Now().Add(200 * time.Millisecond)) //nolint:errcheck
+			_, err = r.Read(make([]byte, 1))
 			require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 
 			// closing the SETUP stream must terminate the session.
-			setupWriter.Close() //nolint:errcheck
+			w.Close() //nolint:errcheck
 
 			waitErr := make(chan error, 1)
 			go func() { waitErr <- client.Wait() }()
@@ -571,7 +549,6 @@ func TestClientControlMessageLogs(t *testing.T) {
 		{
 			name: "subscribe",
 			messages: []string{
-				"[c->s] SETUP path=/test authority=",
 				"[s->c] SETUP path= authority=",
 				"[c->s] SUBSCRIBE requestID=0 namespace=[] trackName=test",
 				"[s->c] SUBSCRIBE_OK trackAlias=7",
@@ -581,7 +558,6 @@ func TestClientControlMessageLogs(t *testing.T) {
 			name:    "publish",
 			publish: true,
 			messages: []string{
-				"[c->s] SETUP path=/test authority=",
 				"[s->c] SETUP path= authority=",
 				"[c->s] PUBLISH requestID=0 namespace=[] trackName=test trackAlias=7",
 				"[s->c] REQUEST_OK",
@@ -622,7 +598,8 @@ func TestClientControlMessageLogs(t *testing.T) {
 					}))
 			}
 
-			require.Equal(t, ca.messages, logs.entries)
+			expected := append([]string{"[c->s] SETUP path=/test authority=" + address.Host}, ca.messages...)
+			require.Equal(t, expected, logs.entries)
 		})
 	}
 }
@@ -759,7 +736,27 @@ func TestClientRequestIDs(t *testing.T) {
 	defer client.Close() //nolint:errcheck
 
 	// a client uses even request IDs, starting at 0 and increasing by 2.
-	for _, expected := range []uint64{0, 2, 4} {
+	for _, ca := range []struct {
+		requestID uint64
+		response  controlmessage.RequestError
+		wantErr   string
+	}{
+		{
+			0,
+			controlmessage.RequestError{Code: controlmessage.RequestErrorCodeNotSupported, Reason: "test"},
+			"subscribe failed: test",
+		},
+		{
+			2,
+			controlmessage.RequestError{Code: controlmessage.RequestErrorCodeUnsupportedExtension},
+			"subscribe failed: unsupported track properties",
+		},
+		{
+			4,
+			controlmessage.RequestError{Code: controlmessage.RequestErrorCodeUnsupportedExtension, Reason: "test"},
+			"subscribe failed: unsupported track properties: test",
+		},
+	} {
 		subscribed := make(chan error, 1)
 		go func() {
 			subscribed <- client.Subscribe(ctx, "test", func(context.Context, subgroup.Header, subgroup.Objects) error {
@@ -771,16 +768,13 @@ func TestClientRequestIDs(t *testing.T) {
 		require.NoError(t, err2)
 		msg, err2 := controlmessage.Read(bidi, testVersion)
 		require.NoError(t, err2)
-		require.Equal(t, expected, msg.(*controlmessage.Subscribe).RequestID)
+		require.Equal(t, ca.requestID, msg.(*controlmessage.Subscribe).RequestID)
 
-		marshaled9, marshalErr := controlmessage.RequestError{
-			Code:   controlmessage.RequestErrorCodeNotSupported,
-			Reason: "test",
-		}.Marshal(testVersion)
-		require.NoError(t, marshalErr)
-
-		_, err2 = bidi.Write(marshaled9)
+		response, err2 := ca.response.Marshal(testVersion)
 		require.NoError(t, err2)
-		require.Error(t, <-subscribed)
+
+		_, err2 = bidi.Write(response)
+		require.NoError(t, err2)
+		require.EqualError(t, <-subscribed, ca.wantErr)
 	}
 }

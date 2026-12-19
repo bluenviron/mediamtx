@@ -16,8 +16,8 @@
 | [RFC9000, QUIC: A UDP-Based Multiplexed and Secure Transport](https://datatracker.ietf.org/doc/html/rfc9000)  | Media-over-QUIC |
 | [RFC9114, HTTP/3](https://datatracker.ietf.org/doc/html/rfc9114)                                              | Media-over-QUIC |
 | [Media over QUIC Transport](https://datatracker.ietf.org/doc/html/draft-ietf-moq-transport)                   | Media-over-QUIC |
-| [MOQT Streaming Format (MSF)](https://datatracker.ietf.org/doc/html/draft-ietf-moq-msf-00)                    | Media-over-QUIC |
-| [Low Overhead Media Container (LOC)](https://datatracker.ietf.org/doc/draft-ietf-moq-loc/)                    | Media-over-QUIC |
+| [MOQT Streaming Format (MSF)](https://datatracker.ietf.org/doc/html/draft-ietf-moq-msf)                       | Media-over-QUIC |
+| [Low Overhead Media Container (LOC)](https://datatracker.ietf.org/doc/html/draft-ietf-moq-loc)                | Media-over-QUIC |
 | [The SRT Protocol](https://haivision.github.io/srt-rfc/draft-sharabayko-srt.html)                             | SRT             |
 | [Codec specifications](https://github.com/bluenviron/mediacommon#specifications)                              | codecs          |
 | [Golang project layout](https://github.com/golang-standards/project-layout)                                   | project layout  |
