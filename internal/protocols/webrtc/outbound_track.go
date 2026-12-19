@@ -10,13 +10,26 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
+func outboundTrackAbsCaptureTimeExtensionID(params webrtc.RTPSendParameters) uint8 {
+	for _, ext := range params.HeaderExtensions {
+		if ext.URI == absCaptureTimeExtensionURI {
+			return uint8(ext.ID)
+		}
+	}
+	return 0
+}
+
 // OutboundTrack is an outgoing track.
 type OutboundTrack struct {
 	Caps webrtc.RTPCodecCapability
 
 	track      *webrtc.TrackLocalStaticRTP
+	sender     *webrtc.RTPSender
 	ssrc       uint32
 	rtcpSender *rtpsender.Sender
+
+	absCaptureTimeExtIDFilled bool
+	absCaptureTimeExtID       uint8
 }
 
 func (t *OutboundTrack) isVideo() bool {
@@ -46,6 +59,7 @@ func (t *OutboundTrack) setup(p *PeerConnection) error {
 		return err
 	}
 
+	t.sender = sender
 	t.ssrc = uint32(sender.GetParameters().Encodings[0].SSRC)
 
 	t.rtcpSender = &rtpsender.Sender{
@@ -94,6 +108,25 @@ func (t *OutboundTrack) WriteRTPWithNTP(pkt *rtp.Packet, ntp time.Time) error {
 	pkt.SSRC = t.ssrc
 
 	t.rtcpSender.ProcessPacket(pkt, ntp, true)
+
+	// extensions are negotiated after setup(), so the ID is filled on first write
+	if !t.absCaptureTimeExtIDFilled {
+		t.absCaptureTimeExtIDFilled = true
+		t.absCaptureTimeExtID = outboundTrackAbsCaptureTimeExtensionID(t.sender.GetParameters())
+	}
+
+	// send the absolute timestamp of the packet to peers that asked for it
+	if t.absCaptureTimeExtID != 0 {
+		buf, err := rtp.NewAbsCaptureTimeExtension(ntp).Marshal()
+		if err != nil {
+			return err
+		}
+
+		err = pkt.SetExtension(t.absCaptureTimeExtID, buf)
+		if err != nil {
+			return err
+		}
+	}
 
 	return t.track.WriteRTP(pkt)
 }

@@ -71,3 +71,21 @@ frame_abs_timestamp = ref_ntp_timestamp + (frame_rtp_timestamp - ref_rtp_timesta
 A library that can read absolute timestamps with RTSP is [gortsplib](https://github.com/bluenviron/gortsplib).
 
 A browser can read absolute timestamps with WebRTC if it exposes the [estimatedPlayoutTimestamp](https://www.w3.org/TR/webrtc-stats/#dom-rtcinboundrtpstreamstats-estimatedplayouttimestamp) statistic.
+
+In WebRTC, the absolute timestamp is also sent with every packet through the [Absolute Capture Time](https://webrtc.googlesource.com/src/+/refs/heads/main/docs/native-code/rtp-hdrext/abs-capture-time) RTP header extension, when the reader offers it. Chromium-based browsers support the extension but don't offer it by default, it has to be enabled before creating the offer:
+
+```js
+const transceiver = pc.addTransceiver("video", { direction: "recvonly" });
+transceiver.setHeaderExtensionsToNegotiate(
+  transceiver
+    .getHeaderExtensionsToNegotiate()
+    .map((ext) =>
+      ext.uri ===
+      "http://www.webrtc.org/experiments/rtp-hdrext/abs-capture-time"
+        ? { ...ext, direction: "sendrecv" }
+        : ext,
+    ),
+);
+```
+
+The absolute timestamp of the last received frame is then available in the `captureTimestamp` field of [getSynchronizationSources()](https://developer.mozilla.org/en-US/docs/Web/API/RTCRtpReceiver/getSynchronizationSources).
