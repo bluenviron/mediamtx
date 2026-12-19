@@ -1231,6 +1231,11 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.RTSPServerCert != p.conf.RTSPServerCert ||
 		newConf.RTSPServerKey != p.conf.RTSPServerKey ||
 		newConf.RTSPAddress != p.conf.RTSPAddress ||
+		newConf.SRTPAddress != p.conf.SRTPAddress ||
+		newConf.SRTCPAddress != p.conf.SRTCPAddress ||
+		newConf.MulticastIPRange != p.conf.MulticastIPRange ||
+		newConf.MulticastSRTPPort != p.conf.MulticastSRTPPort ||
+		newConf.MulticastSRTCPPort != p.conf.MulticastSRTCPPort ||
 		!reflect.DeepEqual(newConf.RTSPTransports, p.conf.RTSPTransports) ||
 		!reflect.DeepEqual(newConf.RTSPTrustedProxies, p.conf.RTSPTrustedProxies) ||
 		newConf.RunOnConnect != p.conf.RunOnConnect ||
