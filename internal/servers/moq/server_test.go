@@ -397,7 +397,7 @@ func TestServerPublishExpiration(t *testing.T) {
 
 	require.True(t, logs.contains("[s->c] SETUP path= authority="))
 
-	cat, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
+	cat, err := json.Marshal(catalog.Catalog{Version: catalog.Version, Tracks: []catalog.Track{{
 		Name:      "0",
 		Packaging: "loc",
 		IsLive:    true,
@@ -566,12 +566,13 @@ func TestServer(t *testing.T) {
 				require.NoError(t, err)
 
 				require.Equal(t, catalog.Catalog{
-					Version: 1,
+					Version: catalog.Version,
 					Tracks: []catalog.Track{{
 						Name:      "0",
 						Packaging: "loc",
 						IsLive:    true,
 						Codec:     "avc1.640028",
+						Bitrate:   200_000_000,
 					}},
 				}, cat)
 
@@ -878,12 +879,13 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 				err = json.Unmarshal(catalogObjs[0].Payload, &cat)
 				require.NoError(t, err)
 				require.Equal(t, catalog.Catalog{
-					Version: 1,
+					Version: catalog.Version,
 					Tracks: []catalog.Track{{
 						Name:      "0",
 						Packaging: "loc",
 						IsLive:    true,
 						Codec:     "avc1.640028",
+						Bitrate:   200_000_000,
 					}},
 				}, cat)
 
@@ -1029,7 +1031,7 @@ func TestServerPublishCatalogNames(t *testing.T) {
 			require.NoError(t, err)
 			defer client.Close()
 
-			cat, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
+			cat, err := json.Marshal(catalog.Catalog{Version: catalog.Version, Tracks: []catalog.Track{{
 				Name:      "0",
 				Packaging: "loc",
 				IsLive:    true,
@@ -1089,12 +1091,12 @@ func TestServerPublishInvalidCatalog(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, setup.WriteMessage(&controlmessage.Setup{Path: "/teststream"}))
 
-	cat, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
-		Name:      "0",
-		Packaging: "loc",
-		IsLive:    true,
-		Codec:     "mp4a.40.2",
-		Channels:  2,
+	cat, err := json.Marshal(catalog.Catalog{Version: catalog.Version, Tracks: []catalog.Track{{
+		Name:          "0",
+		Packaging:     "loc",
+		IsLive:        true,
+		Codec:         "mp4a.40.2",
+		ChannelConfig: "2",
 	}}})
 	require.NoError(t, err)
 	data, err := client.OpenUniStreamSync(ctx)
@@ -1293,7 +1295,7 @@ func TestServerAuthError(t *testing.T) {
 					require.NoError(t, err)
 
 					var cat []byte
-					cat, err = json.Marshal(catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
+					cat, err = json.Marshal(catalog.Catalog{Version: catalog.Version, Tracks: []catalog.Track{{
 						Name:      "0",
 						Packaging: "loc",
 						IsLive:    true,
@@ -1560,7 +1562,7 @@ func TestServerCatalogLimits(t *testing.T) {
 			Codec:     "avc3.640028",
 		}
 	}
-	cat, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: tracks})
+	cat, err := json.Marshal(catalog.Catalog{Version: catalog.Version, Tracks: tracks})
 	require.NoError(t, err)
 
 	for _, ca := range []struct {
@@ -1666,18 +1668,22 @@ func TestServerDraft23PublishSubscribe(t *testing.T) {
 			}
 			publisher := startDraft23Client(ctx, t, transport, address)
 
-			cat := catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
-				Name:       "0",
-				Packaging:  "loc",
-				IsLive:     true,
-				Codec:      "opus",
-				Samplerate: 48000,
-				Channels:   2,
+			cat := catalog.Catalog{Version: catalog.Version, Tracks: []catalog.Track{{
+				Name:          "0",
+				Packaging:     "loc",
+				IsLive:        true,
+				Codec:         "opus",
+				Samplerate:    48000,
+				ChannelConfig: "2",
 			}}}
 			encodedCatalog, err := json.Marshal(cat)
 			require.NoError(t, err)
 			require.NoError(t, publisher.WriteSubGroup(ctx, 0, 0, nil, encodedCatalog))
 			require.NoError(t, publisher.Publish(ctx, "catalog", 0, nil))
+			cat.Tracks[0].Bitrate = 10_000_000
+			expectedCatalog, err := json.Marshal(cat)
+			require.NoError(t, err)
+
 			const publisherAlias = 7
 			publisherTimescale := 1000000
 			readerTrackProps := property.Properties{new(property.Timescale(48000))}
@@ -1692,7 +1698,7 @@ func TestServerDraft23PublishSubscribe(t *testing.T) {
 				catalogSG := readDraft23QUICSubGroup(ctx, t, peer)
 				require.Equal(t, catalogOK.TrackAlias, catalogSG.header.TrackAlias)
 				require.Empty(t, catalogOK.TrackProperties)
-				require.JSONEq(t, string(encodedCatalog), string(catalogSG.objects[0].Payload))
+				require.JSONEq(t, string(expectedCatalog), string(catalogSG.objects[0].Payload))
 				require.Equal(t, &controlmessage.PublishDone{
 					StatusCode:  controlmessage.PublishDoneStatusTrackEnded,
 					StreamCount: 1,
@@ -1729,7 +1735,7 @@ func TestServerDraft23PublishSubscribe(t *testing.T) {
 			require.Empty(t, trackProps)
 			select {
 			case objs := <-received:
-				require.JSONEq(t, string(encodedCatalog), string(objs[0].Payload))
+				require.JSONEq(t, string(expectedCatalog), string(objs[0].Payload))
 			case <-ctx.Done():
 				t.Fatal("timed out waiting for catalog")
 			}

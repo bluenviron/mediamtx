@@ -259,7 +259,12 @@ class MediaMTXMoQPublisher {
         name: String(trackIdx),
         packaging: "loc",
         isLive: true,
+        role: "video",
         codec: this.#conf.videoCodec,
+        bitrate: Math.round(this.#conf.videoBitrate * 1000),
+        framerate: this.#conf.videoFramerate,
+        width: this.#conf.videoWidth,
+        height: this.#conf.videoHeight,
       });
       trackIdx++;
     }
@@ -271,13 +276,15 @@ class MediaMTXMoQPublisher {
         name: String(trackIdx),
         packaging: "loc",
         isLive: true,
+        role: "audio",
         codec: this.#conf.audioCodec,
+        bitrate: Math.round((this.#conf.audioBitrate || 128) * 1000),
         samplerate: audioSettings.sampleRate || 48000,
-        channels: audioSettings.channelCount || 1,
+        channelConfig: String(audioSettings.channelCount || 1),
       });
     }
 
-    return { version: 1, tracks };
+    return { version: "draft-02", tracks };
   }
 
   async #publishAllTracks() {
@@ -305,22 +312,22 @@ class MediaMTXMoQPublisher {
       this.#conf.onConnected();
     }
 
-    const promises = [];
-    let alias = 1n;
+    await Promise.all(
+      catalog.tracks.map((track, idx) => {
+        const trackAlias = BigInt(idx + 1);
+        let prom;
 
-    const videoTracks = this.#conf.stream.getVideoTracks();
-    if (videoTracks.length > 0) {
-      promises.push(this.#encodeVideo(videoTracks[0], alias));
-      alias++;
-    }
+        if (track.role === "video") {
+          const [videoTrack] = this.#conf.stream.getVideoTracks();
+          prom = this.#encodeVideo(videoTrack, trackAlias, track);
+        } else {
+          const [audioTrack] = this.#conf.stream.getAudioTracks();
+          prom = this.#encodeAudio(audioTrack, trackAlias, track);
+        }
 
-    const audioTracks = this.#conf.stream.getAudioTracks();
-    if (audioTracks.length > 0) {
-      const track = catalog.tracks[Number(alias) - 1];
-      promises.push(this.#encodeAudio(audioTracks[0], alias, track));
-    }
-
-    await Promise.all(promises);
+        return prom;
+      }),
+    );
   }
 
   async #publish(requestId, trackName, trackAlias, timescale) {
@@ -363,9 +370,9 @@ class MediaMTXMoQPublisher {
     console.log("REQUEST_OK for track", trackName);
   }
 
-  async #encodeVideo(mediaTrack, trackAlias) {
-    const isAvc = this.#conf.videoCodec.startsWith("avc3");
-    const isHvc = this.#conf.videoCodec.startsWith("hev1");
+  async #encodeVideo(mediaTrack, trackAlias, track) {
+    const isAvc = track.codec.startsWith("avc3");
+    const isHvc = track.codec.startsWith("hev1");
     const processor = new MediaStreamTrackProcessor({ track: mediaTrack });
     const frameReader = processor.readable.getReader();
 
@@ -429,15 +436,14 @@ class MediaMTXMoQPublisher {
       error: (err) => console.error(err.message),
     });
 
-    const videoConfig = {
-      codec: this.#conf.videoCodec,
-      bitrate: this.#conf.videoBitrate * 1000,
-      framerate: this.#conf.videoFramerate,
-      width: this.#conf.videoWidth,
-      height: this.#conf.videoHeight,
+    this.#videoEncoder.configure({
+      codec: track.codec,
+      bitrate: track.bitrate,
+      framerate: track.framerate,
+      width: track.width,
+      height: track.height,
       latencyMode: "realtime",
-    };
-    this.#videoEncoder.configure(videoConfig);
+    });
 
     let frameCount = 0n;
 
@@ -459,7 +465,7 @@ class MediaMTXMoQPublisher {
   async #encodeAudio(mediaTrack, trackAlias, track) {
     const processor = new MediaStreamTrackProcessor({ track: mediaTrack });
     const frameReader = processor.readable.getReader();
-    const { samplerate: sampleRate, channels: channelCount } = track;
+    const { samplerate: sampleRate, channelConfig } = track;
 
     let groupId = 0n;
 
@@ -479,10 +485,10 @@ class MediaMTXMoQPublisher {
     });
 
     this.#audioEncoder.configure({
-      codec: this.#conf.audioCodec,
-      sampleRate: sampleRate,
-      numberOfChannels: channelCount,
-      bitrate: (this.#conf.audioBitrate || 128) * 1000,
+      codec: track.codec,
+      sampleRate,
+      numberOfChannels: Number(channelConfig),
+      bitrate: track.bitrate,
     });
 
     for (;;) {

@@ -1,9 +1,12 @@
 package moq
 
 import (
+	"encoding/base64"
 	"fmt"
 	"math"
 	"math/bits"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
@@ -29,6 +32,12 @@ func findProperty[T property.Property](props property.Properties) T {
 	}
 	var zero T
 	return zero
+}
+
+func findInlineInitDataIndex(entries []catalog.InitData, id string) int {
+	return slices.IndexFunc(entries, func(entry catalog.InitData) bool {
+		return entry.ID == id && entry.Type == "inline"
+	})
 }
 
 func decodePTS(props property.Properties, scale, clockRate uint64) (int64, error) {
@@ -186,13 +195,9 @@ func ToStream(
 			})
 
 		case track.Codec == "opus":
-			if track.Channels < 0 {
-				return nil, nil, fmt.Errorf("invalid Opus channel count: %d", track.Channels)
-			}
-
-			channels := track.Channels
-			if channels == 0 {
-				channels = 2
+			channels, err := strconv.Atoi(track.ChannelConfig)
+			if err != nil || channels <= 0 {
+				return nil, nil, fmt.Errorf("invalid Opus channel count: %q", track.ChannelConfig)
 			}
 			forma := &format.Opus{
 				PayloadTyp:   96,
@@ -213,26 +218,44 @@ func ToStream(
 			if track.Samplerate <= 0 || track.Samplerate > maxAACSampleRate {
 				return nil, nil, fmt.Errorf("invalid AAC sample rate: %d", track.Samplerate)
 			}
-			if track.Channels < 0 || track.Channels > math.MaxUint8 {
-				return nil, nil, fmt.Errorf("invalid AAC channel count: %d", track.Channels)
-			}
 
-			channelConfig := uint8(track.Channels)
+			var config mpeg4audio.AudioSpecificConfig
+			if track.InitRef != "" {
+				index := findInlineInitDataIndex(cat.InitDataList, track.InitRef)
+				if index < 0 {
+					return nil, nil, fmt.Errorf("unsupported AAC initialization reference: %q", track.InitRef)
+				}
 
-			// channel configuration 7 stands for 8 channels
-			if track.Channels == 8 {
-				channelConfig = 7
-			}
+				data, err := base64.StdEncoding.DecodeString(cat.InitDataList[index].Data)
+				if err != nil {
+					return nil, nil, fmt.Errorf("invalid AAC initialization data: %w", err)
+				}
 
-			config := &mpeg4audio.AudioSpecificConfig{
-				Type:          mpeg4audio.ObjectTypeAACLC,
-				SampleRate:    track.Samplerate,
-				ChannelConfig: channelConfig,
+				if err = config.Unmarshal(data); err != nil {
+					return nil, nil, fmt.Errorf("invalid AAC initialization data: %w", err)
+				}
+			} else {
+				channels, err := strconv.ParseUint(track.ChannelConfig, 10, 8)
+				if err != nil {
+					return nil, nil, fmt.Errorf("invalid AAC channel count: %q", track.ChannelConfig)
+				}
+
+				channelConfig := uint8(channels)
+
+				if channels == 8 {
+					channelConfig = 7
+				}
+
+				config = mpeg4audio.AudioSpecificConfig{
+					Type:          mpeg4audio.ObjectTypeAACLC,
+					SampleRate:    track.Samplerate,
+					ChannelConfig: channelConfig,
+				}
 			}
 
 			forma := &format.MPEG4Audio{
 				PayloadTyp:       96,
-				Config:           config,
+				Config:           &config,
 				SizeLength:       13,
 				IndexLength:      3,
 				IndexDeltaLength: 3,
