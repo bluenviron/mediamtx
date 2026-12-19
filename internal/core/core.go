@@ -1191,9 +1191,10 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		p.pathManager.ReloadPathConfs(newConf.Paths)
 	}
 
-	closeRTSPCommon := newConf == nil ||
+	closeRTSPServer := newConf == nil || //nolint:dupl
 		newConf.RTSP != p.conf.RTSP ||
 		newConf.RTSPEncryption != p.conf.RTSPEncryption ||
+		newConf.RTSPAddress != p.conf.RTSPAddress ||
 		!reflect.DeepEqual(newConf.RTSPAuthMethods, p.conf.RTSPAuthMethods) ||
 		newConf.RTSPUDPReadBufferSize != p.conf.RTSPUDPReadBufferSize ||
 		newConf.DumpPackets != p.conf.DumpPackets ||
@@ -1201,10 +1202,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.UDPWriteBufferSize != p.conf.UDPWriteBufferSize ||
 		newConf.ReadTimeout != p.conf.ReadTimeout ||
 		newConf.WriteTimeout != p.conf.WriteTimeout ||
-		newConf.WriteQueueSize != p.conf.WriteQueueSize
-
-	closeRTSPServer := closeRTSPCommon ||
-		newConf.RTSPAddress != p.conf.RTSPAddress ||
+		newConf.WriteQueueSize != p.conf.WriteQueueSize ||
 		newConf.RTPAddress != p.conf.RTPAddress ||
 		newConf.RTCPAddress != p.conf.RTCPAddress ||
 		newConf.MulticastIPRange != p.conf.MulticastIPRange ||
@@ -1218,8 +1216,18 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		closeMetrics ||
 		closePathManager
 
-	closeRTSPSServer := closeRTSPCommon ||
+	closeRTSPSServer := newConf == nil || //nolint:dupl
+		newConf.RTSP != p.conf.RTSP ||
+		newConf.RTSPEncryption != p.conf.RTSPEncryption ||
 		newConf.RTSPSAddress != p.conf.RTSPSAddress ||
+		!reflect.DeepEqual(newConf.RTSPAuthMethods, p.conf.RTSPAuthMethods) ||
+		newConf.RTSPUDPReadBufferSize != p.conf.RTSPUDPReadBufferSize ||
+		newConf.DumpPackets != p.conf.DumpPackets ||
+		newConf.UDPReadBufferSize != p.conf.UDPReadBufferSize ||
+		newConf.UDPWriteBufferSize != p.conf.UDPWriteBufferSize ||
+		newConf.ReadTimeout != p.conf.ReadTimeout ||
+		newConf.WriteTimeout != p.conf.WriteTimeout ||
+		newConf.WriteQueueSize != p.conf.WriteQueueSize ||
 		newConf.RTSPServerCert != p.conf.RTSPServerCert ||
 		newConf.RTSPServerKey != p.conf.RTSPServerKey ||
 		newConf.RTSPAddress != p.conf.RTSPAddress ||
