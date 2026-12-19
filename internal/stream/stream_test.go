@@ -631,7 +631,7 @@ func TestStreamAlwaysAvailableFirstUnitDelay(t *testing.T) {
 }
 
 func TestStreamAlwaysAvailable(t *testing.T) {
-	for _, ca := range []string{"default", "file"} {
+	for _, ca := range []string{"default", "file", "large file"} {
 		t.Run(ca, func(t *testing.T) {
 			strm := &stream.Stream{
 				AlwaysAvailable:   true,
@@ -810,12 +810,24 @@ func TestStreamAlwaysAvailable(t *testing.T) {
 				require.NoError(t, err)
 				tmpf.Close()
 
+				// padding puts the file above the preload limit.
+				if ca == "large file" {
+					err = os.Truncate(tmpf.Name(), 17*1024*1024)
+					require.NoError(t, err)
+				}
+
 				strm.AlwaysAvailableFile = tmpf.Name()
 			}
 
 			err := strm.Initialize()
 			require.NoError(t, err)
 			defer strm.Close()
+
+			// a small file is kept in memory and not needed anymore.
+			if ca == "file" {
+				err = os.Remove(strm.AlwaysAvailableFile)
+				require.NoError(t, err)
+			}
 
 			r := &stream.Reader{
 				Parent: test.NilLogger,
@@ -1112,6 +1124,9 @@ func TestStreamAlwaysAvailable(t *testing.T) {
 			})
 
 			wg.Wait()
+
+			err = strm.StartOfflineSubStream()
+			require.NoError(t, err)
 		})
 	}
 }
