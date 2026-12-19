@@ -22,11 +22,24 @@ var cases = []struct {
 	{
 		name: "timestamp",
 		enc: []byte{
-			0x06,       // type delta = 6 (Timestamp)
+			0x10,       // type delta = 0x10 (Timestamp)
 			0x83, 0xe8, // value = 1000
 		},
 		dec: property.Properties{
 			new(property.Timestamp(1000)),
+		},
+	},
+	{
+		name: "timescale and timestamp",
+		enc: []byte{
+			0x08,             // type delta = 0x08 (Timescale)
+			0xc0, 0xbb, 0x80, // value = 48000
+			0x08,       // type delta = 0x10 - 0x08 (Timestamp)
+			0x83, 0xc0, // value = 960
+		},
+		dec: property.Properties{
+			new(property.Timescale(48000)),
+			new(property.Timestamp(960)),
 		},
 	},
 }

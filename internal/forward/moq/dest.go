@@ -129,7 +129,7 @@ func (d *Dest) Run(ctx context.Context) error {
 			return err2
 		}
 
-		return d.writeSubGroup(egCtx, client, 0, 0, false, nil, enc)
+		return d.writeSubGroup(egCtx, client, 0, 0, nil, enc)
 	})
 
 	err = eg.Wait()
@@ -143,20 +143,21 @@ func (d *Dest) Run(ctx context.Context) error {
 		trackAlias := uint64(i + 1)
 		trackName := cat.Tracks[i].Name
 
-		err2 := client.Publish(ctx, trackName, trackAlias, nil)
-		if err2 != nil {
-			return err2
-		}
-
-		setupTrack(r, func(payload []byte, pts int64) error {
-			ts := property.Timestamp(pts)
-			err3 := d.writeSubGroup(ctx, client, trackAlias, groupIDs[i], true, property.Properties{&ts}, payload)
-			if err3 != nil {
-				return err3
+		clockRate := setupTrack(r, func(payload []byte, pts int64) error {
+			properties := property.Properties{new(property.Timestamp(pts))}
+			err2 := d.writeSubGroup(ctx, client, trackAlias, groupIDs[i], properties, payload)
+			if err2 != nil {
+				return err2
 			}
+
 			groupIDs[i]++
 			return nil
 		})
+
+		err = client.Publish(ctx, trackName, trackAlias, &clockRate)
+		if err != nil {
+			return err
+		}
 	}
 
 	d.Stream.AddReader(r)
@@ -176,7 +177,6 @@ func (d *Dest) writeSubGroup(
 	client *protomoq.Client,
 	trackAlias uint64,
 	groupID uint64,
-	_ bool,
 	props property.Properties,
 	payload []byte,
 ) error {

@@ -18,7 +18,7 @@ type Catalog struct {
 	Tracks  []Track `json:"tracks"`
 }
 
-// Unmarshal decodes an incoming JSON catalog and enforces the size and track limits.
+// Unmarshal decodes and validates an incoming JSON catalog.
 func (c *Catalog) Unmarshal(payload []byte) error {
 	if len(payload) > maxCatalogSize {
 		return fmt.Errorf("catalog payload too large: %d", len(payload))
@@ -31,6 +31,14 @@ func (c *Catalog) Unmarshal(payload []byte) error {
 
 	if len(c.Tracks) > maxCatalogTracks {
 		return fmt.Errorf("too many catalog tracks: %d", len(c.Tracks))
+	}
+
+	names := make(map[string]struct{}, len(c.Tracks))
+	for _, track := range c.Tracks {
+		if _, ok := names[track.Name]; ok {
+			return fmt.Errorf("duplicate catalog track name: %q", track.Name)
+		}
+		names[track.Name] = struct{}{}
 	}
 
 	return nil

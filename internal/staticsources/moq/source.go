@@ -15,6 +15,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/logger"
 	protomoq "github.com/bluenviron/mediamtx/internal/protocols/moq"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/catalog"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/reorderer"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/subgroup"
 	ptls "github.com/bluenviron/mediamtx/internal/protocols/tls"
@@ -121,15 +122,17 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 	catalogObjs := make(chan subgroup.Objects, 1)
 	err = client.Subscribe(
 		params.Context, "catalog",
-		func(ctx context.Context, _ subgroup.Header, objs subgroup.Objects) error {
-			s.addInboundBytes(objs)
+		func(_ property.Properties) (protomoq.OnSubGroupFunc, error) {
+			return func(ctx context.Context, _ subgroup.Header, objs subgroup.Objects) error {
+				s.addInboundBytes(objs)
 
-			select {
-			case catalogObjs <- objs:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
+				select {
+				case catalogObjs <- objs:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}, nil
 		})
 	if err != nil {
 		return err
@@ -155,7 +158,7 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 	}
 
 	var subStream *stream.SubStream
-	medias, writeFuncs, err := protomoq.ToStream(&cat, &subStream)
+	medias, setupTracks, err := protomoq.ToStream(&cat, &subStream)
 	if err != nil {
 		return err
 	}
@@ -173,16 +176,26 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 	orchestrator := &reorderer.Orchestrator{Parent: s}
 	orchestrator.Initialize()
 
-	for i, track := range cat.Tracks {
-		writer := writeFuncs[uint64(i+1)]
-		if writer == nil {
-			return fmt.Errorf("missing writer for track %s", track.Name)
-		}
+	for _, track := range cat.Tracks {
+		setupTrack := setupTracks[track.Name]
 
-		tr := &inboundTrack{onSubGroup: writer, orchestrator: orchestrator, addInboundBytes: s.addInboundBytes}
-		tr.initialize()
+		err = client.Subscribe(
+			params.Context, track.Name,
+			func(trackProps property.Properties) (protomoq.OnSubGroupFunc, error) {
+				writer, err2 := setupTrack(trackProps)
+				if err2 != nil {
+					return nil, err2
+				}
 
-		err = client.Subscribe(params.Context, track.Name, tr.push)
+				track := &inboundTrack{
+					onSubGroup:      writer,
+					orchestrator:    orchestrator,
+					addInboundBytes: s.addInboundBytes,
+				}
+				track.initialize()
+
+				return track.push, nil
+			})
 		if err != nil {
 			return err
 		}

@@ -94,6 +94,10 @@ func TestUnmarshalErrors(t *testing.T) {
 		{"wrong field type", []byte(`{"tracks":true}`), "failed to parse catalog JSON: json: cannot unmarshal bool"},
 		{"payload too large", []byte(strings.Repeat(" ", maxCatalogSize+1)), "catalog payload too large: 131073"},
 		{"too many tracks", tooManyTracks, "too many catalog tracks: 51"},
+		{
+			"duplicate track name", []byte(`{"tracks":[{"name":"video"},{"name":"audio"},{"name":"video"}]}`),
+			`duplicate catalog track name: "video"`,
+		},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
 			var cat catalog.Catalog
