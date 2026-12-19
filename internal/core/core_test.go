@@ -12,6 +12,7 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/test"
 )
 
@@ -297,4 +298,51 @@ func TestValidateConf(t *testing.T) {
 		ok := validateConf(writeTempConf(t, "paths:\n  all_others:\n"))
 		require.Equal(t, false, ok)
 	})
+}
+
+func TestCoreHotReloadingRTSPSMulticastAndSRTPFields(t *testing.T) {
+	confPath := test.CreateTempFile(t, []byte("rtsp: yes\n"+
+		"rtspAddress: 127.0.0.1:0\n"+
+		"rtspEncryption: strict\n"+
+		"rtspsAddress: 127.0.0.1:0\n"+
+		"rtspServerCert: "+test.CreateTempFile(t, test.TLSCertPub)+"\n"+
+		"rtspServerKey: "+test.CreateTempFile(t, test.TLSCertKey)+"\n"+
+		"srtpAddress: 127.0.0.1:8300\n"+
+		"srtcpAddress: 127.0.0.1:8301\n"+
+		"rtmp: no\n"+
+		"hls: no\n"+
+		"webrtc: no\n"+
+		"srt: no\n"+
+		"moq: no\n"))
+
+	p, ok := New([]string{confPath})
+	require.True(t, ok)
+	defer p.Close()
+
+	for _, change := range []func(c *conf.Conf){
+		func(c *conf.Conf) {
+			c.SRTPAddress = "127.0.0.1:8310"
+			c.SRTCPAddress = "127.0.0.1:8311"
+		},
+		func(c *conf.Conf) { c.MulticastIPRange = "224.2.0.0/16" },
+		func(c *conf.Conf) {
+			c.MulticastSRTPPort = 8316
+			c.MulticastSRTCPPort = 8317
+		},
+	} {
+		require.NotNil(t, p.rtspsServer)
+
+		newConf := *p.conf
+		change(&newConf)
+
+		err := p.closeResources(&newConf)
+		require.NoError(t, err)
+		require.Nil(t, p.rtspsServer)
+
+		p.conf = &newConf
+
+		err = p.createResources(false)
+		require.NoError(t, err)
+		require.NotNil(t, p.rtspsServer)
+	}
 }

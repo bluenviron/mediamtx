@@ -1191,7 +1191,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		p.pathManager.ReloadPathConfs(newConf.Paths)
 	}
 
-	closeRTSPServer := newConf == nil ||
+	closeRTSPServer := newConf == nil || //nolint:dupl
 		newConf.RTSP != p.conf.RTSP ||
 		newConf.RTSPEncryption != p.conf.RTSPEncryption ||
 		newConf.RTSPAddress != p.conf.RTSPAddress ||
@@ -1216,7 +1216,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		closeMetrics ||
 		closePathManager
 
-	closeRTSPSServer := newConf == nil ||
+	closeRTSPSServer := newConf == nil || //nolint:dupl
 		newConf.RTSP != p.conf.RTSP ||
 		newConf.RTSPEncryption != p.conf.RTSPEncryption ||
 		newConf.RTSPSAddress != p.conf.RTSPSAddress ||
@@ -1231,6 +1231,11 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.RTSPServerCert != p.conf.RTSPServerCert ||
 		newConf.RTSPServerKey != p.conf.RTSPServerKey ||
 		newConf.RTSPAddress != p.conf.RTSPAddress ||
+		newConf.SRTPAddress != p.conf.SRTPAddress ||
+		newConf.SRTCPAddress != p.conf.SRTCPAddress ||
+		newConf.MulticastIPRange != p.conf.MulticastIPRange ||
+		newConf.MulticastSRTPPort != p.conf.MulticastSRTPPort ||
+		newConf.MulticastSRTCPPort != p.conf.MulticastSRTCPPort ||
 		!reflect.DeepEqual(newConf.RTSPTransports, p.conf.RTSPTransports) ||
 		!reflect.DeepEqual(newConf.RTSPTrustedProxies, p.conf.RTSPTrustedProxies) ||
 		newConf.RunOnConnect != p.conf.RunOnConnect ||
