@@ -3,7 +3,7 @@ package parameter
 import (
 	"fmt"
 
-	moqerrors "github.com/bluenviron/mediamtx/internal/protocols/moq/errors"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/moqerrors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
@@ -15,6 +15,7 @@ const typeFillParameters = 0x23
 // - draft-20, section 10.2.15
 // - draft-21, section 9.20.16
 // - draft-22, section 9.20.15
+// - draft-23, section 9.19.15
 type FillParameters struct {
 	// Supported parameters:
 	//   - FillTimeout
@@ -35,17 +36,28 @@ func (p *FillParameters) unmarshal(buf []byte, ver version.Version) (int, error)
 		return 0, fmt.Errorf("unsupported parameter type for %s", ver)
 	}
 
-	var length varint.Varint
-	n, err := length.Unmarshal(buf, ver)
+	var lengthOrCount varint.Varint
+	n, err := lengthOrCount.Unmarshal(buf, ver)
 	if err != nil {
 		return 0, err
 	}
-	if length > varint.Varint(len(buf)-n) {
-		return 0, fmt.Errorf("invalid fill parameters length: %d", length)
+	buf = buf[n:]
+
+	count := parametersUntilEnd
+	if ver >= version.Draft23 {
+		if lengthOrCount > varint.Varint(len(buf)/2) {
+			return 0, fmt.Errorf("invalid fill parameter count: %d", lengthOrCount)
+		}
+		count = int(lengthOrCount)
+	} else {
+		if lengthOrCount > varint.Varint(len(buf)) {
+			return 0, fmt.Errorf("invalid fill parameters length: %d", lengthOrCount)
+		}
+		buf = buf[:int(lengthOrCount)]
 	}
 
 	var params Parameters
-	used, err := params.unmarshal(parametersUntilEnd, buf[n:n+int(length)], ver, true)
+	used, err := params.unmarshal(count, buf, ver, true)
 	if err != nil {
 		return 0, err
 	}
@@ -55,7 +67,10 @@ func (p *FillParameters) unmarshal(buf []byte, ver version.Version) (int, error)
 		case *FillTimeout, *SubscriberPriority, *LocationFilter, *GroupOrder,
 			*SubgroupFilter, *ObjectIDFilter, *PriorityFilter, *ObjectPropertyFilter:
 		default:
-			return 0, &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", param)}
+			return 0, &moqerrors.CodedError{
+				Code: notAllowedCode(ver),
+				Err:  fmt.Errorf("parameter %T is not allowed", param),
+			}
 		}
 	}
 
@@ -65,13 +80,19 @@ func (p *FillParameters) unmarshal(buf []byte, ver version.Version) (int, error)
 
 func (p FillParameters) marshalSize(ver version.Version) int {
 	size := p.Parameters.MarshalSize(ver)
+	if ver >= version.Draft23 {
+		return varint.Varint(len(p.Parameters)).MarshalSize(ver) + size
+	}
 	return varint.Varint(size).MarshalSize(ver) + size
 }
 
 func (p FillParameters) marshalTo(buf []byte, ver version.Version) (int, error) {
-	length := varint.Varint(p.Parameters.MarshalSize(ver))
+	lengthOrCount := varint.Varint(len(p.Parameters))
+	if ver < version.Draft23 {
+		lengthOrCount = varint.Varint(p.Parameters.MarshalSize(ver))
+	}
 
-	n, err := length.MarshalTo(buf, ver)
+	n, err := lengthOrCount.MarshalTo(buf, ver)
 	if err != nil {
 		return 0, err
 	}

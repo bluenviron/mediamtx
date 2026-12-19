@@ -11,8 +11,8 @@ import (
 
 // ControlStream reads and writes control messages on a bidirectional stream.
 type ControlStream struct {
-	stream rawconn.BidiStream
 	conn   *Conn
+	stream rawconn.BidiStream
 }
 
 // Context is canceled when the send side is closed or canceled.
@@ -32,12 +32,12 @@ func (s *ControlStream) SetWriteDeadline(t time.Time) error {
 
 // ReadMessage reads and logs a control message.
 func (s *ControlStream) ReadMessage() (controlmessage.Message, error) {
-	return readControlMessage(s.stream, s.conn)
+	return readControlMessage(s.conn, s.stream)
 }
 
 // WriteMessage writes and logs a control message.
 func (s *ControlStream) WriteMessage(msg controlmessage.Message) error {
-	return writeControlMessage(s.stream, s.conn, msg)
+	return writeControlMessage(s.conn, s.stream, msg)
 }
 
 // Close closes the stream.

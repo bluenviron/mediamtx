@@ -14,6 +14,7 @@ const typeFillTimeout = 0x0A
 // - draft-18/19/20, section 10.2.5
 // - draft-21, section 9.20.6
 // - draft-22, section 9.20.5
+// - draft-23, section 9.19.5
 type FillTimeout struct {
 	Value uint64
 }

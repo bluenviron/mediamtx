@@ -33,7 +33,7 @@ func bigEndianPutUint48(buf []byte, v uint64) {
 // Varint is a variable-length integer.
 // spec:
 // - draft-17/18/19/20, section 1.4.1
-// - draft-21/22, section 8.1
+// - draft-21/22/23, section 8.1
 type Varint uint64
 
 const maxSize = 9

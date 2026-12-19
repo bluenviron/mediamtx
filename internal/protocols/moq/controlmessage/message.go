@@ -6,15 +6,26 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/moqerrors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
+
+// spec: draft-23, section 9.1.8
+const maxBodySize = 65535
+
+func notAllowedCode(ver version.Version) moqerrors.Code {
+	if ver >= version.Draft23 {
+		return moqerrors.CodeInvalidParameter
+	}
+	return moqerrors.CodeProtocolViolation
+}
 
 // Message is a control message.
 // spec:
 // - draft-17, section 9
 // - draft-18/19/20, section 10
-// - draft-21/22, section 9
+// - draft-21/22/23, section 9
 type Message interface {
 	// Marshal encodes the message to bytes.
 	Marshal(ver version.Version) ([]byte, error)
@@ -30,16 +41,29 @@ func Read(r io.Reader, ver version.Version) (Message, error) {
 		return nil, err
 	}
 
-	var lenBuf [2]byte
-	_, err := io.ReadFull(r, lenBuf[:])
-	if err != nil {
-		return nil, err
+	var length int
+	if ver >= version.Draft23 {
+		var size varint.Varint
+		if err := size.Read(r, ver); err != nil {
+			return nil, err
+		}
+		if size > maxBodySize {
+			return nil, &moqerrors.CodedError{
+				Code: moqerrors.CodeFieldLengthExceeded,
+				Err:  fmt.Errorf("field length exceeded: control message body size %d", size),
+			}
+		}
+		length = int(size)
+	} else {
+		var buf [2]byte
+		if _, err := io.ReadFull(r, buf[:]); err != nil {
+			return nil, err
+		}
+		length = int(binary.BigEndian.Uint16(buf[:]))
 	}
-	length := binary.BigEndian.Uint16(lenBuf[:])
 
 	payload := make([]byte, length)
-	_, err = io.ReadFull(r, payload)
-	if err != nil {
+	if _, err := io.ReadFull(r, payload); err != nil {
 		return nil, err
 	}
 
@@ -68,21 +92,34 @@ func Read(r io.Reader, ver version.Version) (Message, error) {
 		return nil, fmt.Errorf("unknown message type: 0x%x", t)
 	}
 
-	err = m.unmarshal(payload, ver)
-	if err != nil {
+	if err := m.unmarshal(payload, ver); err != nil {
 		return nil, err
 	}
 
 	return m, nil
 }
 
-func marshalTypeAndPayloadSizeSize(typ varint.Varint, ver version.Version) int {
-	return typ.MarshalSize(ver) + 2
+func payloadSizeSize(payloadSize int, ver version.Version) int {
+	if ver >= version.Draft23 {
+		return varint.Varint(payloadSize).MarshalSize(ver)
+	}
+	return 2
+}
+
+func marshalTypeAndPayloadSizeSize(typ varint.Varint, payloadSize int, ver version.Version) int {
+	return typ.MarshalSize(ver) + payloadSizeSize(payloadSize, ver)
 }
 
 func marshalTypeAndPayloadSize(typ varint.Varint, payloadSize int, buf []byte, ver version.Version) (int, error) {
-	if payloadSize > 0xFFFF {
-		return 0, fmt.Errorf("payload too big: %d", payloadSize)
+	if payloadSize > maxBodySize {
+		var code moqerrors.Code
+		if ver >= version.Draft23 {
+			code = moqerrors.CodeFieldLengthExceeded
+		}
+		return 0, &moqerrors.CodedError{
+			Code: code,
+			Err:  fmt.Errorf("field length exceeded: control message body size %d", payloadSize),
+		}
 	}
 
 	n, err := typ.MarshalTo(buf, ver)
@@ -90,8 +127,14 @@ func marshalTypeAndPayloadSize(typ varint.Varint, payloadSize int, buf []byte, v
 		return 0, err
 	}
 
-	binary.BigEndian.PutUint16(buf[n:], uint16(payloadSize))
-	n += 2
+	if ver >= version.Draft23 {
+		k, sizeErr := varint.Varint(payloadSize).MarshalTo(buf[n:], ver)
+		if sizeErr != nil {
+			return 0, sizeErr
+		}
+		return n + k, nil
+	}
 
-	return n, nil
+	binary.BigEndian.PutUint16(buf[n:], uint16(payloadSize))
+	return n + 2, nil
 }

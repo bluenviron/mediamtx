@@ -16,7 +16,7 @@ type OutgoingUniStream struct {
 
 // WriteMessage writes and logs a control message.
 func (s *OutgoingUniStream) WriteMessage(msg controlmessage.Message) error {
-	return writeControlMessage(s.stream, s.conn, msg)
+	return writeControlMessage(s.conn, s.stream, msg)
 }
 
 // SetWriteDeadline sets the deadline for writes to the stream.

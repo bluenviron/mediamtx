@@ -14,6 +14,7 @@ const typeSubscriberPriority = 0x20
 // - draft-18/19/20, section 10.2.7
 // - draft-21, section 9.20.8
 // - draft-22, section 9.20.7
+// - draft-23, section 9.19.7
 type SubscriberPriority struct {
 	Value uint8
 }

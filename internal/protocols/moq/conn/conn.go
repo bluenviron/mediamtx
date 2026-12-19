@@ -13,7 +13,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
 
-func readControlMessage(r io.Reader, conn *Conn) (controlmessage.Message, error) {
+func readControlMessage(conn *Conn, r io.Reader) (controlmessage.Message, error) {
 	msg, err := controlmessage.Read(r, conn.Version)
 	if err == nil {
 		if conn.Server {
@@ -25,7 +25,7 @@ func readControlMessage(r io.Reader, conn *Conn) (controlmessage.Message, error)
 	return msg, err
 }
 
-func writeControlMessage(w io.Writer, conn *Conn, msg controlmessage.Message) error {
+func writeControlMessage(conn *Conn, w io.Writer, msg controlmessage.Message) error {
 	if conn.Server {
 		conn.Log.Log(logger.Debug, "[s->c] %s", msg)
 	} else {
@@ -88,7 +88,7 @@ func (c *Conn) OpenStreamSync(ctx context.Context) (*ControlStream, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ControlStream{stream: stream, conn: c}, nil
+	return &ControlStream{conn: c, stream: stream}, nil
 }
 
 // AcceptStream accepts a bidirectional control-message stream.
@@ -97,5 +97,5 @@ func (c *Conn) AcceptStream(ctx context.Context) (*ControlStream, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ControlStream{stream: stream, conn: c}, nil
+	return &ControlStream{conn: c, stream: stream}, nil
 }

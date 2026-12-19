@@ -24,11 +24,11 @@ If host is a stateless IPv6 address, wrap the address in square brackets and wri
 If the source's TLS certificate is self-signed or invalid, you can provide the fingerprint of the certificate in order to validate it anyway. It can be obtained by running:
 
 ```sh
-openssl s_client -quic -alpn moqt-22 -connect source_host:source_port </dev/null 2>/dev/null \
+openssl s_client -quic -alpn moqt-23 -connect source_host:source_port </dev/null 2>/dev/null \
   | openssl x509 -noout -fingerprint -sha256 | cut -d '=' -f 2 | tr -d ':'
 ```
 
-For WebTransport, replace `moqt-22` with `h3` and use the UDP HTTP/3 port (on _MediaMTX_ it's the one in `moqHTTP3Address`, default `8892`).
+For WebTransport, replace `moqt-23` with `h3` and use the UDP HTTP/3 port (on _MediaMTX_ it's the one in `moqHTTP3Address`, default `8892`).
 
 Add it to `sourceFingerprint`:
 

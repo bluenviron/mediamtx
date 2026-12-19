@@ -17,6 +17,7 @@ const typeObjectIDFilter = 0x26
 // - draft-19/20, section 10.2.11
 // - draft-21, section 9.20.12
 // - draft-22, section 9.20.11
+// - draft-23, section 9.19.11
 type ObjectIDFilter struct {
 	SetID  uint8
 	Ranges moqrange.Ranges
