@@ -581,6 +581,7 @@ func (s *session) onSubscribeTrack(
 	r := &stream.Reader{Parent: s}
 
 	groupID := uint64(0)
+	writeContext := wstream.Context() // Context() allows to detect STOP_SENDING
 
 	writeData := func(payload []byte, pts int64) error {
 		wstream, err2 := s.conn.OpenUniStreamSync(context.Background())
@@ -625,12 +626,18 @@ func (s *session) onSubscribeTrack(
 
 	errGroup.Go(func() error {
 		wstream.Drain() //nolint:errcheck
-		return fmt.Errorf("SUBSCRIBE track stream closed")
+		return nil
 	})
 
 	select {
 	case err = <-r.Error():
 		return err
+
+	case <-writeContext.Done():
+		// tear down the session in case the client unsubscribes from a track.
+		// For the moment we do not support unsubscribing.
+		// this is a MediaMTX policy, not backed by the specification.
+		return fmt.Errorf("SUBSCRIBE track stream closed")
 
 	case <-errGroupCtx.Done():
 		return fmt.Errorf("terminated")
