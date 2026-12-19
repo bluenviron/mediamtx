@@ -58,6 +58,8 @@ func Read(r io.Reader, ver version.Version) (Message, error) {
 		m = &Publish{}
 	case typePublishOk:
 		m = &PublishOk{}
+	case typePublishDone:
+		m = &PublishDone{}
 	case typeRequestOk:
 		m = &RequestOk{}
 	case typePublishStateNotify:

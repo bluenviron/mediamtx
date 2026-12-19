@@ -275,6 +275,7 @@ func (s *session) onUniMessage(stream *conn.IncomingUniStream) error {
 	if err != nil {
 		return err
 	}
+
 	stream.SetReadDeadline(time.Time{}) //nolint:errcheck
 
 	switch m := msg.(type) {
@@ -361,6 +362,7 @@ func (s *session) runBidiStream(
 	if err != nil {
 		return err
 	}
+
 	wstream.SetReadDeadline(time.Time{}) //nolint:errcheck
 
 	switch m := msg.(type) {
@@ -393,23 +395,26 @@ func (s *session) getPathNameAndQuery() (string, string) {
 func (s *session) rejectRequest(
 	wstream *conn.ControlStream,
 	code controlmessage.RequestErrorCode,
-	err error,
+	finalErr error,
 ) error {
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-	if writeErr := wstream.WriteMessage(&controlmessage.RequestError{
+	err := wstream.WriteMessage(&controlmessage.RequestError{
 		Code:   code,
-		Reason: err.Error(),
-	}); writeErr != nil {
+		Reason: finalErr.Error(),
+	})
+	if err != nil {
 		return err
 	}
 
-	// Give the peer time to receive the error before closing the session.
-	wstream.Close() //nolint:errcheck
-	if deadlineErr := wstream.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))); deadlineErr == nil {
-		wstream.Drain() //nolint:errcheck
+	err = wstream.Close()
+	if err != nil {
+		return err
 	}
 
-	return err
+	wstream.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
+	wstream.Drain()                                                       //nolint:errcheck
+
+	return finalErr
 }
 
 func (s *session) onSubscribeCatalog(
@@ -497,7 +502,6 @@ func (s *session) onSubscribeCatalog(
 	if err != nil {
 		return err
 	}
-	defer dataWStream.Close() //nolint:errcheck
 
 	dataWStream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
 	err = dataWStream.WriteSubGroup(
@@ -512,12 +516,33 @@ func (s *session) onSubscribeCatalog(
 		}},
 	)
 	if err != nil {
+		dataWStream.Close() //nolint:errcheck
 		return err
 	}
 
-	wstream.Drain() //nolint:errcheck
+	err = dataWStream.Close()
+	if err != nil {
+		return err
+	}
 
-	return fmt.Errorf("SUBSCRIBE catalog stream closed")
+	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
+	err = wstream.WriteMessage(&controlmessage.PublishDone{
+		StatusCode:  controlmessage.PublishDoneStatusTrackEnded,
+		StreamCount: 1,
+	})
+	if err != nil {
+		return err
+	}
+
+	err = wstream.Close()
+	if err != nil {
+		return err
+	}
+
+	wstream.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
+	wstream.Drain()                                                       //nolint:errcheck
+
+	return nil
 }
 
 func (s *session) onSubscribeTrack(
@@ -789,6 +814,7 @@ func (s *session) onDataCatalog(r *conn.IncomingUniStream, objs subgroup.Objects
 
 	r.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
 	r.Drain()                                                       //nolint:errcheck
+
 	return nil
 }
 
@@ -823,6 +849,7 @@ func (s *session) onDataTrack(errGroupCtx context.Context, r *conn.IncomingUniSt
 
 	r.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
 	r.Drain()                                                       //nolint:errcheck
+
 	return nil
 }
 
