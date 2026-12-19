@@ -517,6 +517,10 @@ components:
           type: string
         moqHTTP3Address:
           type: string
+        moqHTTP3ServerCert:
+          type: string
+        moqHTTP3ServerKey:
+          type: string
         moqHTTPS2Address:
           type: string
           nullable: true

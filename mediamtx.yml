@@ -487,6 +487,14 @@ moqQUICAddress: :8893
 moqServerKey: auto.key
 # Path to the server certificate.
 moqServerCert: auto.crt
+# Path to the HTTP/3 server key.
+# If set to "auto", a short-lived key is generated automatically, as required by
+# WebTransport certificate pinning in browsers. Set this and moqHTTP3ServerCert
+# to a key/certificate pair to serve a specific certificate on the HTTP/3
+# listener instead, for instance for native QUIC/HTTP3 clients that validate it.
+moqHTTP3ServerKey: auto
+# Path to the HTTP/3 server certificate.
+moqHTTP3ServerCert: auto
 # Allowed origins for CORS.
 moqAllowOrigins: ["*"]
 # Proxies which are trusted to provide the client's real IP via the X-Forwarded-For header.

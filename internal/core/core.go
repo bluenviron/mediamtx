@@ -1035,6 +1035,8 @@ func (p *Core) createResources(initial bool) error {
 			QUICAddress:        p.conf.MoQQUICAddress,
 			ServerKey:          p.conf.MoQServerKey,
 			ServerCert:         p.conf.MoQServerCert,
+			HTTP3ServerKey:     p.conf.MoQHTTP3ServerKey,
+			HTTP3ServerCert:    p.conf.MoQHTTP3ServerCert,
 			AllowOrigins:       p.conf.MoQAllowOrigins,
 			TrustedProxies:     p.conf.MoQTrustedProxies,
 			UDPReadBufferSize:  p.conf.UDPReadBufferSize,
@@ -1428,6 +1430,8 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.MoQQUICAddress != p.conf.MoQQUICAddress ||
 		newConf.MoQServerKey != p.conf.MoQServerKey ||
 		newConf.MoQServerCert != p.conf.MoQServerCert ||
+		newConf.MoQHTTP3ServerKey != p.conf.MoQHTTP3ServerKey ||
+		newConf.MoQHTTP3ServerCert != p.conf.MoQHTTP3ServerCert ||
 		newConf.UDPMaxPayloadSize != p.conf.UDPMaxPayloadSize ||
 		!slices.Equal(newConf.MoQAllowOrigins, p.conf.MoQAllowOrigins) ||
 		!reflect.DeepEqual(newConf.MoQTrustedProxies, p.conf.MoQTrustedProxies) ||
