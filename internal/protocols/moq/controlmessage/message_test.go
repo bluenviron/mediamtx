@@ -396,6 +396,173 @@ var cases = []struct {
 			Parameters: parameter.Parameters{&parameter.LargestObject{Group: 5}, &parameter.LocationFilter{Type: 5}},
 		},
 	},
+	{
+		name:     "publish_namespace",
+		versions: []version.Version{version.Draft17},
+		enc:      []byte{0x06, 0x00, 0x07, 0x04, 0x01, 0x01, 0x02, 'n', 's', 0x00},
+		dec: &controlmessage.PublishNamespace{
+			RequestID:              4,
+			RequiredRequestIDDelta: 1,
+			Namespace:              namespace.Namespace{"ns"},
+		},
+	},
+	{
+		name:     "publish_namespace",
+		versions: []version.Version{version.Draft18, version.Draft19, version.Draft20, version.Draft21, version.Draft22},
+		enc:      []byte{0x06, 0x00, 0x06, 0x04, 0x01, 0x02, 'n', 's', 0x00},
+		dec:      &controlmessage.PublishNamespace{RequestID: 4, Namespace: namespace.Namespace{"ns"}},
+	},
+	{
+		name:     "publish_namespace",
+		versions: []version.Version{version.Draft23},
+		enc:      []byte{0x06, 0x06, 0x04, 0x01, 0x02, 'n', 's', 0x00},
+		dec:      &controlmessage.PublishNamespace{RequestID: 4, Namespace: namespace.Namespace{"ns"}},
+	},
+	{
+		name:     "track_status",
+		versions: []version.Version{version.Draft17},
+		enc:      []byte{0x0d, 0x00, 0x09, 0x04, 0x01, 0x01, 0x02, 'n', 's', 0x01, 'a', 0x00},
+		dec: &controlmessage.TrackStatus{
+			RequestID:              4,
+			RequiredRequestIDDelta: 1,
+			Namespace:              namespace.Namespace{"ns"},
+			TrackName:              "a",
+		},
+	},
+	{
+		name:     "track_status",
+		versions: []version.Version{version.Draft18, version.Draft19, version.Draft20, version.Draft21, version.Draft22},
+		enc:      []byte{0x0d, 0x00, 0x08, 0x04, 0x01, 0x02, 'n', 's', 0x01, 'a', 0x00},
+		dec:      &controlmessage.TrackStatus{RequestID: 4, Namespace: namespace.Namespace{"ns"}, TrackName: "a"},
+	},
+	{
+		name:     "track_status with include properties",
+		versions: []version.Version{version.Draft23},
+		enc:      []byte{0x0d, 0x0a, 0x04, 0x01, 0x02, 'n', 's', 0x01, 'a', 0x01, 0x35, 0x01},
+		dec: &controlmessage.TrackStatus{
+			RequestID:  4,
+			Namespace:  namespace.Namespace{"ns"},
+			TrackName:  "a",
+			Parameters: parameter.Parameters{&parameter.IncludeProperties{Value: true}},
+		},
+	},
+	{
+		name:     "standalone fetch",
+		versions: []version.Version{version.Draft17},
+		enc: []byte{
+			0x16, 0x00, 0x0e, 0x04, 0x01, 0x01, 0x01, 0x02, 'n', 's', 0x01, 'a',
+			0x01, 0x02, 0x03, 0x04, 0x00,
+		},
+		dec: &controlmessage.Fetch{
+			RequestID:              4,
+			RequiredRequestIDDelta: 1,
+			Type:                   controlmessage.FetchTypeStandalone,
+			Standalone:             controlmessage.FetchStandalone{StartGroup: 1, StartObject: 2, EndGroup: 3, EndObject: 4},
+			Namespace:              namespace.Namespace{"ns"},
+			TrackName:              "a",
+		},
+	},
+	{
+		name:     "standalone fetch",
+		versions: []version.Version{version.Draft18, version.Draft19},
+		enc: []byte{
+			0x16, 0x00, 0x0f, 0x04, 0x01, 0x01, 0x02, 'n', 's', 0x01, 'a',
+			0x01, 0x02, 0x03, 0x04, 0x01, 0x0a, 0x05,
+		},
+		dec: &controlmessage.Fetch{
+			RequestID:  4,
+			Type:       controlmessage.FetchTypeStandalone,
+			Standalone: controlmessage.FetchStandalone{StartGroup: 1, StartObject: 2, EndGroup: 3, EndObject: 4},
+			Namespace:  namespace.Namespace{"ns"},
+			TrackName:  "a",
+			Parameters: parameter.Parameters{&parameter.FillTimeout{Value: 5}},
+		},
+	},
+	{
+		name:     "relative joining fetch",
+		versions: []version.Version{version.Draft17},
+		enc:      []byte{0x16, 0x00, 0x06, 0x04, 0x01, 0x02, 0x02, 0x05, 0x00},
+		dec: &controlmessage.Fetch{
+			RequestID:              4,
+			RequiredRequestIDDelta: 1,
+			Type:                   controlmessage.FetchTypeRelativeJoining,
+			Joining:                controlmessage.FetchJoining{RequestID: 2, Start: 5},
+		},
+	},
+	{
+		name:     "absolute joining fetch",
+		versions: []version.Version{version.Draft18, version.Draft19},
+		enc:      []byte{0x16, 0x00, 0x05, 0x04, 0x03, 0x02, 0x05, 0x00},
+		dec: &controlmessage.Fetch{
+			RequestID: 4,
+			Type:      controlmessage.FetchTypeAbsoluteJoining,
+			Joining:   controlmessage.FetchJoining{RequestID: 2, Start: 5},
+		},
+	},
+	{
+		name:     "fetch",
+		versions: []version.Version{version.Draft20, version.Draft21, version.Draft22},
+		enc:      []byte{0x16, 0x00, 0x08, 0x04, 0x01, 0x02, 'n', 's', 0x01, 'a', 0x00},
+		dec:      &controlmessage.Fetch{RequestID: 4, Namespace: namespace.Namespace{"ns"}, TrackName: "a"},
+	},
+	{
+		name:     "fetch with location filter",
+		versions: []version.Version{version.Draft23},
+		enc:      []byte{0x16, 0x0a, 0x04, 0x01, 0x02, 'n', 's', 0x01, 'a', 0x01, 0x21, 0x05},
+		dec: &controlmessage.Fetch{
+			RequestID:  4,
+			Namespace:  namespace.Namespace{"ns"},
+			TrackName:  "a",
+			Parameters: parameter.Parameters{&parameter.LocationFilter{Type: 5}},
+		},
+	},
+	{
+		name:     "subscribe_namespace",
+		versions: []version.Version{version.Draft17},
+		enc:      []byte{0x11, 0x00, 0x08, 0x04, 0x01, 0x01, 0x02, 'n', 's', 0x02, 0x00},
+		dec: &controlmessage.SubscribeNamespace{
+			RequestID:              4,
+			RequiredRequestIDDelta: 1,
+			NamespacePrefix:        namespace.Namespace{"ns"},
+			Options:                controlmessage.SubscribeNamespaceOptionsBoth,
+		},
+	},
+	{
+		name:     "subscribe_namespace",
+		versions: []version.Version{version.Draft18, version.Draft19, version.Draft20, version.Draft21, version.Draft22},
+		enc:      []byte{0x50, 0x00, 0x03, 0x04, 0x00, 0x00},
+		dec:      &controlmessage.SubscribeNamespace{RequestID: 4, NamespacePrefix: namespace.Namespace{}},
+	},
+	{
+		name:     "subscribe_namespace with authorization token",
+		versions: []version.Version{version.Draft23},
+		enc:      []byte{0x50, 0x0b, 0x04, 0x01, 0x02, 'n', 's', 0x01, 0x03, 0x03, 0x03, 0x01, 't'},
+		dec: &controlmessage.SubscribeNamespace{
+			RequestID:       4,
+			NamespacePrefix: namespace.Namespace{"ns"},
+			Parameters: parameter.Parameters{&parameter.AuthorizationToken{
+				AliasType:  parameter.AuthorizationTokenAliasTypeUseValue,
+				TokenType:  1,
+				TokenValue: []byte("t"),
+			}},
+		},
+	},
+	{
+		name:     "subscribe_tracks",
+		versions: []version.Version{version.Draft18, version.Draft19, version.Draft20, version.Draft21, version.Draft22},
+		enc:      []byte{0x51, 0x00, 0x06, 0x04, 0x01, 0x02, 'n', 's', 0x00},
+		dec:      &controlmessage.SubscribeTracks{RequestID: 4, NamespacePrefix: namespace.Namespace{"ns"}},
+	},
+	{
+		name:     "subscribe_tracks with paused and group order",
+		versions: []version.Version{version.Draft23},
+		enc:      []byte{0x51, 0x0a, 0x04, 0x01, 0x02, 'n', 's', 0x02, 0x11, 0x01, 0x11, 0x02},
+		dec: &controlmessage.SubscribeTracks{
+			RequestID:       4,
+			NamespacePrefix: namespace.Namespace{"ns"},
+			Parameters:      parameter.Parameters{&parameter.Paused{Value: true}, &parameter.GroupOrder{Value: 2}},
+		},
+	},
 }
 
 func TestUnmarshal(t *testing.T) {
@@ -837,6 +1004,31 @@ func TestDraft23RequestErrorDetails(t *testing.T) {
 	}
 }
 
+func TestUnmarshalVersionSpecificTypes(t *testing.T) {
+	for _, ca := range []struct {
+		name string
+		ver  version.Version
+		enc  []byte
+	}{
+		{"draft 17 subscribe_namespace", version.Draft18, []byte{0x11, 0x00, 0x03, 0x04, 0x00, 0x00}},
+		{"draft 18 subscribe_namespace", version.Draft17, []byte{0x50, 0x00, 0x03, 0x04, 0x00, 0x00}},
+		{"subscribe_tracks", version.Draft17, []byte{0x51, 0x00, 0x03, 0x04, 0x00, 0x00}},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			_, err := controlmessage.Read(bytes.NewReader(ca.enc), ca.ver)
+			require.ErrorContains(t, err, "unknown message type")
+		})
+	}
+}
+
+func TestUnmarshalInvalidFetchType(t *testing.T) {
+	_, err := controlmessage.Read(bytes.NewReader([]byte{0x16, 0x00, 0x03, 0x04, 0x04, 0x00}), version.Draft19)
+	require.EqualError(t, err, "invalid fetch type: 4")
+	var codedErr *moqerrors.CodedError
+	require.ErrorAs(t, err, &codedErr)
+	require.Equal(t, moqerrors.CodeProtocolViolation, codedErr.Code)
+}
+
 func TestUnmarshalParameterPlacement(t *testing.T) {
 	largest := &parameter.LargestObject{Group: 5}
 	location := &parameter.LocationFilter{Fields: []uint64{3, 0, 0}}
@@ -943,6 +1135,42 @@ func TestUnmarshalParameterPlacement(t *testing.T) {
 			"fill parameters in notify", version.Draft22,
 			&controlmessage.PublishStateNotify{Parameters: parameter.Parameters{fill}},
 			"not allowed",
+		},
+		{
+			"expires in publish namespace", version.Draft22,
+			&controlmessage.PublishNamespace{Parameters: parameter.Parameters{&parameter.Expires{Value: 256}}},
+			"not allowed",
+		},
+		{
+			"subscriber priority in track status", version.Draft23,
+			&controlmessage.TrackStatus{
+				TrackName:  "t",
+				Parameters: parameter.Parameters{&parameter.SubscriberPriority{Value: 1}},
+			}, "not allowed",
+		},
+		{
+			"location filter in draft 19 fetch", version.Draft19,
+			&controlmessage.Fetch{
+				Type:       controlmessage.FetchTypeStandalone,
+				Parameters: parameter.Parameters{location},
+			}, "not allowed",
+		},
+		{
+			"group order in subscribe namespace", version.Draft23,
+			&controlmessage.SubscribeNamespace{Parameters: parameter.Parameters{&parameter.GroupOrder{Value: 1}}},
+			"not allowed",
+		},
+		{
+			"group order in draft 18 subscribe tracks", version.Draft18,
+			&controlmessage.SubscribeTracks{Parameters: parameter.Parameters{&parameter.GroupOrder{Value: 1}}},
+			"not allowed",
+		},
+		{
+			"track property filter in subscribe tracks", version.Draft19,
+			&controlmessage.SubscribeTracks{
+				NamespacePrefix: namespace.Namespace{},
+				Parameters:      parameter.Parameters{&parameter.TrackPropertyFilter{}},
+			}, "",
 		},
 	} {
 		t.Run(ca.name, func(t *testing.T) {

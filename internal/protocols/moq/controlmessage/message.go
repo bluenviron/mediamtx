@@ -70,6 +70,19 @@ func Read(r io.Reader, ver version.Version) (Message, error) {
 	var m Message
 
 	switch t {
+	case subscribeNamespaceType(ver):
+		m = &SubscribeNamespace{}
+	case typePublishNamespace:
+		m = &PublishNamespace{}
+	case typeTrackStatus:
+		m = &TrackStatus{}
+	case typeFetch:
+		m = &Fetch{}
+	case typeSubscribeTracks:
+		if ver < version.Draft18 {
+			return nil, fmt.Errorf("unknown message type: 0x%x", t)
+		}
+		m = &SubscribeTracks{}
 	case typeSetup:
 		m = &Setup{}
 	case typeSubscribe:

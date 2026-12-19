@@ -393,6 +393,12 @@ func (s *session) runBidiStream(
 
 		return s.onPublishTrack(wstream)
 
+	case *controlmessage.PublishNamespace, *controlmessage.TrackStatus, *controlmessage.Fetch,
+		*controlmessage.SubscribeNamespace, *controlmessage.SubscribeTracks:
+		// limited endpoints should refuse unsupported requests without closing the session.
+		// spec: draft-22, section 1.6
+		return s.writeRequestError(wstream, controlmessage.RequestErrorCodeNotSupported, "not supported")
+
 	default:
 		return fmt.Errorf("unsupported message type: %T", msg)
 	}
@@ -405,15 +411,16 @@ func (s *session) getPathNameAndQuery() (string, string) {
 	return s.pathName, s.query
 }
 
-func (s *session) rejectRequest(
+// writeRequestError refuses a request and releases its stream, without closing the session.
+func (s *session) writeRequestError(
 	wstream *conn.ControlStream,
 	code controlmessage.RequestErrorCode,
-	finalErr error,
+	reason string,
 ) error {
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
 	err := wstream.WriteMessage(&controlmessage.RequestError{
 		Code:   code,
-		Reason: finalErr.Error(),
+		Reason: reason,
 	})
 	if err != nil {
 		return err
@@ -426,6 +433,19 @@ func (s *session) rejectRequest(
 
 	wstream.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
 	wstream.Drain()                                                       //nolint:errcheck
+
+	return nil
+}
+
+func (s *session) rejectRequest(
+	wstream *conn.ControlStream,
+	code controlmessage.RequestErrorCode,
+	finalErr error,
+) error {
+	err := s.writeRequestError(wstream, code, finalErr.Error())
+	if err != nil {
+		return err
+	}
 
 	return finalErr
 }
