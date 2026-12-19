@@ -14,6 +14,7 @@ const typeGroupOrder = 0x22
 // - draft-18/19/20, section 10.2.8
 // - draft-21, section 9.20.9
 // - draft-22, section 9.20.8
+// - draft-23, section 9.19.8
 type GroupOrder struct {
 	Value uint8
 }

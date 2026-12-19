@@ -2,13 +2,25 @@ package conn
 
 import (
 	"bufio"
+	"errors"
+	"fmt"
 	"io"
 	"time"
+
+	"github.com/quic-go/quic-go"
+	"github.com/quic-go/webtransport-go"
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/controlmessage"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/rawconn"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/subgroup"
 )
+
+// IsPeerStreamClosed reports whether the peer finished or reset the stream.
+func IsPeerStreamClosed(err error) bool {
+	qe, quicReset := errors.AsType[*quic.StreamError](err)
+	we, webTransportReset := errors.AsType[*webtransport.StreamError](err)
+	return errors.Is(err, io.EOF) || (quicReset && qe.Remote) || (webTransportReset && we.Remote)
+}
 
 // IncomingUniStream reads control messages or subgroups.
 type IncomingUniStream struct {
@@ -34,6 +46,22 @@ func (s *IncomingUniStream) IsSubGroup() (bool, error) {
 // ReadMessage reads and logs a control message.
 func (s *IncomingUniStream) ReadMessage() (controlmessage.Message, error) {
 	return readControlMessage(s.reader, s.conn)
+}
+
+// MonitorControlStream waits for the peer to close its session control stream.
+func (s *IncomingUniStream) MonitorControlStream() error {
+	s.SetReadDeadline(time.Time{}) //nolint:errcheck
+	msg, err := s.ReadMessage()
+	if err == nil {
+		s.conn.CloseWithError(0x303, "unexpected session control message")
+		return fmt.Errorf("unexpected session control message: %T", msg)
+	}
+
+	if IsPeerStreamClosed(err) || errors.Is(err, io.ErrUnexpectedEOF) {
+		s.conn.CloseWithError(0x306, "peer closed the session control stream")
+		return fmt.Errorf("peer closed the session control stream: %w", err)
+	}
+	return err
 }
 
 // ReadSubGroupHeader reads the header of a subgroup.

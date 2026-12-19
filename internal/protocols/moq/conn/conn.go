@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"sync"
 
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/controlmessage"
@@ -46,11 +47,15 @@ type Conn struct {
 	Server  bool
 	Log     logger.Writer
 	Version version.Version
+
+	closeOnce sync.Once
 }
 
 // CloseWithError closes the underlying connection.
 func (c *Conn) CloseWithError(code uint64, msg string) {
-	c.Raw.CloseWithError(code, msg)
+	c.closeOnce.Do(func() {
+		c.Raw.CloseWithError(code, msg)
+	})
 }
 
 // RemoteAddr returns the underlying connection address.

@@ -14,6 +14,7 @@ const typeLocationFilter = 0x21
 // - draft-19/20, section 10.2.9
 // - draft-21, section 9.20.10
 // - draft-22, section 9.20.9
+// - draft-23, section 9.19.9
 type LocationFilter struct {
 	Type   uint64
 	Fields []uint64

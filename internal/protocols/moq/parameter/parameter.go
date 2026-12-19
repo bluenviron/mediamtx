@@ -17,6 +17,7 @@ const parametersUntilEnd = -1
 // - draft-17, section 9.3
 // - draft-18/19/20, section 10.2
 // - draft-21/22, section 9.20
+// - draft-23, section 9.19
 type Parameter interface {
 	paramType() uint64
 	unmarshal(data []byte, ver version.Version) (int, error)
@@ -29,6 +30,7 @@ type Parameter interface {
 // - draft-17, section 9.3
 // - draft-18/19/20, section 10.2
 // - draft-21/22, section 9.20
+// - draft-23, section 9.19
 type Parameters []Parameter
 
 // Unmarshal decodes parameters. Returns the number of bytes consumed.
@@ -74,7 +76,7 @@ func (p *Parameters) unmarshal(count int, buf []byte, ver version.Version, insid
 		case typeFillParameters:
 			param = &FillParameters{}
 			if insideFill {
-				return 0, &moqerrors.ProtocolViolationError{Err: fmt.Errorf("parameter %T is not allowed", param)}
+				return 0, &moqerrors.InvalidParameterError{Err: fmt.Errorf("parameter %T is not allowed", param)}
 			}
 
 		case typeIncludeProperties:
@@ -85,6 +87,9 @@ func (p *Parameters) unmarshal(count int, buf []byte, ver version.Version, insid
 
 		case typeLargestObject:
 			param = &LargestObject{}
+
+		case typePaused:
+			param = &Paused{}
 
 		case typeFillTimeout:
 			param = &FillTimeout{}
@@ -111,7 +116,11 @@ func (p *Parameters) unmarshal(count int, buf []byte, ver version.Version, insid
 			param = &TrackPropertyFilter{}
 
 		default:
-			return 0, fmt.Errorf("unsupported parameter type: %d", currentType)
+			err = fmt.Errorf("unsupported parameter type: %d", currentType)
+			if ver >= version.Draft23 {
+				return 0, &moqerrors.InvalidParameterError{Err: err}
+			}
+			return 0, err
 		}
 
 		n, err = param.unmarshal(buf, ver)
