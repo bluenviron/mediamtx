@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -489,10 +490,13 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 	}
 
 	catalogBidi := subscribe(1, "catalog")
-	defer catalogBidi.Close() //nolint:errcheck
+	require.NoError(t, catalogBidi.Close())
+	deadline, _ := ctx.Deadline()
+	require.NoError(t, catalogBidi.SetReadDeadline(deadline))
 
 	catalogDataStream, err := sx.AcceptUniStream(ctx)
 	require.NoError(t, err)
+	require.NoError(t, catalogDataStream.SetReadDeadline(deadline))
 
 	var catalogHeader subgroup.Header
 	err = catalogHeader.Read(catalogDataStream, version.Draft19)
@@ -500,6 +504,19 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 	var catalogObjs subgroup.Objects
 	err = catalogObjs.Read(catalogDataStream, &catalogHeader, version.Draft19)
 	require.NoError(t, err)
+	var trailing [1]byte
+	n, err := catalogDataStream.Read(trailing[:])
+	require.ErrorIs(t, err, io.EOF)
+	require.Zero(t, n)
+
+	msg, err := controlmessage.Read(catalogBidi, version.Draft19)
+	require.NoError(t, err)
+	require.Equal(t, &controlmessage.PublishDone{
+		StatusCode:  controlmessage.PublishDoneStatusTrackEnded,
+		StreamCount: 1,
+	}, msg)
+	_, err = controlmessage.Read(catalogBidi, version.Draft19)
+	require.ErrorIs(t, err, io.EOF)
 
 	var cat catalog.Catalog
 	err = json.Unmarshal(catalogObjs[0].Payload, &cat)

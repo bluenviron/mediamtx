@@ -375,6 +375,16 @@ var cases = []struct {
 		},
 	},
 	{
+		name:     "publish_done",
+		versions: version.List,
+		enc:      []byte{0x0B, 0x00, 0x07, 0x02, 0x01, 0x04, 'd', 'o', 'n', 'e'},
+		dec: &controlmessage.PublishDone{
+			StatusCode:  controlmessage.PublishDoneStatusTrackEnded,
+			StreamCount: 1,
+			Reason:      "done",
+		},
+	},
+	{
 		name:     "publish_state_notify with largest object and location filter",
 		versions: []version.Version{version.Draft22},
 		enc:      []byte{0x22, 0x00, 0x06, 0x02, 0x09, 0x05, 0x00, 0x18, 0x05},

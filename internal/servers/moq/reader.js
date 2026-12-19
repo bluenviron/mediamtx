@@ -296,7 +296,6 @@ class MediaMTXMoQReader {
         ),
       ),
     );
-    w.releaseLock();
 
     const t = await r.readVarint();
     switch (t) {
@@ -313,6 +312,10 @@ class MediaMTXMoQReader {
 
     const { data } = await this.#readSubGroup(await this.#nextUni());
     this.#catalog = JSON.parse(new TextDecoder().decode(data));
+
+    await w.close();
+    w.releaseLock();
+    await r.drain();
 
     console.log("catalog:", this.#catalog);
   }
@@ -1256,6 +1259,17 @@ class MediaMTXMoQReader {
     async readU16() {
       const d = await this.readBytes(2);
       return (d[0] << 8) | d[1];
+    }
+
+    async drain() {
+      this.#buf = new Uint8Array(0);
+      for (;;) {
+        const { done } = await this.#reader.read();
+        if (done) {
+          this.#reader.releaseLock();
+          return;
+        }
+      }
     }
   };
 }
