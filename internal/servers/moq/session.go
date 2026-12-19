@@ -39,7 +39,11 @@ import (
 	"github.com/bluenviron/mediamtx/internal/stream"
 )
 
-const maxDriftBetweenTracksAndCatalog = 5 * time.Second
+const (
+	maxDriftBetweenTracksAndCatalog = 5 * time.Second
+	maxDriftBetweenDataAndPublish   = 5 * time.Second
+	maxParkedSubGroups              = 100
+)
 
 func findAuthorizationToken(parameters []parameter.Parameter) *parameter.AuthorizationToken {
 	for _, pa := range parameters {
@@ -82,6 +86,8 @@ func isCatalogTrack(name string) bool {
 	return name == "catalog" || name == ".catalog"
 }
 
+type subGroupHandleFunc func(h subgroup.Header, objs subgroup.Objects) error
+
 type sessionParent interface {
 	closeSession(sx *session)
 	logger.Writer
@@ -100,29 +106,30 @@ type session struct {
 	pathManager  serverPathManager
 	parent       sessionParent
 
-	conn                *conn.Conn
-	ctx                 context.Context
-	ctxCancel           context.CancelFunc
-	created             time.Time
-	uuid                uuid.UUID
-	mutex               sync.Mutex
-	state               defs.APIMoQSessionState
-	path                defs.Path
-	user                string
-	expiresAt           *time.Time
-	stream              *stream.Stream
-	outboundSetupTracks []moq.FromStreamSetupTrackFunc
-	catalogReceived     chan []byte
-	publishReady        chan struct{}
-	inboundSetupTracks  map[string]moq.ToStreamSetupTrackFunc
-	inboundOrchestrator *reorderer.Orchestrator
-	inboundTracks       map[uint64]*inboundTrack
+	conn                 *conn.Conn
+	ctx                  context.Context
+	ctxCancel            context.CancelFunc
+	created              time.Time
+	uuid                 uuid.UUID
+	mutex                sync.Mutex
+	state                defs.APIMoQSessionState
+	path                 defs.Path
+	user                 string
+	expiresAt            *time.Time
+	stream               *stream.Stream
+	outboundSetupTracks  []moq.FromStreamSetupTrackFunc
+	inboundSetupTracks   map[string]moq.ToStreamSetupTrackFunc
+	inboundOrchestrator  *reorderer.Orchestrator
+	subGroupHandlers     map[uint64]subGroupHandleFunc
+	parkedSubGroupsCount int
+	parkedSubGroups      map[uint64][]chan subGroupHandleFunc
 
 	inboundBytes  atomic.Uint64
 	outboundBytes atomic.Uint64
 
-	setupReceived chan struct{}
-	done          chan struct{}
+	setupReceived    chan struct{}
+	catalogProcessed chan struct{}
+	done             chan struct{}
 }
 
 func (s *session) initialize() {
@@ -137,10 +144,10 @@ func (s *session) initialize() {
 	s.uuid = uuid.New()
 	s.state = defs.APIMoQSessionStateIdle
 
-	s.catalogReceived = make(chan []byte, 1)
-	s.publishReady = make(chan struct{})
-
+	s.subGroupHandlers = make(map[uint64]subGroupHandleFunc)
+	s.parkedSubGroups = make(map[uint64][]chan subGroupHandleFunc)
 	s.setupReceived = make(chan struct{})
+	s.catalogProcessed = make(chan struct{})
 	s.done = make(chan struct{})
 
 	s.Log(logger.Info, "created by %s", s.conn.RemoteAddr())
@@ -282,6 +289,38 @@ func (s *session) runUniStream(
 	}
 
 	return s.onUniMessage(errGroup, stream)
+}
+
+func (s *session) onUniSubGroup(errGroupCtx context.Context, r *conn.IncomingUniStream) error {
+	h, err := r.ReadSubGroupHeader()
+	if err != nil {
+		return err
+	}
+
+	handler, err := s.waitSubGroupHandler(errGroupCtx, h.TrackAlias)
+	if err != nil {
+		return err
+	}
+
+	r.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
+	objs, err := r.ReadSubGroupObjects(h)
+	if err != nil {
+		return err
+	}
+
+	for _, obj := range objs {
+		s.inboundBytes.Add(uint64(len(obj.Payload)))
+	}
+
+	err = handler(h, objs)
+	if err != nil {
+		return err
+	}
+
+	r.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
+	r.Drain()                                                       //nolint:errcheck
+
+	return nil
 }
 
 func (s *session) onUniMessage(errGroup *errgroup.Group, stream *conn.IncomingUniStream) error {
@@ -680,10 +719,28 @@ func (s *session) onPublishCatalog(
 
 	pathName, query := s.getPathNameAndQuery()
 
+	catalogCh := make(chan subgroup.Objects)
+	var catalogAccepted atomic.Bool
+
+	s.mutex.Lock()
+	s.setSubGroupHandler(errGroupCtx, m.TrackAlias, func(_ subgroup.Header, objs subgroup.Objects) error {
+		if !catalogAccepted.CompareAndSwap(false, true) {
+			return fmt.Errorf("catalog already received")
+		}
+
+		select {
+		case catalogCh <- objs:
+		case <-errGroupCtx.Done():
+		}
+
+		return nil
+	})
+	s.mutex.Unlock()
+
 	select {
-	case payload := <-s.catalogReceived:
+	case objs := <-catalogCh:
 		var cat catalog.Catalog
-		err := cat.Unmarshal(payload)
+		err := cat.Unmarshal(objs[0].Payload)
 		if err != nil {
 			return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
 		}
@@ -695,7 +752,6 @@ func (s *session) onPublishCatalog(
 			return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
 		}
 
-		s.inboundTracks = make(map[uint64]*inboundTrack)
 		s.inboundOrchestrator = &reorderer.Orchestrator{Parent: s}
 		s.inboundOrchestrator.Initialize()
 
@@ -749,10 +805,10 @@ func (s *session) onPublishCatalog(
 
 		subStream = addRes.SubStream
 
-		close(s.publishReady)
+		close(s.catalogProcessed)
 
-	case <-s.publishReady:
-		return fmt.Errorf("catalog already received")
+	case <-time.After(time.Duration(s.readTimeout)):
+		return fmt.Errorf("timed out while waiting for catalog data")
 
 	case <-errGroupCtx.Done():
 		return fmt.Errorf("terminated")
@@ -791,9 +847,11 @@ func (s *session) onPublishTrack(
 	s.mutex.Unlock()
 
 	select {
-	case <-s.publishReady:
+	case <-s.catalogProcessed:
+
 	case <-time.After(maxDriftBetweenTracksAndCatalog):
 		return fmt.Errorf("timed out waiting for catalog")
+
 	case <-errGroupCtx.Done():
 		return fmt.Errorf("terminated")
 	}
@@ -807,10 +865,12 @@ func (s *session) onPublishTrack(
 			fmt.Errorf("unknown or already published track %q", m.TrackName))
 	}
 
-	if _, ok = s.inboundTracks[m.TrackAlias]; ok || m.TrackAlias == 0 {
+	if _, ok = s.subGroupHandlers[m.TrackAlias]; ok {
 		s.mutex.Unlock()
-		return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested,
-			fmt.Errorf("track alias %d already in use", m.TrackAlias))
+		return &moqerrors.CodedError{
+			Code: moqerrors.CodeDuplicateTrackAlias,
+			Err:  fmt.Errorf("track alias %d already in use", m.TrackAlias),
+		}
 	}
 
 	writeObjects, err := setupTrack(m.TrackProperties)
@@ -824,9 +884,12 @@ func (s *session) onPublishTrack(
 		orchestrator: s.inboundOrchestrator,
 	}
 	track.initialize()
-	s.inboundTracks[m.TrackAlias] = track
 
 	delete(s.inboundSetupTracks, m.TrackName)
+
+	s.setSubGroupHandler(errGroupCtx, m.TrackAlias, func(h subgroup.Header, objs subgroup.Objects) error {
+		return track.push(h, objs)
+	})
 
 	s.mutex.Unlock()
 
@@ -850,73 +913,55 @@ func (s *session) onPublishTrack(
 	return fmt.Errorf("PUBLISH track stream closed")
 }
 
-func (s *session) onUniSubGroup(errGroupCtx context.Context, r *conn.IncomingUniStream) error {
-	h, err := r.ReadSubGroupHeader()
-	if err != nil {
-		return err
-	}
+func (s *session) setSubGroupHandler(errGroupCtx context.Context, trackAlias uint64, cb subGroupHandleFunc) {
+	s.subGroupHandlers[trackAlias] = cb
 
-	if h.TrackAlias == 0 {
-		var objs subgroup.Objects
-		objs, err = r.ReadSubGroupObjects(h)
-		if err != nil {
-			return err
+	parked := s.parkedSubGroups[trackAlias]
+
+	for _, el := range parked {
+		select {
+		case el <- cb:
+		case <-errGroupCtx.Done():
+			return
 		}
-
-		return s.onDataCatalog(r, objs)
 	}
 
-	return s.onDataTrack(errGroupCtx, r, h)
+	s.parkedSubGroupsCount -= len(parked)
+
+	delete(s.parkedSubGroups, trackAlias)
 }
 
-func (s *session) onDataCatalog(r *conn.IncomingUniStream, objs subgroup.Objects) error {
-	select {
-	case s.catalogReceived <- objs[0].Payload:
-	default:
-		return fmt.Errorf("catalog already received")
-	}
-
-	r.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
-	r.Drain()                                                       //nolint:errcheck
-
-	return nil
-}
-
-func (s *session) onDataTrack(errGroupCtx context.Context, r *conn.IncomingUniStream, h subgroup.Header) error {
-	select {
-	case <-s.publishReady:
-	case <-time.After(maxDriftBetweenTracksAndCatalog):
-		return fmt.Errorf("timed out waiting for catalog")
-	case <-errGroupCtx.Done():
-		return fmt.Errorf("terminated")
-	}
-
+func (s *session) waitSubGroupHandler(errGroupCtx context.Context, trackAlias uint64) (subGroupHandleFunc, error) {
 	s.mutex.Lock()
-	track, ok := s.inboundTracks[h.TrackAlias]
+
+	handler, ok := s.subGroupHandlers[trackAlias]
+	if ok {
+		s.mutex.Unlock()
+		return handler, nil
+	}
+
+	if s.parkedSubGroupsCount >= maxParkedSubGroups {
+		s.mutex.Unlock()
+		return nil, fmt.Errorf("too many parked subgroups")
+	}
+
+	s.parkedSubGroupsCount++
+
+	handlerCh := make(chan subGroupHandleFunc)
+	s.parkedSubGroups[trackAlias] = append(s.parkedSubGroups[trackAlias], handlerCh)
+
 	s.mutex.Unlock()
-	if !ok {
-		return fmt.Errorf("track %d not found", h.TrackAlias)
+
+	select {
+	case handler = <-handlerCh:
+		return handler, nil
+
+	case <-time.After(maxDriftBetweenDataAndPublish):
+		return nil, fmt.Errorf("max drift between data and PUBLISH exceeded")
+
+	case <-errGroupCtx.Done():
+		return nil, fmt.Errorf("terminated")
 	}
-
-	r.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
-	objs, err := r.ReadSubGroupObjects(h)
-	if err != nil {
-		return err
-	}
-
-	for _, obj := range objs {
-		s.inboundBytes.Add(uint64(len(obj.Payload)))
-	}
-
-	err = track.push(h, objs)
-	if err != nil {
-		return err
-	}
-
-	r.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
-	r.Drain()                                                       //nolint:errcheck
-
-	return nil
 }
 
 func (s *session) apiItem() defs.APIMoQSession {

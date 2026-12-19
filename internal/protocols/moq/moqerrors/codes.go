@@ -10,6 +10,12 @@ const (
 	// - draft-21/22, section 12.2
 	CodeProtocolViolation Code = 0x3
 
+	// CodeDuplicateTrackAlias is used when different tracks claim the same alias.
+	// spec:
+	// - draft-17/18/19/20, section 3.5
+	// - draft-21/22/23, section 12.2
+	CodeDuplicateTrackAlias Code = 0x5
+
 	// CodeInvalidParameter is used for invalid parameters.
 	// spec: draft-23, section 12.2
 	CodeInvalidParameter Code = 0x305
