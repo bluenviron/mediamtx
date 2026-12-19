@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1531,6 +1532,347 @@ func TestRecorderTimeDriftDetector(t *testing.T) {
 			// Verify files have the expected extension
 			for _, entry := range entries {
 				require.Equal(t, "."+ext, filepath.Ext(entry.Name()))
+			}
+		})
+	}
+}
+
+// recordedTimeline reads every fMP4 recording in dir and returns, for each track ID, the decode
+// time of each recorded sample, and the number of recordings.
+func recordedTimeline(t *testing.T, dir string) (map[int][]uint64, int) {
+	t.Helper()
+
+	files, err := filepath.Glob(filepath.Join(dir, "*.mp4"))
+	require.NoError(t, err)
+
+	timeline := make(map[int][]uint64)
+
+	for _, file := range files {
+		byts, err2 := os.ReadFile(file)
+		require.NoError(t, err2)
+
+		var parts fmp4.Parts
+		err2 = parts.Unmarshal(byts)
+		require.NoError(t, err2)
+
+		for _, part := range parts {
+			for _, track := range part.Tracks {
+				dts := track.BaseTime
+				for _, sample := range track.Samples {
+					timeline[track.ID] = append(timeline[track.ID], dts)
+					dts += uint64(sample.Duration)
+				}
+			}
+		}
+	}
+
+	return timeline, len(files)
+}
+
+// recordBurstySource records a H264 track and a G711 track, 10 units per second for n units.
+// Unit i arrives at absolute time ntpOf(i), and its stream time is advanced by jumpOf(i) seconds.
+func recordBurstySource(
+	t *testing.T,
+	n int,
+	ntpOf func(i int) time.Duration,
+	jumpOf func(i int) int64,
+) (map[int][]uint64, int, []time.Duration) {
+	t.Helper()
+
+	desc := &description.Session{Medias: []*description.Media{
+		{
+			Type: description.MediaTypeVideo,
+			Formats: []rtspformat.Format{&rtspformat.H264{
+				PayloadTyp:        96,
+				PacketizationMode: 1,
+			}},
+		},
+		{
+			Type:    description.MediaTypeAudio,
+			Formats: []rtspformat.Format{&rtspformat.G711{PayloadTyp: 0, MULaw: true, SampleRate: 8000, ChannelCount: 1}},
+		},
+	}}
+
+	strm := &stream.Stream{
+		OrigDesc:          desc,
+		WriteQueueSize:    4096,
+		UDPMaxPayloadSize: 1462,
+		Parent:            test.NilLogger,
+	}
+	err := strm.Initialize()
+	require.NoError(t, err)
+	defer strm.Close()
+
+	// absolute time is estimated by the server, as with useAbsoluteTimestamp: no. This is set after
+	// Initialize() so that the stream keeps the absolute time written by the test.
+	strm.ReplaceNTP = true
+
+	subStream := &stream.SubStream{
+		Stream:        strm,
+		UseRTPPackets: false,
+	}
+	err = subStream.Initialize()
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+
+	var mutex sync.Mutex
+	var completed []time.Duration
+
+	w := &Recorder{
+		location:        time.UTC,
+		PathFormat:      filepath.Join(dir, "%path/%Y-%m-%d_%H-%M-%S-%f"),
+		Format:          conf.RecordFormatFMP4,
+		PartDuration:    100 * time.Millisecond,
+		MaxPartSize:     50 * 1024 * 1024,
+		SegmentDuration: 60 * time.Second,
+		PathName:        "mypath",
+		Stream:          strm,
+		OnSegmentComplete: func(_ string, d time.Duration) {
+			mutex.Lock()
+			completed = append(completed, d)
+			mutex.Unlock()
+		},
+		Parent:       test.NilLogger,
+		restartPause: 10 * time.Millisecond,
+	}
+	w.Initialize()
+
+	startNTP := time.Date(2008, 5, 20, 22, 15, 25, 0, time.UTC)
+
+	for i := range n {
+		ntp := startNTP.Add(ntpOf(i))
+
+		subStream.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0], &unit.Unit{
+			PTS: int64(i)*9000 + jumpOf(i)*90000,
+			NTP: ntp,
+			Payload: unit.PayloadH264{
+				test.FormatH264.SPS,
+				test.FormatH264.PPS,
+				{5}, // IDR
+			},
+		})
+
+		subStream.WriteUnit(desc.Medias[1], desc.Medias[1].Formats[0], &unit.Unit{
+			PTS:     int64(i)*800 + jumpOf(i)*8000,
+			NTP:     ntp,
+			Payload: unit.PayloadG711{1, 2, 3, 4},
+		})
+	}
+
+	time.Sleep(200 * time.Millisecond)
+	w.Close()
+
+	timeline, files := recordedTimeline(t, filepath.Join(dir, "mypath"))
+
+	mutex.Lock()
+	defer mutex.Unlock()
+
+	return timeline, files, completed
+}
+
+func requireAllSamplesInOrder(t *testing.T, timeline map[int][]uint64, n int) {
+	t.Helper()
+
+	require.Len(t, timeline, 2)
+	for id, dts := range timeline {
+		// the last unit of each track is held until a following one arrives.
+		require.Len(t, dts, n-1, "track %d lost samples", id)
+		for i := 1; i < len(dts); i++ {
+			require.Greater(t, dts[i], dts[i-1], "track %d: sample %d is not after the previous one", id, i)
+		}
+	}
+}
+
+// A source whose stream time jumps 8 s ahead of absolute time every 10 s, as some NVR channels do.
+// The recording must not be split, must keep every sample and must follow absolute time.
+func TestRecorderFMP4StreamTimeJumps(t *testing.T) {
+	const n = 300
+
+	timeline, files, completed := recordBurstySource(t, n,
+		func(i int) time.Duration { return time.Duration(i) * 100 * time.Millisecond },
+		func(i int) int64 { return int64(i/100) * 8 })
+
+	require.Equal(t, 1, files, "the recording was split")
+	requireAllSamplesInOrder(t, timeline, n)
+	require.Len(t, completed, 1)
+	require.InDelta(t, 30.0, completed[0].Seconds(), 0.5)
+}
+
+// A source that stalls for 7 s and then sends the frames it queued, all at once.
+// The recording must not be split and must keep every sample, in order.
+func TestRecorderFMP4StreamStallAndBacklog(t *testing.T) {
+	const n = 300
+
+	timeline, files, _ := recordBurstySource(t, n,
+		func(i int) time.Duration {
+			if i >= 100 && i < 170 {
+				return 17*time.Second + time.Duration(i-100)*time.Millisecond
+			}
+			return time.Duration(i) * 100 * time.Millisecond
+		},
+		func(int) int64 { return 0 })
+
+	require.Equal(t, 1, files, "the recording was split")
+	requireAllSamplesInOrder(t, timeline, n)
+}
+
+// recordClockChange records a H264 track, 10 units per second, and moves absolute time by ntpChange
+// after 5 s. If estimatedNTP is true, absolute time is estimated by the server and the system clock
+// is moved by the same amount; otherwise absolute time comes from the source and the system clock
+// is steady. It returns the duration of each recording by name.
+func recordClockChange(
+	t *testing.T,
+	estimatedNTP bool,
+	ntpChange time.Duration,
+) map[string]time.Duration {
+	t.Helper()
+
+	var systemClockChange atomic.Int64
+	if estimatedNTP {
+		origReadClock := readClock
+		defer func() { readClock = origReadClock }()
+		readClock = func() clockReading {
+			now := time.Now()
+			return clockReading{
+				system:    now.Round(0).Add(time.Duration(systemClockChange.Load())),
+				monotonic: now,
+			}
+		}
+	}
+
+	desc := &description.Session{Medias: []*description.Media{{
+		Type: description.MediaTypeVideo,
+		Formats: []rtspformat.Format{&rtspformat.H264{
+			PayloadTyp:        96,
+			PacketizationMode: 1,
+		}},
+	}}}
+
+	strm := &stream.Stream{
+		OrigDesc:          desc,
+		WriteQueueSize:    4096,
+		UDPMaxPayloadSize: 1462,
+		Parent:            test.NilLogger,
+	}
+	err := strm.Initialize()
+	require.NoError(t, err)
+	defer strm.Close()
+
+	// see recordBurstySource.
+	strm.ReplaceNTP = estimatedNTP
+
+	subStream := &stream.SubStream{
+		Stream:        strm,
+		UseRTPPackets: false,
+	}
+	err = subStream.Initialize()
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+
+	var mutex sync.Mutex
+	recordings := make(map[string]time.Duration)
+
+	w := &Recorder{
+		location:        time.UTC,
+		PathFormat:      filepath.Join(dir, "%path/%Y-%m-%d_%H-%M-%S-%f"),
+		Format:          conf.RecordFormatFMP4,
+		PartDuration:    100 * time.Millisecond,
+		MaxPartSize:     50 * 1024 * 1024,
+		SegmentDuration: 60 * time.Second,
+		PathName:        "mypath",
+		Stream:          strm,
+		OnSegmentComplete: func(path string, d time.Duration) {
+			mutex.Lock()
+			recordings[filepath.Base(path)] = d
+			mutex.Unlock()
+		},
+		Parent:       test.NilLogger,
+		restartPause: 10 * time.Millisecond,
+	}
+	w.Initialize()
+
+	startNTP := time.Date(2008, 5, 20, 22, 15, 25, 0, time.UTC)
+
+	write := func(i int) {
+		ntp := startNTP.Add(time.Duration(i) * 100 * time.Millisecond)
+		if i >= 50 {
+			ntp = ntp.Add(ntpChange)
+		}
+
+		subStream.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0], &unit.Unit{
+			PTS: int64(i) * 9000,
+			NTP: ntp,
+			Payload: unit.PayloadH264{
+				test.FormatH264.SPS,
+				test.FormatH264.PPS,
+				{5}, // IDR
+			},
+		})
+	}
+
+	for i := range 50 {
+		write(i)
+	}
+	time.Sleep(200 * time.Millisecond)
+
+	if estimatedNTP {
+		systemClockChange.Store(int64(ntpChange))
+	}
+
+	// the drift of a unit is detected when the following unit arrives.
+	write(50)
+	write(51)
+	time.Sleep(200 * time.Millisecond)
+
+	for i := 52; i < 100; i++ {
+		write(i)
+	}
+	time.Sleep(200 * time.Millisecond)
+	w.Close()
+
+	mutex.Lock()
+	defer mutex.Unlock()
+
+	return recordings
+}
+
+func recordingName(ntp time.Time) string {
+	return ntp.Format("2006-01-02_15-04-05") + fmt.Sprintf("-%06d.mp4", ntp.Nanosecond()/1000)
+}
+
+// When the clock that absolute time comes from is changed, the recording made before the change must
+// end at the change, and a new recording must start at the new time, so that recordings can be found
+// by time.
+func TestRecorderFMP4ClockChange(t *testing.T) {
+	for _, ca := range []struct {
+		name         string
+		estimatedNTP bool
+		change       time.Duration
+	}{
+		{"system clock +10s", true, 10 * time.Second},
+		{"system clock -10s", true, -10 * time.Second},
+		{"system clock +5m", true, 5 * time.Minute},
+		{"system clock +1 day", true, 24 * time.Hour},
+		{"system clock -1 day", true, -24 * time.Hour},
+		{"source clock +1h", false, time.Hour},
+		{"source clock -1h", false, -time.Hour},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			recordings := recordClockChange(t, ca.estimatedNTP, ca.change)
+			require.Len(t, recordings, 2)
+
+			before, ok := recordings["2008-05-20_22-15-25-000000.mp4"]
+			require.True(t, ok, "recording made before the change is missing")
+			require.InDelta(t, 5.0, before.Seconds(), 0.2, "recording made before the change does not end at the change")
+
+			changeNTP := time.Date(2008, 5, 20, 22, 15, 30, 0, time.UTC).Add(ca.change)
+			for name := range recordings {
+				if name != "2008-05-20_22-15-25-000000.mp4" {
+					require.GreaterOrEqual(t, name, recordingName(changeNTP))
+					require.LessOrEqual(t, name, recordingName(changeNTP.Add(500*time.Millisecond)))
+				}
 			}
 		})
 	}
