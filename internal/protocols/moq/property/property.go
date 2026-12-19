@@ -44,16 +44,13 @@ func (p *Properties) Unmarshal(buf []byte, ver version.Version) error {
 
 		currentType += uint64(delta)
 
+		var prop Property
 		switch currentType {
+		case timescalePropertyType:
+			prop = new(Timescale)
+
 		case timestampPropertyType:
-			var ts Timestamp
-			var n2 int
-			n2, err = ts.unmarshal(buf, ver)
-			if err != nil {
-				return err
-			}
-			*p = append(*p, &ts)
-			buf = buf[n2:]
+			prop = new(Timestamp)
 
 		default:
 			if currentType%2 == 1 {
@@ -78,7 +75,15 @@ func (p *Properties) Unmarshal(buf []byte, ver version.Version) error {
 				}
 				buf = buf[n2:]
 			}
+			continue
 		}
+
+		n, err = prop.unmarshal(buf, ver)
+		if err != nil {
+			return err
+		}
+		*p = append(*p, prop)
+		buf = buf[n:]
 	}
 
 	return nil

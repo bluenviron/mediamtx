@@ -163,7 +163,7 @@ func subscribeDraft23QUIC(
 	peer *quic.Conn,
 	requestID uint64,
 	trackName string,
-) (*quic.Stream, uint64) {
+) (*quic.Stream, *controlmessage.SubscribeOk) {
 	t.Helper()
 
 	s, err := peer.OpenStreamSync(ctx)
@@ -176,7 +176,7 @@ func subscribeDraft23QUIC(
 
 	msg := readDraft23Message(ctx, t, s)
 	require.IsType(t, &controlmessage.SubscribeOk{}, msg)
-	return s, msg.(*controlmessage.SubscribeOk).TrackAlias
+	return s, msg.(*controlmessage.SubscribeOk)
 }
 
 func readDraft23QUICSubGroup(ctx context.Context, t *testing.T, peer *quic.Conn) receivedSubGroup {
@@ -324,7 +324,11 @@ func TestServerReadExpiration(t *testing.T) {
 	require.NoError(t, client.Initialize(ctx))
 	defer client.Close()
 	require.NoError(t, client.Subscribe(ctx, "catalog",
-		func(_ context.Context, _ subgroup.Header, _ subgroup.Objects) error { return nil }))
+		func(_ property.Properties) (protomoq.OnSubGroupFunc, error) {
+			return func(context.Context, subgroup.Header, subgroup.Objects) error {
+				return nil
+			}, nil
+		}))
 
 	require.Eventually(t, func() bool {
 		list, listErr := s.APISessionsList()
@@ -547,9 +551,11 @@ func TestServer(t *testing.T) {
 			if catalogName == "" {
 				catalogName = "catalog"
 			}
-			err = client.Subscribe(ctx, catalogName, func(_ context.Context, _ subgroup.Header, objs subgroup.Objects) error {
-				received <- objs
-				return nil
+			err = client.Subscribe(ctx, catalogName, func(_ property.Properties) (protomoq.OnSubGroupFunc, error) {
+				return func(_ context.Context, _ subgroup.Header, objs subgroup.Objects) error {
+					received <- objs
+					return nil
+				}, nil
 			})
 			require.NoError(t, err)
 
@@ -852,9 +858,11 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 			if catalogName == "" {
 				catalogName = "catalog"
 			}
-			err = client.Subscribe(ctx, catalogName, func(_ context.Context, _ subgroup.Header, objs subgroup.Objects) error {
-				received <- objs
-				return nil
+			err = client.Subscribe(ctx, catalogName, func(_ property.Properties) (protomoq.OnSubGroupFunc, error) {
+				return func(_ context.Context, _ subgroup.Header, objs subgroup.Objects) error {
+					received <- objs
+					return nil
+				}, nil
 			})
 			require.NoError(t, err)
 
@@ -1670,17 +1678,20 @@ func TestServerDraft23PublishSubscribe(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, publisher.WriteSubGroup(ctx, 0, 0, nil, encodedCatalog))
 			require.NoError(t, publisher.Publish(ctx, "catalog", 0, nil))
-			require.NoError(t, publisher.Publish(ctx, "0", 1, nil))
-
+			const publisherAlias = 7
+			publisherTimescale := 1000000
+			readerTrackProps := property.Properties{new(property.Timescale(48000))}
 			packet := []byte{0xf8, 0xff, 0xfe}
-			props := property.Properties{new(property.Timestamp(960))}
+			publisherProps := property.Properties{new(property.Timescale(48000)), new(property.Timestamp(20000))}
+			readerProps := property.Properties{new(property.Timestamp(960))}
 			if transport == conf.MoQTransportQUIC {
 				peer := dialDraft23QUIC(ctx, t, address)
 				performDraft23QUICSetup(ctx, t, peer, address)
 
-				catalogRequest, catalogAlias := subscribeDraft23QUIC(ctx, t, peer, 0, "catalog")
+				catalogRequest, catalogOK := subscribeDraft23QUIC(ctx, t, peer, 0, "catalog")
 				catalogSG := readDraft23QUICSubGroup(ctx, t, peer)
-				require.Equal(t, catalogAlias, catalogSG.header.TrackAlias)
+				require.Equal(t, catalogOK.TrackAlias, catalogSG.header.TrackAlias)
+				require.Empty(t, catalogOK.TrackProperties)
 				require.JSONEq(t, string(encodedCatalog), string(catalogSG.objects[0].Payload))
 				require.Equal(t, &controlmessage.PublishDone{
 					StatusCode:  controlmessage.PublishDoneStatusTrackEnded,
@@ -1689,11 +1700,13 @@ func TestServerDraft23PublishSubscribe(t *testing.T) {
 				_, err = controlmessage.Read(catalogRequest, version.Draft23)
 				require.ErrorIs(t, err, io.EOF)
 
-				trackRequest, trackAlias := subscribeDraft23QUIC(ctx, t, peer, 2, "0")
-				require.NoError(t, publisher.WriteSubGroup(ctx, 1, 0, props, packet))
+				trackRequest, trackOK := subscribeDraft23QUIC(ctx, t, peer, 2, "0")
+				require.Equal(t, readerTrackProps, trackOK.TrackProperties)
+				require.NoError(t, publisher.Publish(ctx, "0", publisherAlias, &publisherTimescale))
+				require.NoError(t, publisher.WriteSubGroup(ctx, publisherAlias, 0, publisherProps, packet))
 				mediaSG := readDraft23QUICSubGroup(ctx, t, peer)
-				require.Equal(t, trackAlias, mediaSG.header.TrackAlias)
-				require.Equal(t, props, mediaSG.objects[0].Properties)
+				require.Equal(t, trackOK.TrackAlias, mediaSG.header.TrackAlias)
+				require.Equal(t, readerProps, mediaSG.objects[0].Properties)
 				require.Equal(t, packet, mediaSG.objects[0].Payload)
 
 				require.NoError(t, trackRequest.SetReadDeadline(time.Now().Add(50*time.Millisecond)))
@@ -1704,22 +1717,29 @@ func TestServerDraft23PublishSubscribe(t *testing.T) {
 
 			reader := startDraft23Client(ctx, t, transport, address)
 			received := make(chan subgroup.Objects, 1)
-			onSubGroup := func(_ context.Context, _ subgroup.Header, objs subgroup.Objects) error {
-				received <- objs
-				return nil
+			var trackProps property.Properties
+			bindHandler := func(props property.Properties) (protomoq.OnSubGroupFunc, error) {
+				trackProps = props
+				return func(_ context.Context, _ subgroup.Header, objs subgroup.Objects) error {
+					received <- objs
+					return nil
+				}, nil
 			}
-			require.NoError(t, reader.Subscribe(ctx, "catalog", onSubGroup))
+			require.NoError(t, reader.Subscribe(ctx, "catalog", bindHandler))
+			require.Empty(t, trackProps)
 			select {
 			case objs := <-received:
 				require.JSONEq(t, string(encodedCatalog), string(objs[0].Payload))
 			case <-ctx.Done():
 				t.Fatal("timed out waiting for catalog")
 			}
-			require.NoError(t, reader.Subscribe(ctx, "0", onSubGroup))
-			require.NoError(t, publisher.WriteSubGroup(ctx, 1, 0, props, packet))
+			require.NoError(t, reader.Subscribe(ctx, "0", bindHandler))
+			require.Equal(t, readerTrackProps, trackProps)
+			require.NoError(t, publisher.Publish(ctx, "0", publisherAlias, &publisherTimescale))
+			require.NoError(t, publisher.WriteSubGroup(ctx, publisherAlias, 0, publisherProps, packet))
 			select {
 			case objs := <-received:
-				require.Equal(t, props, objs[0].Properties)
+				require.Equal(t, readerProps, objs[0].Properties)
 				require.Equal(t, packet, objs[0].Payload)
 			case <-ctx.Done():
 				t.Fatal("timed out waiting for media")

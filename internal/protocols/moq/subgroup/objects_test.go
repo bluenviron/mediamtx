@@ -38,7 +38,7 @@ var objectsCases = []struct {
 		enc: []byte{
 			0x00,       // object IDDelta = 0
 			0x03,       // properties length = 3
-			0x06,       // property type delta = 6 (Timestamp)
+			0x10,       // property type delta = 0x10 (Timestamp)
 			0x83, 0xe8, // Timestamp value = 1000
 			0x05,                         // payload length = 5
 			0x68, 0x65, 0x6c, 0x6c, 0x6f, // payload = "hello"

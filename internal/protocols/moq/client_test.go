@@ -329,6 +329,12 @@ func newClient(t *testing.T, server *testMoqServer) *moq.Client {
 	return client
 }
 
+func bindNoopOnSubGroupFunc(property.Properties) (moq.OnSubGroupFunc, error) {
+	return func(context.Context, subgroup.Header, subgroup.Objects) error {
+		return nil
+	}, nil
+}
+
 func TestClientSetupFirst(t *testing.T) {
 	server := newTestMoqServerWithProtocols(t, 7, 7, []version.Version{testVersion}, true)
 	defer func() {
@@ -493,9 +499,11 @@ func TestClientProtocols(t *testing.T) {
 	received := make(chan struct{}, 1)
 	err = client.Subscribe(
 		context.Background(), "test",
-		func(_ context.Context, _ subgroup.Header, _ subgroup.Objects) error {
-			received <- struct{}{}
-			return nil
+		func(_ property.Properties) (moq.OnSubGroupFunc, error) {
+			return func(_ context.Context, _ subgroup.Header, _ subgroup.Objects) error {
+				received <- struct{}{}
+				return nil
+			}, nil
 		})
 	require.NoError(t, err)
 
@@ -524,9 +532,11 @@ func TestClientSubscribe(t *testing.T) {
 	received := make(chan receivedSubGroup, 1)
 	err := client.Subscribe(
 		context.Background(), "test",
-		func(_ context.Context, h subgroup.Header, objs subgroup.Objects) error {
-			received <- receivedSubGroup{header: h, objects: objs}
-			return nil
+		func(_ property.Properties) (moq.OnSubGroupFunc, error) {
+			return func(_ context.Context, h subgroup.Header, objs subgroup.Objects) error {
+				received <- receivedSubGroup{header: h, objects: objs}
+				return nil
+			}, nil
 		})
 	require.NoError(t, err)
 
@@ -593,9 +603,7 @@ func TestClientControlMessageLogs(t *testing.T) {
 			} else {
 				require.NoError(t, client.Subscribe(
 					context.Background(), "test",
-					func(context.Context, subgroup.Header, subgroup.Objects) error {
-						return nil
-					}))
+					bindNoopOnSubGroupFunc))
 			}
 
 			expected := append([]string{"[c->s] SETUP path=/test authority=" + address.Host}, ca.messages...)
@@ -614,9 +622,7 @@ func TestClientSubscribeUnknownTrackAlias(t *testing.T) {
 	client := newClient(t, server)
 	defer client.Close()
 
-	err := client.Subscribe(context.Background(), "test", func(context.Context, subgroup.Header, subgroup.Objects) error {
-		return nil
-	})
+	err := client.Subscribe(context.Background(), "test", bindNoopOnSubGroupFunc)
 	require.NoError(t, err)
 
 	waitErr := make(chan error, 1)
@@ -665,10 +671,11 @@ func TestClientPublish(t *testing.T) {
 	client := newClient(t, server)
 	defer client.Close()
 
-	ts := property.Timestamp(123)
-	err := client.Publish(context.Background(), "test", 7, property.Properties{&ts})
+	timescale := property.Timescale(48000)
+	err := client.Publish(context.Background(), "test", 7, new(int(timescale)))
 	require.NoError(t, err)
 
+	ts := property.Timestamp(123)
 	err = client.WriteSubGroup(
 		context.Background(),
 		7,
@@ -683,7 +690,7 @@ func TestClientPublish(t *testing.T) {
 		require.Equal(t, uint64(0), req.message.RequestID)
 		require.Equal(t, "test", req.message.TrackName)
 		require.Equal(t, uint64(7), req.message.TrackAlias)
-		require.Equal(t, property.Properties{&ts}, req.message.TrackProperties)
+		require.Equal(t, property.Properties{&timescale}, req.message.TrackProperties)
 		require.True(t, req.header.HasProperties)
 		require.True(t, req.header.IsFirstObject)
 		require.Equal(t, uint64(7), req.header.TrackAlias)
@@ -759,9 +766,7 @@ func TestClientRequestIDs(t *testing.T) {
 	} {
 		subscribed := make(chan error, 1)
 		go func() {
-			subscribed <- client.Subscribe(ctx, "test", func(context.Context, subgroup.Header, subgroup.Objects) error {
-				return nil
-			})
+			subscribed <- client.Subscribe(ctx, "test", bindNoopOnSubGroupFunc)
 		}()
 
 		bidi, err2 := peer.AcceptStream(ctx)

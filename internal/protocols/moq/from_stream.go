@@ -23,35 +23,36 @@ import (
 	"github.com/bluenviron/mediamtx/internal/unit"
 )
 
-type writeDataFunc func(payload []byte, pts int64) error
+type onDataFunc func(payload []byte, pts int64) error
 
-// SetupTrackFunc is a function that sets up a track in a MediaMTX stream.
-type SetupTrackFunc func(r *stream.Reader, writeData writeDataFunc)
+// FromStreamSetupTrackFunc is a function to setup an outbound track.
+type FromStreamSetupTrackFunc func(r *stream.Reader, writeData onDataFunc) int
 
 // FromStream maps a MediaMTX stream to a Media-over-QUIC catalog and subscribed tracks.
-func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, error) {
+func FromStream(desc *description.Session) (*catalog.Catalog, []FromStreamSetupTrackFunc, error) {
 	cat := &catalog.Catalog{
 		Version: 1,
 	}
 
-	var setupTracks []SetupTrackFunc
+	var setupTracks []FromStreamSetupTrackFunc
 
 	addTrack := func(
 		media *description.Media,
 		forma format.Format,
 		track catalog.Track,
-		genParsePayload func(writeData writeDataFunc) func(u *unit.Unit) error,
+		genParsePayload func(writeData onDataFunc) func(u *unit.Unit) error,
 	) {
 		track.Name = strconv.Itoa(len(cat.Tracks))
 		track.Packaging = "loc"
 		track.IsLive = true
 
-		setup := func(r *stream.Reader, writeData writeDataFunc) {
+		setup := func(r *stream.Reader, writeData onDataFunc) int {
 			parsePayload := genParsePayload(writeData)
 
 			r.OnData(media, forma, func(u *unit.Unit) error {
 				return parsePayload(u)
 			})
+			return forma.ClockRate()
 		}
 
 		cat.Tracks = append(cat.Tracks, track)
@@ -68,7 +69,7 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 					catalog.Track{
 						Codec: "av01.0.04M.08",
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						firstRandomAccess := false
 
 						return func(u *unit.Unit) error {
@@ -98,7 +99,7 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 					catalog.Track{
 						Codec: "vp09.00.10.08",
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						firstRandomAccess := false
 
 						return func(u *unit.Unit) error {
@@ -123,7 +124,7 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 					catalog.Track{
 						Codec: "vp8",
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						firstRandomAccess := false
 
 						return func(u *unit.Unit) error {
@@ -148,7 +149,7 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 					catalog.Track{
 						Codec: "hev1.1.6.L93.B0",
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						firstRandomAccess := false
 
 						return func(u *unit.Unit) error {
@@ -182,7 +183,7 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 						// when receiving them.
 						Codec: "avc1.640028",
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						firstRandomAccess := false
 
 						return func(u *unit.Unit) error {
@@ -214,7 +215,7 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 						Samplerate: 48000,
 						Channels:   forma.ChannelCount,
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						return func(u *unit.Unit) error {
 							if u.NilPayload() {
 								return nil
@@ -253,7 +254,7 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 							Channels:   int(streamInfo.ChannelCount),
 							InitData:   base64.StdEncoding.EncodeToString(enc),
 						},
-						func(writeData writeDataFunc) func(u *unit.Unit) error {
+						func(writeData onDataFunc) func(u *unit.Unit) error {
 							return func(u *unit.Unit) error {
 								if u.NilPayload() {
 									return nil
@@ -288,7 +289,7 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 							Channels:   channels,
 							InitData:   base64.StdEncoding.EncodeToString(enc),
 						},
-						func(writeData writeDataFunc) func(u *unit.Unit) error {
+						func(writeData onDataFunc) func(u *unit.Unit) error {
 							return func(u *unit.Unit) error {
 								if u.NilPayload() {
 									return nil
@@ -319,7 +320,7 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 						Samplerate: forma.SampleRate,
 						Channels:   forma.ChannelCount,
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						return func(u *unit.Unit) error {
 							if u.NilPayload() {
 								return nil
@@ -367,7 +368,7 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 						Samplerate: forma.SampleRate,
 						Channels:   forma.ChannelCount,
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						return func(u *unit.Unit) error {
 							if u.NilPayload() {
 								return nil

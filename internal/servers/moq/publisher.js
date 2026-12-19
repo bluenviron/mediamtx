@@ -260,7 +260,6 @@ class MediaMTXMoQPublisher {
         packaging: "loc",
         isLive: true,
         codec: this.#conf.videoCodec,
-        clockrate: 90000,
       });
       trackIdx++;
     }
@@ -273,7 +272,6 @@ class MediaMTXMoQPublisher {
         packaging: "loc",
         isLive: true,
         codec: this.#conf.audioCodec,
-        clockrate: audioSettings.sampleRate || 48000,
         samplerate: audioSettings.sampleRate || 48000,
         channels: audioSettings.channelCount || 1,
       });
@@ -294,7 +292,12 @@ class MediaMTXMoQPublisher {
 
     await Promise.all(
       catalog.tracks.map((track, idx) =>
-        this.#publish(BigInt((idx + 1) * 2), track.name, BigInt(idx + 1)),
+        this.#publish(
+          BigInt((idx + 1) * 2),
+          track.name,
+          BigInt(idx + 1),
+          track.samplerate ?? 90000,
+        ),
       ),
     );
 
@@ -313,14 +316,14 @@ class MediaMTXMoQPublisher {
 
     const audioTracks = this.#conf.stream.getAudioTracks();
     if (audioTracks.length > 0) {
-      promises.push(this.#encodeAudio(audioTracks[0], alias));
-      alias++;
+      const track = catalog.tracks[Number(alias) - 1];
+      promises.push(this.#encodeAudio(audioTracks[0], alias, track));
     }
 
     await Promise.all(promises);
   }
 
-  async #publish(requestId, trackName, trackAlias) {
+  async #publish(requestId, trackName, trackAlias, timescale) {
     const bidi = await this.#wt.createBidirectionalStream();
     const w = bidi.writable.getWriter();
     const r = new MediaMTXMoQPublisher.#StreamReader(bidi.readable);
@@ -336,6 +339,12 @@ class MediaMTXMoQPublisher {
           MediaMTXMoQPublisher.#encodeString(trackName),
           MediaMTXMoQPublisher.#encodeVarint(trackAlias),
           this.#encodeAuthParams(),
+          timescale === undefined
+            ? new Uint8Array(0)
+            : MediaMTXMoQPublisher.#concat(
+                MediaMTXMoQPublisher.#encodeVarint(0x08n), // Timescale
+                MediaMTXMoQPublisher.#encodeVarint(timescale),
+              ),
         ),
       ),
     );
@@ -350,6 +359,7 @@ class MediaMTXMoQPublisher {
       default:
         throw new Error("expected REQUEST_OK (0x7), got 0x" + t.toString(16));
     }
+
     console.log("REQUEST_OK for track", trackName);
   }
 
@@ -446,12 +456,10 @@ class MediaMTXMoQPublisher {
     }
   }
 
-  async #encodeAudio(mediaTrack, trackAlias) {
+  async #encodeAudio(mediaTrack, trackAlias, track) {
     const processor = new MediaStreamTrackProcessor({ track: mediaTrack });
     const frameReader = processor.readable.getReader();
-    const audioSettings = mediaTrack.getSettings();
-    const sampleRate = audioSettings.sampleRate || 48000;
-    const channelCount = audioSettings.channelCount || 1;
+    const { samplerate: sampleRate, channels: channelCount } = track;
 
     let groupId = 0n;
 
@@ -509,11 +517,12 @@ class MediaMTXMoQPublisher {
   }
 
   async #writeData(trackAlias, groupId, timestamp, clockrate, payload) {
-    const tsType = MediaMTXMoQPublisher.#encodeVarint(0x06n);
-    const tsValue = MediaMTXMoQPublisher.#encodeVarint(
-      BigInt(Math.round((timestamp * clockrate) / 1000000)),
+    const kv = MediaMTXMoQPublisher.#concat(
+      MediaMTXMoQPublisher.#encodeVarint(0x10n), // Timestamp
+      MediaMTXMoQPublisher.#encodeVarint(
+        BigInt(Math.round((timestamp * clockrate) / 1000000)),
+      ),
     );
-    const kv = MediaMTXMoQPublisher.#concat(tsType, tsValue);
     const propsBlock = MediaMTXMoQPublisher.#concat(
       MediaMTXMoQPublisher.#encodeVarint(kv.length),
       kv,

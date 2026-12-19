@@ -100,21 +100,23 @@ type session struct {
 	pathManager  serverPathManager
 	parent       sessionParent
 
-	conn            *conn.Conn
-	ctx             context.Context
-	ctxCancel       context.CancelFunc
-	created         time.Time
-	uuid            uuid.UUID
-	mutex           sync.Mutex
-	state           defs.APIMoQSessionState
-	path            defs.Path
-	user            string
-	expiresAt       *time.Time
-	stream          *stream.Stream           // read only
-	setupTracks     []moq.SetupTrackFunc     // read only
-	catalogReceived chan []byte              // publish only
-	publishReady    chan struct{}            // publish only
-	inboundTracks   map[uint64]*inboundTrack // publish only
+	conn                *conn.Conn
+	ctx                 context.Context
+	ctxCancel           context.CancelFunc
+	created             time.Time
+	uuid                uuid.UUID
+	mutex               sync.Mutex
+	state               defs.APIMoQSessionState
+	path                defs.Path
+	user                string
+	expiresAt           *time.Time
+	stream              *stream.Stream
+	outboundSetupTracks []moq.FromStreamSetupTrackFunc
+	catalogReceived     chan []byte
+	publishReady        chan struct{}
+	inboundSetupTracks  map[string]moq.ToStreamSetupTrackFunc
+	inboundOrchestrator *reorderer.Orchestrator
+	inboundTracks       map[uint64]*inboundTrack
 
 	inboundBytes  atomic.Uint64
 	outboundBytes atomic.Uint64
@@ -391,7 +393,7 @@ func (s *session) runBidiStream(
 			return s.onPublishCatalog(errGroupCtx, errGroup, wstream, m)
 		}
 
-		return s.onPublishTrack(wstream)
+		return s.onPublishTrack(errGroupCtx, wstream, m)
 
 	case *controlmessage.PublishNamespace, *controlmessage.TrackStatus, *controlmessage.Fetch,
 		*controlmessage.SubscribeNamespace, *controlmessage.SubscribeTracks:
@@ -504,7 +506,7 @@ func (s *session) onSubscribeCatalog(
 		})
 	}
 
-	cat, setupTracks, err := moq.FromStream(addRes.Stream.OrigDesc)
+	cat, outboundSetupTracks, err := moq.FromStream(addRes.Stream.OrigDesc)
 	if err != nil {
 		addRes.Path.RemoveReader(defs.PathRemoveReaderReq{Author: s})
 		return err
@@ -514,7 +516,7 @@ func (s *session) onSubscribeCatalog(
 	s.path = addRes.Path
 	s.user = addRes.AuthRes.User
 	s.stream = addRes.Stream
-	s.setupTracks = setupTracks
+	s.outboundSetupTracks = outboundSetupTracks
 	s.expiresAt = addRes.AuthRes.ExpiresAt
 	s.mutex.Unlock()
 
@@ -601,7 +603,7 @@ func (s *session) onSubscribeTrack(
 			return fmt.Errorf("stream not ready")
 		}
 
-		if trackID >= len(s.setupTracks) {
+		if trackID >= len(s.outboundSetupTracks) {
 			return fmt.Errorf("track index %d out of range", trackID)
 		}
 
@@ -645,13 +647,18 @@ func (s *session) onSubscribeTrack(
 		return err2
 	}
 
-	s.setupTracks[trackID](r, writeData)
+	setupTrack := s.outboundSetupTracks[trackID]
+
+	clockRate := setupTrack(r, writeData)
 
 	s.stream.AddReader(r)
 	defer s.stream.RemoveReader(r)
 
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-	err = wstream.WriteMessage(&controlmessage.SubscribeOk{TrackAlias: m.RequestID})
+	err = wstream.WriteMessage(&controlmessage.SubscribeOk{
+		TrackAlias:      m.RequestID,
+		TrackProperties: property.Properties{new(property.Timescale(clockRate))},
+	})
 	if err != nil {
 		return err
 	}
@@ -703,25 +710,16 @@ func (s *session) onPublishCatalog(
 
 		var subStream *stream.SubStream
 
-		medias, writeFuncs, err := moq.ToStream(&cat, &subStream)
+		medias, inboundSetupTracks, err := moq.ToStream(&cat, &subStream)
 		if err != nil {
 			return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
 		}
 
 		s.inboundTracks = make(map[uint64]*inboundTrack)
+		s.inboundOrchestrator = &reorderer.Orchestrator{Parent: s}
+		s.inboundOrchestrator.Initialize()
 
-		orchestrator := &reorderer.Orchestrator{Parent: s}
-		orchestrator.Initialize()
-
-		for i := range cat.Tracks {
-			trackAlias := uint64(i + 1)
-			tr := &inboundTrack{
-				onSubGroup:   writeFuncs[trackAlias],
-				orchestrator: orchestrator,
-			}
-			tr.initialize()
-			s.inboundTracks[trackAlias] = tr
-		}
+		s.inboundSetupTracks = inboundSetupTracks
 
 		remoteHost, _, _ := net.SplitHostPort(s.conn.RemoteAddr().String())
 		addRes, err := s.pathManager.AddPublisher(defs.PathAddPublisherReq{
@@ -800,12 +798,56 @@ func (s *session) onPublishCatalog(
 	return fmt.Errorf("PUBLISH catalog stream closed")
 }
 
-func (s *session) onPublishTrack(wstream *conn.ControlStream) error {
+func (s *session) onPublishTrack(
+	errGroupCtx context.Context,
+	wstream *conn.ControlStream,
+	m *controlmessage.Publish,
+) error {
 	s.mutex.Lock()
 	if s.state != defs.APIMoQSessionStatePublish {
 		s.mutex.Unlock()
 		return fmt.Errorf("unexpected PUBLISH in state %s", s.state)
 	}
+	s.mutex.Unlock()
+
+	select {
+	case <-s.publishReady:
+	case <-time.After(maxDriftBetweenTracksAndCatalog):
+		return fmt.Errorf("timed out waiting for catalog")
+	case <-errGroupCtx.Done():
+		return fmt.Errorf("terminated")
+	}
+
+	s.mutex.Lock()
+
+	setupTrack, ok := s.inboundSetupTracks[m.TrackName]
+	if !ok {
+		s.mutex.Unlock()
+		return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested,
+			fmt.Errorf("unknown or already published track %q", m.TrackName))
+	}
+
+	if _, ok = s.inboundTracks[m.TrackAlias]; ok || m.TrackAlias == 0 {
+		s.mutex.Unlock()
+		return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested,
+			fmt.Errorf("track alias %d already in use", m.TrackAlias))
+	}
+
+	writeObjects, err := setupTrack(m.TrackProperties)
+	if err != nil {
+		s.mutex.Unlock()
+		return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+	}
+
+	track := &inboundTrack{
+		writeObjects: writeObjects,
+		orchestrator: s.inboundOrchestrator,
+	}
+	track.initialize()
+	s.inboundTracks[m.TrackAlias] = track
+
+	delete(s.inboundSetupTracks, m.TrackName)
+
 	s.mutex.Unlock()
 
 	var ack controlmessage.Message
@@ -816,7 +858,7 @@ func (s *session) onPublishTrack(wstream *conn.ControlStream) error {
 	}
 
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
-	err := wstream.WriteMessage(ack)
+	err = wstream.WriteMessage(ack)
 	if err != nil {
 		return err
 	}
@@ -869,7 +911,9 @@ func (s *session) onDataTrack(errGroupCtx context.Context, r *conn.IncomingUniSt
 		return fmt.Errorf("terminated")
 	}
 
+	s.mutex.Lock()
 	track, ok := s.inboundTracks[h.TrackAlias]
+	s.mutex.Unlock()
 	if !ok {
 		return fmt.Errorf("track %d not found", h.TrackAlias)
 	}
