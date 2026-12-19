@@ -524,7 +524,7 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 	require.Len(t, cat.Tracks, 1)
 
 	trackBidi := subscribe(2, "0")
-	defer trackBidi.Close() //nolint:errcheck
+	require.NoError(t, trackBidi.Close())
 	trackBidi2 := subscribe(3, "0")
 	defer trackBidi2.Close() //nolint:errcheck
 
@@ -556,6 +556,10 @@ func TestServerWebTransportSubscriptionControlStreamLifetime(t *testing.T) {
 	require.Equal(t, expectedPayload, frameSG.objects[0].Payload)
 	require.Equal(t, expectedPayload, frameSG2.objects[0].Payload)
 	require.ElementsMatch(t, []uint64{2, 3}, []uint64{frameSG.header.TrackAlias, frameSG2.header.TrackAlias})
+
+	trackBidi.CancelRead(0)
+	_, err = sx.AcceptUniStream(ctx)
+	require.ErrorIs(t, err, &webtransport.SessionError{Remote: true})
 }
 
 func TestServerNativeQUICSubscribe(t *testing.T) {
