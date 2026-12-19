@@ -227,7 +227,9 @@ func TestAPIConfigRedactedSecretsRoundTrip(t *testing.T) {
 		"    source: srt://127.0.0.1:9000?streamid=read:cam:user:pass&passphrase=secret1234&latency=200\n"+
 		"    sourceOnDemand: yes\n"+
 		"    forward:\n"+
-		"      - dest: srt://host:9001?passphrase=other1234&streamid=publish:x\n")
+		"      - dest: srt://host:9001?passphrase=other1234&streamid=publish:x\n"+
+		"  fallback:\n"+
+		"    fallbackSource: rtsp://fbuser:fbpass@127.0.0.1:8554/stream\n")
 
 	global := configAPIRequest(t, hc, http.MethodGet, "global/get", nil, http.StatusOK)
 	require.Equal(t, "<redacted>", global["hlsCDNSecret"])
@@ -309,6 +311,15 @@ func TestAPIConfigRedactedSecretsRoundTrip(t *testing.T) {
 		"source": "rtmps://host/app#<redacted>",
 	}, http.StatusBadRequest)
 	require.Contains(t, res["error"], "'source' cannot contain \"<redacted>\"")
+
+	fbPath := configAPIRequest(t, hc, http.MethodGet, "paths/get/fallback", nil, http.StatusOK)
+	require.Equal(t, "rtsp://<redacted>:<redacted>@127.0.0.1:8554/stream", fbPath["fallbackSource"])
+
+	fbPath["maxReaders"] = 1
+	configAPIRequest(t, hc, http.MethodPatch, "paths/patch/fallback", fbPath, http.StatusOK)
+	waitConfigAPIReload(t, p, hc, func(c *conf.Conf) bool { return c.Paths["fallback"].MaxReaders == 1 })
+	require.Equal(t, "rtsp://fbuser:fbpass@127.0.0.1:8554/stream",
+		p.APIConfigUnredactedSnapshot().Paths["fallback"].FallbackSource)
 
 	srtPath := configAPIRequest(t, hc, http.MethodGet, "paths/get/srtcam", nil, http.StatusOK)
 	require.Equal(t, "srt://127.0.0.1:9000?streamid=<redacted>&passphrase=<redacted>&latency=200", srtPath["source"])

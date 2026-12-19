@@ -323,6 +323,10 @@ type Path struct {
 	// Forward
 	Forward Forward `json:"forward"`
 
+	// Fallback source
+	FallbackSource     string `json:"fallbackSource"`
+	FallbackSourceMode string `json:"fallbackSourceMode"` // preconnect (default) or ondemand
+
 	// Record
 	Record                bool         `json:"record"`
 	Playback              *bool        `json:"playback,omitempty" deprecated:"true"`
@@ -473,6 +477,9 @@ func (pconf *Path) setDefaults() {
 	pconf.RecordMaxPartSize = 50 * 1024 * 1024
 	pconf.RecordSegmentDuration = 3600 * Duration(time.Second)
 	pconf.RecordDeleteAfter = 24 * 3600 * Duration(time.Second)
+
+	// Fallback source
+	pconf.FallbackSourceMode = "preconnect"
 
 	// Publisher source
 	pconf.OverridePublisher = true
@@ -907,6 +914,10 @@ func (pconf *Path) validateDefaults(conf *Conf) error {
 		return err
 	}
 
+	if err := checkURLNotRedacted(pconf.FallbackSource); err != nil {
+		return fmt.Errorf("'fallbackSource' %w", err)
+	}
+
 	// Authentication (deprecated)
 
 	if pconf.PublishPass != nil {
@@ -985,6 +996,35 @@ func (pconf *Path) validate(
 
 		if pconf.UseAbsoluteTimestamp {
 			return fmt.Errorf("'useAbsoluteTimestamp' cannot be used with 'alwaysAvailable'")
+		}
+	}
+
+	// Fallback source
+
+	if pconf.FallbackSource != "" {
+		if pconf.Source != "publisher" {
+			return fmt.Errorf("'fallbackSource' can only be used when 'source' is 'publisher'")
+		}
+		if pconf.Regexp != nil {
+			return fmt.Errorf("'fallbackSource' cannot be used in a path with a regular expression")
+		}
+		if pconf.AlwaysAvailable {
+			return fmt.Errorf("'fallbackSource' and 'alwaysAvailable' cannot be used together")
+		}
+		if pconf.RunOnDemand != "" || pconf.RunOnUnDemand != "" {
+			return fmt.Errorf("'runOnDemand' and 'runOnUnDemand' cannot be used with 'fallbackSource'")
+		}
+		if !strings.Contains(pconf.FallbackSource, "://") {
+			return fmt.Errorf("'fallbackSource' must be a URL")
+		}
+
+		fallback := *pconf
+		fallback.Source = pconf.FallbackSource
+		if err := fallback.validateShared(conf); err != nil {
+			return fmt.Errorf("invalid 'fallbackSource': %w", err)
+		}
+		if pconf.FallbackSourceMode != "preconnect" && pconf.FallbackSourceMode != "ondemand" {
+			return fmt.Errorf("'fallbackSourceMode' must be 'preconnect' or 'ondemand'")
 		}
 	}
 
@@ -1209,4 +1249,9 @@ func (pconf Path) HasOnDemandStaticSource() bool {
 // HasOnDemandPublisher checks whether the path has a on-demand publisher.
 func (pconf Path) HasOnDemandPublisher() bool {
 	return pconf.RunOnDemand != ""
+}
+
+// HasFallbackSource checks whether the path has a fallback source configured.
+func (pconf Path) HasFallbackSource() bool {
+	return pconf.FallbackSource != ""
 }
