@@ -783,3 +783,97 @@ func TestClientRequestIDs(t *testing.T) {
 		require.EqualError(t, <-subscribed, ca.wantErr)
 	}
 }
+
+func TestClientSubscribeMultipleObjectsWithoutEndOfGroup(t *testing.T) {
+	cert, err := tls.X509KeyPair(test.TLSCertPub, test.TLSCertKey)
+	require.NoError(t, err)
+	listener, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		NextProtos:   []string{testVersion.String()},
+	}, nil)
+	require.NoError(t, err)
+	defer listener.Close() //nolint:errcheck
+
+	u, err := url.Parse("moqt://" + listener.Addr().String() + "/test")
+	require.NoError(t, err)
+	client := &moq.Client{
+		URL:       u,
+		TLSConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+		Log:       test.NilLogger,
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	initialized := make(chan error, 1)
+	go func() {
+		initialized <- client.Initialize(ctx)
+	}()
+
+	peer, err := listener.Accept(ctx)
+	require.NoError(t, err)
+	defer peer.CloseWithError(0, "") //nolint:errcheck
+
+	setupWriter, err := peer.OpenUniStreamSync(ctx)
+	require.NoError(t, err)
+	setupEnc, err := controlmessage.Setup{}.Marshal(testVersion)
+	require.NoError(t, err)
+	_, err = setupWriter.Write(setupEnc)
+	require.NoError(t, err)
+
+	require.NoError(t, <-initialized)
+	defer client.Close()
+
+	received := make(chan subgroup.Objects, 1)
+	subscribed := make(chan error, 1)
+	go func() {
+		subscribed <- client.Subscribe(ctx, "test", func(_ property.Properties) (moq.OnSubGroupFunc, error) {
+			return func(_ context.Context, _ subgroup.Header, objs subgroup.Objects) error {
+				received <- objs
+				return nil
+			}, nil
+		})
+	}()
+
+	bidi, err := peer.AcceptStream(ctx)
+	require.NoError(t, err)
+	_, err = controlmessage.Read(bidi, testVersion)
+	require.NoError(t, err)
+	subOkEnc, err := controlmessage.SubscribeOk{TrackAlias: 3}.Marshal(testVersion)
+	require.NoError(t, err)
+	_, err = bidi.Write(subOkEnc)
+	require.NoError(t, err)
+	require.NoError(t, <-subscribed)
+
+	uni, err := peer.OpenUniStreamSync(ctx)
+	require.NoError(t, err)
+
+	h := subgroup.Header{HasProperties: true, IsFirstObject: true, TrackAlias: 3, GroupID: 1}
+	headerEnc, err := h.Marshal(testVersion)
+	require.NoError(t, err)
+
+	obj1 := subgroup.Object{
+		Properties: property.Properties{new(property.Timestamp(100))},
+		Payload:    []byte("frame1"),
+	}
+	obj2 := subgroup.Object{
+		IDDelta:    0,
+		Properties: property.Properties{new(property.Timestamp(200))},
+		Payload:    []byte("frame2"),
+	}
+	buf := make([]byte, obj1.MarshalSize(&h, testVersion)+obj2.MarshalSize(&h, testVersion))
+	n1, err := obj1.MarshalTo(buf, &h, testVersion)
+	require.NoError(t, err)
+	_, err = obj2.MarshalTo(buf[n1:], &h, testVersion)
+	require.NoError(t, err)
+
+	_, err = uni.Write(append(headerEnc, buf...))
+	require.NoError(t, err)
+	require.NoError(t, uni.Close())
+
+	select {
+	case objs := <-received:
+		require.Equal(t, subgroup.Objects{obj1, obj2}, objs)
+	case <-ctx.Done():
+		t.Fatal("timeout waiting for subgroup objects")
+	}
+}

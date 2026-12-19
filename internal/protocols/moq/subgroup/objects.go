@@ -1,11 +1,27 @@
 package subgroup
 
 import (
+	"errors"
 	"fmt"
 	"io"
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
+
+const (
+	maxObjects = 4096
+)
+
+type byteCounter struct {
+	r io.Reader
+	n int
+}
+
+func (c *byteCounter) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+	return n, err
+}
 
 // Objects is a list of subgroup objects.
 // spec:
@@ -14,31 +30,49 @@ import (
 // - draft-21/22/23, section 11.3.1
 type Objects []Object
 
+// Read decodes Objects from a Reader until an end status marker or EOF.
 func (os *Objects) Read(r io.Reader, h *Header, ver version.Version) error {
-	// for the moment, support reading a single object only.
+	var objs []Object
+	totalPayloadSize := 0
+	cr := &byteCounter{r: r}
 
-	var o1 Object
-	err := o1.read(r, h, ver)
-	if err != nil {
-		return err
+	for {
+		cr.n = 0
+
+		var o Object
+		err := o.read(cr, h, ver)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if cr.n == 0 && len(objs) > 0 {
+					*os = objs
+					return nil
+				}
+				if cr.n > 0 {
+					return io.ErrUnexpectedEOF
+				}
+			}
+			return err
+		}
+
+		if len(o.Payload) == 0 {
+			if len(objs) == 0 {
+				return fmt.Errorf("unexpected empty object")
+			}
+			*os = objs
+			return nil
+		}
+
+		if len(objs) >= maxObjects {
+			return fmt.Errorf("too many objects: %d", len(objs)+1)
+		}
+
+		totalPayloadSize += len(o.Payload)
+		if totalPayloadSize > maxPayloadSize {
+			return fmt.Errorf("payload too large: %d", totalPayloadSize)
+		}
+
+		objs = append(objs, o)
 	}
-	*os = []Object{o1}
-
-	if len(o1.Payload) == 0 {
-		return fmt.Errorf("unexpected empty object")
-	}
-
-	var o2 Object
-	err = o2.read(r, h, ver)
-	if err != nil {
-		return err
-	}
-
-	if len(o2.Payload) != 0 {
-		return fmt.Errorf("unexpected second object")
-	}
-
-	return nil
 }
 
 // MarshalSize returns the encoded size of the objects, including the end marker.
