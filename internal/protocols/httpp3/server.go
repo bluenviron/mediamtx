@@ -77,13 +77,15 @@ func generateWebTransportCert() (*tls.Certificate, error) {
 
 // Server is a wrapper around http3.Server that provides:
 // - net.PacketConn creation and destruction
-// - JIT TLS certificate generation and rotation (WebTransport-compatible: ECDSA P-256, 14-day validity)
+// - JIT TLS certificate generation and rotation (WebTransport-compatible: ECDSA P-256, 14-day validity),
+// unless GetCertificate is set, in which case the provided certificate is used as-is
 type Server struct {
 	Address            string
 	UDPReadBufferSize  uint
 	UDPWriteBufferSize uint
 	UDPMaxPayloadSize  int
 	EnableWebTransport bool
+	GetCertificate     func(*tls.ClientHelloInfo) (*tls.Certificate, error)
 	Handler            http.Handler
 	Parent             logger.Writer
 	OnListenError      func(context.Context, error)
@@ -125,19 +127,25 @@ func (s *Server) Initialize() error {
 		}
 	}
 
-	cert, err := generateWebTransportCert()
-	if err != nil {
-		s.ln.Close()
-		return err
-	}
-	s.cert = cert
+	getCertificate := s.GetCertificate
+	if getCertificate == nil {
+		var cert *tls.Certificate
+		cert, err = generateWebTransportCert()
+		if err != nil {
+			s.ln.Close()
+			return err
+		}
+		s.cert = cert
 
-	tlsConfig := &tls.Config{
-		GetCertificate: func(_ *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		getCertificate = func(_ *tls.ClientHelloInfo) (*tls.Certificate, error) {
 			s.certMu.RLock()
 			defer s.certMu.RUnlock()
 			return s.cert, nil
-		},
+		}
+	}
+
+	tlsConfig := &tls.Config{
+		GetCertificate: getCertificate,
 	}
 
 	s.inner = &http3.Server{
@@ -172,9 +180,11 @@ func (s *Server) Initialize() error {
 
 	s.ctx, s.ctxCancel = context.WithCancel(context.Background())
 	s.done = make(chan struct{})
-	s.rotateDone = make(chan struct{})
 	go s.run()
-	go s.rotateCert()
+	if s.GetCertificate == nil {
+		s.rotateDone = make(chan struct{})
+		go s.rotateCert()
+	}
 
 	return nil
 }
@@ -230,11 +240,21 @@ func (s *Server) Close() {
 	} else {
 		s.inner.Close() //nolint:errcheck
 	}
-	<-s.rotateDone
+	if s.rotateDone != nil {
+		<-s.rotateDone
+	}
 }
 
 // Certificate returns the current TLS certificate.
 func (s *Server) Certificate() *tls.Certificate {
+	if s.GetCertificate != nil {
+		cert, err := s.GetCertificate(nil)
+		if err != nil {
+			return nil
+		}
+		return cert
+	}
+
 	s.certMu.RLock()
 	defer s.certMu.RUnlock()
 	return s.cert

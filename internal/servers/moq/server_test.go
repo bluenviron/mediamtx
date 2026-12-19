@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/quic-go/quic-go"
+	"github.com/quic-go/quic-go/http3"
 	"github.com/quic-go/webtransport-go"
 	"github.com/stretchr/testify/require"
 
@@ -1431,4 +1433,59 @@ func TestServerPreAuthTrackDataNotRead(t *testing.T) {
 		t.Fatal("server consumed track data before the publisher was authorized")
 	case <-time.After(time.Second):
 	}
+}
+
+func TestServerHTTP3ConfiguredCertificate(t *testing.T) {
+	// test that a user-provided certificate is served by the HTTP/3 listener too,
+	// instead of the auto-generated WebTransport one, and that no fingerprint is
+	// advertised for it since it cannot be pinned by browsers
+	s := &moq.Server{
+		HTTP2Address: "127.0.0.1:19895",
+		HTTP3Address: "127.0.0.1:19896",
+		QUICAddress:  "127.0.0.1:19897",
+		ServerCert:   test.CreateTempFile(t, test.TLSCertPub),
+		ServerKey:    test.CreateTempFile(t, test.TLSCertKey),
+		ReadTimeout:  conf.Duration(10 * time.Second),
+		WriteTimeout: conf.Duration(10 * time.Second),
+		PathManager:  &test.PathManager{},
+		Parent:       test.NilLogger,
+	}
+	err := s.Initialize()
+	require.NoError(t, err)
+	defer s.Close()
+
+	tr := &http3.Transport{
+		TLSClientConfig: &tls.Config{
+			InsecureSkipVerify: true, //nolint:gosec
+		},
+	}
+	defer tr.Close() //nolint:errcheck
+	hc := &http.Client{Transport: tr}
+
+	res, err := hc.Get("https://127.0.0.1:19896/")
+	require.NoError(t, err)
+	defer res.Body.Close()
+
+	require.NotNil(t, res.TLS)
+	require.Len(t, res.TLS.PeerCertificates, 1)
+
+	block, _ := pem.Decode(test.TLSCertPub)
+	require.NotNil(t, block)
+	require.Equal(t, block.Bytes, res.TLS.PeerCertificates[0].Raw)
+
+	hc2 := &http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				InsecureSkipVerify: true, //nolint:gosec
+			},
+		},
+	}
+
+	res2, err := hc2.Get("https://127.0.0.1:19895/teststream/fingerprint")
+	require.NoError(t, err)
+	defer res2.Body.Close()
+
+	body, err := io.ReadAll(res2.Body)
+	require.NoError(t, err)
+	require.Empty(t, body)
 }

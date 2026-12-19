@@ -177,6 +177,12 @@ class MediaMTXMoQReader {
     const hex = await fetch(this.#conf.fingerprintUrl, {
       headers: this.#authHeader(),
     }).then((r) => r.text());
+    // an empty fingerprint means that the server certificate cannot be pinned
+    // and must be validated normally.
+    if (hex.trim() === "") {
+      this.#fingerprint = null;
+      return;
+    }
     this.#fingerprint = new Uint8Array(hex.length / 2);
     for (let i = 0; i < this.#fingerprint.length; i++)
       this.#fingerprint[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
@@ -221,12 +227,13 @@ class MediaMTXMoQReader {
   }
 
   async #connect() {
-    this.#wt = new WebTransport(this.#conf.url, {
-      serverCertificateHashes: [
+    const options = { protocols: [MediaMTXMoQReader.#MOQT_VERSION] };
+    if (this.#fingerprint !== null) {
+      options.serverCertificateHashes = [
         { algorithm: "sha-256", value: this.#fingerprint.buffer },
-      ],
-      protocols: [MediaMTXMoQReader.#MOQT_VERSION],
-    });
+      ];
+    }
+    this.#wt = new WebTransport(this.#conf.url, options);
     await this.#wt.ready;
     console.log("connected");
 
