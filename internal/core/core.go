@@ -1069,6 +1069,8 @@ func (p *Core) createResources(initial bool) error {
 		p.confWatcher = cf
 	}
 
+	p.pathManager.startOnInitHooks()
+
 	return nil
 }
 
