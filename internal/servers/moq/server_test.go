@@ -397,7 +397,7 @@ func TestServerPublishExpiration(t *testing.T) {
 
 	require.True(t, logs.contains("[s->c] SETUP path= authority="))
 
-	cat, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
+	cat, err := json.Marshal(catalog.Catalog{Version: catalog.Version, Tracks: []catalog.Track{{
 		Name:      "0",
 		Packaging: "loc",
 		IsLive:    true,
@@ -566,12 +566,13 @@ func TestServer(t *testing.T) {
 				require.NoError(t, err)
 
 				require.Equal(t, catalog.Catalog{
-					Version: 1,
+					Version: catalog.Version,
 					Tracks: []catalog.Track{{
 						Name:      "0",
 						Packaging: "loc",
 						IsLive:    true,
 						Codec:     "avc1.640028",
+						Bitrate:   200_000_000,
 					}},
 				}, cat)
 
@@ -878,12 +879,13 @@ func TestServerNativeQUICSubscribe(t *testing.T) {
 				err = json.Unmarshal(catalogObjs[0].Payload, &cat)
 				require.NoError(t, err)
 				require.Equal(t, catalog.Catalog{
-					Version: 1,
+					Version: catalog.Version,
 					Tracks: []catalog.Track{{
 						Name:      "0",
 						Packaging: "loc",
 						IsLive:    true,
 						Codec:     "avc1.640028",
+						Bitrate:   200_000_000,
 					}},
 				}, cat)
 
@@ -952,14 +954,8 @@ func TestServerNativeQUICSetupStream(t *testing.T) {
 			_, err = r.Read(make([]byte, 1))
 			require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 
-			// closing the SETUP stream must terminate the session.
-			w.Close() //nolint:errcheck
-
-			select {
-			case <-c.Context().Done():
-			case <-ctx.Done():
-				t.Fatal("session was not terminated")
-			}
+			require.NoError(t, w.Close())
+			requireQUICCloseCode(ctx, t, c, 0x3)
 		})
 	}
 }
@@ -1029,7 +1025,7 @@ func TestServerPublishCatalogNames(t *testing.T) {
 			require.NoError(t, err)
 			defer client.Close()
 
-			cat, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
+			cat, err := json.Marshal(catalog.Catalog{Version: catalog.Version, Tracks: []catalog.Track{{
 				Name:      "0",
 				Packaging: "loc",
 				IsLive:    true,
@@ -1089,12 +1085,12 @@ func TestServerPublishInvalidCatalog(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, setup.WriteMessage(&controlmessage.Setup{Path: "/teststream"}))
 
-	cat, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
-		Name:      "0",
-		Packaging: "loc",
-		IsLive:    true,
-		Codec:     "mp4a.40.2",
-		Channels:  2,
+	cat, err := json.Marshal(catalog.Catalog{Version: catalog.Version, Tracks: []catalog.Track{{
+		Name:          "0",
+		Packaging:     "loc",
+		IsLive:        true,
+		Codec:         "mp4a.40.2",
+		ChannelConfig: "2",
 	}}})
 	require.NoError(t, err)
 	data, err := client.OpenUniStreamSync(ctx)
@@ -1293,7 +1289,7 @@ func TestServerAuthError(t *testing.T) {
 					require.NoError(t, err)
 
 					var cat []byte
-					cat, err = json.Marshal(catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
+					cat, err = json.Marshal(catalog.Catalog{Version: catalog.Version, Tracks: []catalog.Track{{
 						Name:      "0",
 						Packaging: "loc",
 						IsLive:    true,
@@ -1560,7 +1556,7 @@ func TestServerCatalogLimits(t *testing.T) {
 			Codec:     "avc3.640028",
 		}
 	}
-	cat, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: tracks})
+	cat, err := json.Marshal(catalog.Catalog{Version: catalog.Version, Tracks: tracks})
 	require.NoError(t, err)
 
 	for _, ca := range []struct {
@@ -1666,19 +1662,24 @@ func TestServerDraft23PublishSubscribe(t *testing.T) {
 			}
 			publisher := startDraft23Client(ctx, t, transport, address)
 
-			cat := catalog.Catalog{Version: 1, Tracks: []catalog.Track{{
-				Name:       "0",
-				Packaging:  "loc",
-				IsLive:     true,
-				Codec:      "opus",
-				Samplerate: 48000,
-				Channels:   2,
+			cat := catalog.Catalog{Version: catalog.Version, Tracks: []catalog.Track{{
+				Name:          "0",
+				Packaging:     "loc",
+				IsLive:        true,
+				Codec:         "opus",
+				Samplerate:    48000,
+				ChannelConfig: "2",
 			}}}
+			const catalogAlias = 42
 			encodedCatalog, err := json.Marshal(cat)
 			require.NoError(t, err)
-			require.NoError(t, publisher.WriteSubGroup(ctx, 0, 0, nil, encodedCatalog))
-			require.NoError(t, publisher.Publish(ctx, "catalog", 0, nil))
-			const publisherAlias = 7
+			require.NoError(t, publisher.WriteSubGroup(ctx, catalogAlias, 0, nil, encodedCatalog))
+			require.NoError(t, publisher.Publish(ctx, "catalog", catalogAlias, nil))
+			cat.Tracks[0].Bitrate = 10_000_000
+			expectedCatalog, err := json.Marshal(cat)
+			require.NoError(t, err)
+
+			const publisherAlias = 0
 			publisherTimescale := 1000000
 			readerTrackProps := property.Properties{new(property.Timescale(48000))}
 			packet := []byte{0xf8, 0xff, 0xfe}
@@ -1692,7 +1693,7 @@ func TestServerDraft23PublishSubscribe(t *testing.T) {
 				catalogSG := readDraft23QUICSubGroup(ctx, t, peer)
 				require.Equal(t, catalogOK.TrackAlias, catalogSG.header.TrackAlias)
 				require.Empty(t, catalogOK.TrackProperties)
-				require.JSONEq(t, string(encodedCatalog), string(catalogSG.objects[0].Payload))
+				require.JSONEq(t, string(expectedCatalog), string(catalogSG.objects[0].Payload))
 				require.Equal(t, &controlmessage.PublishDone{
 					StatusCode:  controlmessage.PublishDoneStatusTrackEnded,
 					StreamCount: 1,
@@ -1702,8 +1703,8 @@ func TestServerDraft23PublishSubscribe(t *testing.T) {
 
 				trackRequest, trackOK := subscribeDraft23QUIC(ctx, t, peer, 2, "0")
 				require.Equal(t, readerTrackProps, trackOK.TrackProperties)
-				require.NoError(t, publisher.Publish(ctx, "0", publisherAlias, &publisherTimescale))
 				require.NoError(t, publisher.WriteSubGroup(ctx, publisherAlias, 0, publisherProps, packet))
+				require.NoError(t, publisher.Publish(ctx, "0", publisherAlias, &publisherTimescale))
 				mediaSG := readDraft23QUICSubGroup(ctx, t, peer)
 				require.Equal(t, trackOK.TrackAlias, mediaSG.header.TrackAlias)
 				require.Equal(t, readerProps, mediaSG.objects[0].Properties)
@@ -1729,14 +1730,14 @@ func TestServerDraft23PublishSubscribe(t *testing.T) {
 			require.Empty(t, trackProps)
 			select {
 			case objs := <-received:
-				require.JSONEq(t, string(encodedCatalog), string(objs[0].Payload))
+				require.JSONEq(t, string(expectedCatalog), string(objs[0].Payload))
 			case <-ctx.Done():
 				t.Fatal("timed out waiting for catalog")
 			}
 			require.NoError(t, reader.Subscribe(ctx, "0", bindHandler))
 			require.Equal(t, readerTrackProps, trackProps)
-			require.NoError(t, publisher.Publish(ctx, "0", publisherAlias, &publisherTimescale))
 			require.NoError(t, publisher.WriteSubGroup(ctx, publisherAlias, 0, publisherProps, packet))
+			require.NoError(t, publisher.Publish(ctx, "0", publisherAlias, &publisherTimescale))
 			select {
 			case objs := <-received:
 				require.Equal(t, readerProps, objs[0].Properties)
@@ -1744,6 +1745,103 @@ func TestServerDraft23PublishSubscribe(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("timed out waiting for media")
 			}
+		})
+	}
+}
+
+func TestServerDraft23CatalogSubGroupRoutingErrors(t *testing.T) {
+	const catalogAlias = 42
+	encodedCatalog, err := json.Marshal(catalog.Catalog{
+		Version: catalog.Version,
+		Tracks: []catalog.Track{{
+			Name:          "audio",
+			Packaging:     "loc",
+			IsLive:        true,
+			Codec:         "opus",
+			Samplerate:    48000,
+			ChannelConfig: "2",
+		}},
+	})
+	require.NoError(t, err)
+
+	for _, ca := range []struct {
+		name    string
+		alias   uint64
+		wantErr string
+	}{
+		{"duplicate catalog", catalogAlias, "catalog already received"},
+		{"unannounced alias", catalogAlias + 1, "max drift between data and PUBLISH exceeded"},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			logs := &logRecorder{}
+			s := &moq.Server{
+				HTTP2Address: "127.0.0.1:0",
+				HTTP3Address: "127.0.0.1:0",
+				QUICAddress:  "127.0.0.1:19897",
+				ServerCert:   test.CreateTempFile(t, test.TLSCertPub),
+				ServerKey:    test.CreateTempFile(t, test.TLSCertKey),
+				ReadTimeout:  conf.Duration(2 * time.Second),
+				WriteTimeout: conf.Duration(2 * time.Second),
+				PathManager:  draft23PublishingPathManager(t),
+				Parent:       logs,
+			}
+			require.NoError(t, s.Initialize())
+			t.Cleanup(s.Close)
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			publisher := startDraft23Client(ctx, t, conf.MoQTransportQUIC, s.QUICAddress)
+			require.NoError(t, publisher.WriteSubGroup(ctx, catalogAlias, 0, nil, encodedCatalog))
+			require.NoError(t, publisher.Publish(ctx, "catalog", catalogAlias, nil))
+			require.NoError(t, publisher.WriteSubGroup(ctx, ca.alias, 1, nil, encodedCatalog))
+
+			require.Eventually(t, func() bool {
+				return logs.contains("closed: " + ca.wantErr)
+			}, 8*time.Second, 10*time.Millisecond)
+		})
+	}
+}
+
+func TestServerDraft23DuplicateTrackAlias(t *testing.T) {
+	for _, establishedTrack := range []string{"catalog", "media"} {
+		t.Run(establishedTrack, func(t *testing.T) {
+			s := startDraft23Server(t, draft23PublishingPathManager(t))
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			publisher := startDraft23Client(ctx, t, conf.MoQTransportQUIC, s.QUICAddress)
+
+			firstTrack := catalog.Track{
+				Name:          "first",
+				Packaging:     "loc",
+				IsLive:        true,
+				Codec:         "opus",
+				Samplerate:    48000,
+				ChannelConfig: "2",
+			}
+			secondTrack := firstTrack
+			secondTrack.Name = "second"
+			encodedCatalog, err := json.Marshal(catalog.Catalog{
+				Version: catalog.Version,
+				Tracks:  []catalog.Track{firstTrack, secondTrack},
+			})
+			require.NoError(t, err)
+
+			const catalogAlias = 42
+			require.NoError(t, publisher.WriteSubGroup(ctx, catalogAlias, 0, nil, encodedCatalog))
+			require.NoError(t, publisher.Publish(ctx, "catalog", catalogAlias, nil))
+
+			timescale := 48000
+			alias := uint64(catalogAlias)
+			if establishedTrack == "media" {
+				alias = 0
+				require.NoError(t, publisher.Publish(ctx, firstTrack.Name, alias, &timescale))
+			}
+
+			err = publisher.Publish(ctx, secondTrack.Name, alias, &timescale)
+			var closeErr *quic.ApplicationError
+			require.ErrorAs(t, err, &closeErr)
+			require.True(t, closeErr.Remote)
+			require.Equal(t, quic.ApplicationErrorCode(0x5), closeErr.ErrorCode)
 		})
 	}
 }
@@ -1777,7 +1875,7 @@ func TestServerDraft23CloseCodes(t *testing.T) {
 				} else {
 					setup.CancelWrite(0)
 				}
-				requireQUICCloseCode(ctx, t, peer, 0)
+				requireQUICCloseCode(ctx, t, peer, 0x306)
 
 			case "oversized request":
 				request, err := peer.OpenStreamSync(ctx)
@@ -1788,6 +1886,20 @@ func TestServerDraft23CloseCodes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestServerDraft23SetupStopSending(t *testing.T) {
+	s := startDraft23Server(t, &test.PathManager{})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	peer := dialDraft23QUIC(ctx, t, s.QUICAddress)
+	incoming, err := peer.AcceptUniStream(ctx)
+	require.NoError(t, err)
+	require.IsType(t, &controlmessage.Setup{}, readDraft23Message(ctx, t, incoming))
+
+	incoming.CancelRead(0)
+	requireQUICCloseCode(ctx, t, peer, 0x306)
 }
 
 func TestServerDraft23InvalidParameter(t *testing.T) {
@@ -1900,7 +2012,7 @@ func TestDraft23PublishOnlyClientSetupFIN(t *testing.T) {
 	go func() { waitErr <- client.Wait() }()
 	select {
 	case err = <-waitErr:
-		require.EqualError(t, err, "SETUP stream closed")
+		require.EqualError(t, err, "inbound SETUP stream closed")
 	case <-ctx.Done():
 		t.Fatal("timed out waiting for client error")
 	}

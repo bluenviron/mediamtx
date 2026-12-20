@@ -10,6 +10,12 @@ const (
 	// - draft-21/22, section 12.2
 	CodeProtocolViolation Code = 0x3
 
+	// CodeDuplicateTrackAlias is used when different tracks claim the same alias.
+	// spec:
+	// - draft-17/18/19/20, section 3.5
+	// - draft-21/22/23, section 12.2
+	CodeDuplicateTrackAlias Code = 0x5
+
 	// CodeInvalidParameter is used for invalid parameters.
 	// spec: draft-23, section 12.2
 	CodeInvalidParameter Code = 0x305
@@ -21,6 +27,10 @@ const (
 	// CodeMalformedMessage is used when a control message cannot be parsed or is missing a required element.
 	// spec: draft-23, section 12.2
 	CodeMalformedMessage Code = 0x300
+
+	// CodeClosedControlStream is used when the peer closes a control stream.
+	// spec: draft-23, section 12.2
+	CodeClosedControlStream Code = 0x306
 
 	// CodeDeltaEncodingOverflow is used when a delta-encoded value is out of range.
 	// spec: draft-23, section 12.2

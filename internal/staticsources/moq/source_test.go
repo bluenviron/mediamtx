@@ -361,7 +361,7 @@ func catalogPayload(t *testing.T, trackCount int) []byte {
 		}
 	}
 
-	payload, err := json.Marshal(catalog.Catalog{Version: 1, Tracks: tracks})
+	payload, err := json.Marshal(catalog.Catalog{Version: catalog.Version, Tracks: tracks})
 	require.NoError(t, err)
 	return payload
 }

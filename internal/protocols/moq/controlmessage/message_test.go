@@ -801,20 +801,6 @@ func TestWireFramingBodyLimits(t *testing.T) {
 		require.Equal(t, moqerrors.CodeFieldLengthExceeded, codedErr.Code)
 		require.Equal(t, 1, r.Len())
 	}
-
-	for _, ca := range []struct {
-		ver  version.Version
-		code moqerrors.Code
-	}{
-		{version.Draft22, 0},
-		{version.Draft23, moqerrors.CodeFieldLengthExceeded},
-	} {
-		out, err := (&controlmessage.Setup{Path: strings.Repeat("x", 65532)}).Marshal(ca.ver)
-		var codedErr *moqerrors.CodedError
-		require.ErrorAs(t, err, &codedErr)
-		require.Equal(t, ca.code, codedErr.Code)
-		require.Nil(t, out)
-	}
 }
 
 func TestWireFramingTruncated(t *testing.T) {

@@ -314,7 +314,17 @@ class MediaMTXMoQReader {
     }
 
     const { data } = await this.#readSubGroup(await this.#nextUni());
-    this.#catalog = JSON.parse(new TextDecoder().decode(data));
+    const catalog = JSON.parse(new TextDecoder().decode(data));
+
+    if (catalog?.version !== "draft-02") {
+      throw new Error("unsupported catalog version: " + catalog?.version);
+    }
+
+    if (!Array.isArray(catalog.tracks)) {
+      throw new Error("catalog tracks are required");
+    }
+
+    this.#catalog = catalog;
 
     await w.close();
     w.releaseLock();
@@ -554,6 +564,19 @@ class MediaMTXMoQReader {
     }
   }
 
+  #setDecoderDescription(config, track) {
+    if (track.initRef === undefined) {
+      return;
+    }
+    const entry = this.#catalog.initDataList?.find(
+      (item) => item.id === track.initRef,
+    );
+    if (entry === undefined || entry.type !== "inline") {
+      throw new Error("unsupported initialization reference: " + track.initRef);
+    }
+    config.description = MediaMTXMoQReader.#base64ToBuffer(entry.data);
+  }
+
   async #subscribeTrack(requestId, track) {
     const bidi = await this.#wt.createBidirectionalStream();
     const w = bidi.writable.getWriter();
@@ -710,6 +733,7 @@ class MediaMTXMoQReader {
         codec: track.codec,
         optimizeForLatency: true,
       };
+      this.#setDecoderDescription(config, track);
 
       const supported = await VideoDecoder.isConfigSupported(config);
       if (!supported.supported) {
@@ -790,14 +814,23 @@ class MediaMTXMoQReader {
         error: (err) => console.error(err.message),
       });
 
+      const channelCount = Number(track.channelConfig);
+      if (
+        typeof track.channelConfig !== "string" ||
+        !/^\d+$/.test(track.channelConfig) ||
+        !Number.isSafeInteger(channelCount) ||
+        channelCount < 1
+      ) {
+        throw new Error(
+          "unsupported audio channel configuration: " + track.channelConfig,
+        );
+      }
       const config = {
         codec: track.codec,
         sampleRate: track.samplerate,
-        numberOfChannels: track.channels,
+        numberOfChannels: channelCount,
       };
-      if (track.initData) {
-        config.description = MediaMTXMoQReader.#base64ToBuffer(track.initData);
-      }
+      this.#setDecoderDescription(config, track);
 
       this.#audioDecoder.configure(config);
 
