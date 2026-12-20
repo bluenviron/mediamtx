@@ -458,6 +458,10 @@ func (s *session) runBidiStream(
 
 		return s.onPublishTrack(errGroupCtx, wstream, m)
 
+	case *controlmessage.PublishNamespace, *controlmessage.TrackStatus, *controlmessage.Fetch,
+		*controlmessage.SubscribeNamespace, *controlmessage.SubscribeTracks:
+		return s.rejectRequest(wstream, controlmessage.RequestErrorCodeNotSupported, errors.New("not supported"))
+
 	default:
 		return fmt.Errorf("unsupported message type: %T", msg)
 	}
@@ -473,12 +477,12 @@ func (s *session) getPathNameAndQuery() (string, string) {
 func (s *session) rejectRequest(
 	wstream *conn.ControlStream,
 	code controlmessage.RequestErrorCode,
-	finalErr error,
+	reason error,
 ) error {
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
 	err := wstream.WriteMessage(&controlmessage.RequestError{
 		Code:   code,
-		Reason: finalErr.Error(),
+		Reason: reason.Error(),
 	})
 	if err != nil {
 		return err
@@ -492,7 +496,20 @@ func (s *session) rejectRequest(
 	wstream.SetReadDeadline(time.Now().Add(time.Duration(s.readTimeout))) //nolint:errcheck
 	wstream.Drain()                                                       //nolint:errcheck
 
-	return finalErr
+	return nil
+}
+
+func (s *session) rejectRequestFatal(
+	wstream *conn.ControlStream,
+	code controlmessage.RequestErrorCode,
+	reason error,
+) error {
+	writeErr := s.rejectRequest(wstream, code, reason)
+	if writeErr != nil {
+		return writeErr
+	}
+
+	return reason
 }
 
 func (s *session) onSubscribeCatalog(
@@ -534,8 +551,7 @@ func (s *session) onSubscribeCatalog(
 		} else {
 			code = controlmessage.RequestErrorCodeNotSupported
 		}
-
-		return s.rejectRequest(wstream, code, err)
+		return s.rejectRequestFatal(wstream, code, err)
 	}
 
 	if addRes.AuthRes.ExpiresAt != nil {
@@ -766,14 +782,14 @@ func (s *session) onPublishCatalog(
 		var cat catalog.Catalog
 		err := cat.Unmarshal(objs[0].Payload)
 		if err != nil {
-			return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+			return s.rejectRequestFatal(wstream, controlmessage.RequestErrorCodeUninterested, err)
 		}
 
 		var subStream *stream.SubStream
 
 		medias, inboundSetupTracks, err := moq.ToStream(&cat, &subStream)
 		if err != nil {
-			return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+			return s.rejectRequestFatal(wstream, controlmessage.RequestErrorCodeUninterested, err)
 		}
 
 		s.inboundOrchestrator = &reorderer.Orchestrator{Parent: s}
@@ -806,8 +822,7 @@ func (s *session) onPublishCatalog(
 			} else {
 				code = controlmessage.RequestErrorCodeUninterested
 			}
-
-			return s.rejectRequest(wstream, code, err)
+			return s.rejectRequestFatal(wstream, code, err)
 		}
 
 		if addRes.AuthRes.ExpiresAt != nil {
@@ -885,7 +900,7 @@ func (s *session) onPublishTrack(
 	setupTrack, ok := s.inboundSetupTracks[m.TrackName]
 	if !ok {
 		s.mutex.Unlock()
-		return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested,
+		return s.rejectRequestFatal(wstream, controlmessage.RequestErrorCodeUninterested,
 			fmt.Errorf("unknown or already published track %q", m.TrackName))
 	}
 
@@ -900,7 +915,7 @@ func (s *session) onPublishTrack(
 	writeObjects, err := setupTrack(m.TrackProperties)
 	if err != nil {
 		s.mutex.Unlock()
-		return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+		return s.rejectRequestFatal(wstream, controlmessage.RequestErrorCodeUninterested, err)
 	}
 
 	track := &inboundTrack{

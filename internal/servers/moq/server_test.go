@@ -2017,3 +2017,71 @@ func TestDraft23PublishOnlyClientSetupFIN(t *testing.T) {
 		t.Fatal("timed out waiting for client error")
 	}
 }
+
+func TestServerRefuseUnsupportedRequest(t *testing.T) {
+	s := &moq.Server{
+		HTTP2Address: "127.0.0.1:0",
+		HTTP3Address: "127.0.0.1:0",
+		QUICAddress:  "127.0.0.1:19897",
+		ServerCert:   test.CreateTempFile(t, test.TLSCertPub),
+		ServerKey:    test.CreateTempFile(t, test.TLSCertKey),
+		ReadTimeout:  conf.Duration(10 * time.Second),
+		WriteTimeout: conf.Duration(10 * time.Second),
+		PathManager:  &test.PathManager{},
+		Parent:       test.NilLogger,
+	}
+	require.NoError(t, s.Initialize())
+	defer s.Close()
+
+	for _, ver := range version.List {
+		t.Run(ver.String(), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+
+			peer, err := quic.DialAddr(ctx, "127.0.0.1:19897", &tls.Config{
+				InsecureSkipVerify: true, //nolint:gosec
+				NextProtos:         []string{ver.String()},
+			}, nil)
+			require.NoError(t, err)
+			defer peer.CloseWithError(0, "") //nolint:errcheck
+
+			setup, err := peer.OpenUniStreamSync(ctx)
+			require.NoError(t, err)
+			buf, err := controlmessage.Setup{Path: "/teststream"}.Marshal(ver)
+			require.NoError(t, err)
+			_, err = setup.Write(buf)
+			require.NoError(t, err)
+
+			reqs := []controlmessage.Message{
+				&controlmessage.PublishNamespace{},
+				&controlmessage.TrackStatus{TrackName: "0"},
+				&controlmessage.Fetch{Type: controlmessage.FetchTypeStandalone, TrackName: "0"},
+				&controlmessage.SubscribeNamespace{},
+			}
+			if ver >= version.Draft18 {
+				reqs = append(reqs, &controlmessage.SubscribeTracks{})
+			}
+
+			// refusals must not close the session and must release their stream.
+			// 101 requests exceed the default limit of concurrent incoming streams (100).
+			for i := range 101 {
+				request, err2 := peer.OpenStreamSync(ctx)
+				require.NoError(t, err2)
+
+				buf, err2 = reqs[i%len(reqs)].Marshal(ver)
+				require.NoError(t, err2)
+				_, err2 = request.Write(buf)
+				require.NoError(t, err2)
+
+				msg, err2 := controlmessage.Read(request, ver)
+				require.NoError(t, err2)
+				require.Equal(t, &controlmessage.RequestError{
+					Code:   controlmessage.RequestErrorCodeNotSupported,
+					Reason: "not supported",
+				}, msg)
+
+				require.NoError(t, request.Close())
+			}
+		})
+	}
+}
