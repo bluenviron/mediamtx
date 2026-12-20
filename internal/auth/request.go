@@ -27,6 +27,7 @@ type Request struct {
 	Path                 string // only for ActionPublish, ActionRead, ActionPlayback
 	Query                string
 	Protocol             Protocol   // only for ActionPublish, ActionRead
+	TLS                  bool       // only for ActionPublish, ActionRead
 	ID                   *uuid.UUID // only for ActionPublish, ActionRead
 	UserAgent            string
 	Credentials          *Credentials

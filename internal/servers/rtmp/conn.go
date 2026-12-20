@@ -171,6 +171,7 @@ func (c *conn) runRead(errGroupCtx context.Context, errGroup *errgroup.Group) er
 			Query:     c.rconn.URL.RawQuery,
 			UserAgent: c.userAgent,
 			Proto:     auth.ProtocolRTMP,
+			TLS:       c.encryption,
 			ID:        &c.uuid,
 			Credentials: &auth.Credentials{
 				User: query.Get("user"),
@@ -277,6 +278,7 @@ func (c *conn) runPublish(errGroupCtx context.Context, errGroup *errgroup.Group)
 			Publish:   true,
 			UserAgent: c.userAgent,
 			Proto:     auth.ProtocolRTMP,
+			TLS:       c.encryption,
 			ID:        &c.uuid,
 			Credentials: &auth.Credentials{
 				User: query.Get("user"),
