@@ -283,6 +283,10 @@ func (s *session) handleRequest(ctx *gin.Context, q url.Values) error {
 
 	select {
 	case <-s.chReady:
+
+	case <-ctx.Request.Context().Done():
+		return fmt.Errorf("request terminated")
+
 	case <-s.ctx.Done():
 		select {
 		case <-s.chReady:
