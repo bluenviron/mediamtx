@@ -86,6 +86,13 @@ func isCatalogTrack(name string) bool {
 	return name == "catalog" || name == ".catalog"
 }
 
+func setupStreamClosedCode(ver version.Version) moqerrors.Code {
+	if ver >= version.Draft23 {
+		return moqerrors.CodeClosedControlStream
+	}
+	return moqerrors.CodeProtocolViolation
+}
+
 type subGroupHandleFunc func(h subgroup.Header, objs subgroup.Objects) error
 
 type sessionParent interface {
@@ -233,8 +240,23 @@ func (s *session) writeSetup(errGroupCtx context.Context, errGroup *errgroup.Gro
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
 	err = wstream.WriteMessage(&controlmessage.Setup{})
 	if err != nil {
-		return err
+		return &moqerrors.CodedError{
+			Code: setupStreamClosedCode(s.version),
+			Err:  fmt.Errorf("outbound SETUP stream closed: %w", err),
+		}
 	}
+
+	errGroup.Go(func() error {
+		select {
+		case <-wstream.Context().Done():
+			return &moqerrors.CodedError{
+				Code: setupStreamClosedCode(s.version),
+				Err:  errors.New("outbound SETUP stream closed"),
+			}
+		case <-errGroupCtx.Done():
+			return nil
+		}
+	})
 
 	errGroup.Go(func() error {
 		return s.runUniStreamAcceptor(errGroupCtx, errGroup)
@@ -392,11 +414,13 @@ func (s *session) processSetupMessage(
 		close(s.setupReceived)
 	}
 
-	// keep the SETUP stream open and monitor it
 	errGroup.Go(func() error {
 		stream.SetReadDeadline(time.Time{}) //nolint:errcheck
 		stream.Drain()                      //nolint:errcheck
-		return fmt.Errorf("SETUP stream closed")
+		return &moqerrors.CodedError{
+			Code: setupStreamClosedCode(s.version),
+			Err:  errors.New("inbound SETUP stream closed"),
+		}
 	})
 
 	return nil

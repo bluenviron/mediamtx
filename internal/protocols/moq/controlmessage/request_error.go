@@ -29,12 +29,8 @@ func unmarshalReason(buf []byte, ver version.Version) (string, int, error) {
 		return "", 0, err
 	}
 	if length > maxReasonSize {
-		code := moqerrors.CodeProtocolViolation
-		if ver >= version.Draft23 {
-			code = moqerrors.CodeFieldLengthExceeded
-		}
 		return "", 0, &moqerrors.CodedError{
-			Code: code,
+			Code: lengthExceededCode(ver),
 			Err:  fmt.Errorf("field length exceeded: reason phrase size %d", length),
 		}
 	}

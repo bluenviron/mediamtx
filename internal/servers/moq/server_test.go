@@ -954,14 +954,8 @@ func TestServerNativeQUICSetupStream(t *testing.T) {
 			_, err = r.Read(make([]byte, 1))
 			require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 
-			// closing the SETUP stream must terminate the session.
-			w.Close() //nolint:errcheck
-
-			select {
-			case <-c.Context().Done():
-			case <-ctx.Done():
-				t.Fatal("session was not terminated")
-			}
+			require.NoError(t, w.Close())
+			requireQUICCloseCode(ctx, t, c, 0x3)
 		})
 	}
 }
@@ -1881,7 +1875,7 @@ func TestServerDraft23CloseCodes(t *testing.T) {
 				} else {
 					setup.CancelWrite(0)
 				}
-				requireQUICCloseCode(ctx, t, peer, 0)
+				requireQUICCloseCode(ctx, t, peer, 0x306)
 
 			case "oversized request":
 				request, err := peer.OpenStreamSync(ctx)
@@ -1892,6 +1886,20 @@ func TestServerDraft23CloseCodes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestServerDraft23SetupStopSending(t *testing.T) {
+	s := startDraft23Server(t, &test.PathManager{})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	peer := dialDraft23QUIC(ctx, t, s.QUICAddress)
+	incoming, err := peer.AcceptUniStream(ctx)
+	require.NoError(t, err)
+	require.IsType(t, &controlmessage.Setup{}, readDraft23Message(ctx, t, incoming))
+
+	incoming.CancelRead(0)
+	requireQUICCloseCode(ctx, t, peer, 0x306)
 }
 
 func TestServerDraft23InvalidParameter(t *testing.T) {
@@ -2004,7 +2012,7 @@ func TestDraft23PublishOnlyClientSetupFIN(t *testing.T) {
 	go func() { waitErr <- client.Wait() }()
 	select {
 	case err = <-waitErr:
-		require.EqualError(t, err, "SETUP stream closed")
+		require.EqualError(t, err, "inbound SETUP stream closed")
 	case <-ctx.Done():
 		t.Fatal("timed out waiting for client error")
 	}

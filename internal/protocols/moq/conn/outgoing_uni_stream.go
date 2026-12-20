@@ -1,6 +1,7 @@
 package conn
 
 import (
+	"context"
 	"time"
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/controlmessage"
@@ -12,6 +13,11 @@ import (
 type OutgoingUniStream struct {
 	stream rawconn.SendStream
 	conn   *Conn
+}
+
+// Context is canceled when the send side is closed or canceled.
+func (s *OutgoingUniStream) Context() context.Context {
+	return s.stream.Context()
 }
 
 // WriteMessage writes and logs a control message.

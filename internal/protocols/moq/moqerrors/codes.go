@@ -28,6 +28,10 @@ const (
 	// spec: draft-23, section 12.2
 	CodeMalformedMessage Code = 0x300
 
+	// CodeClosedControlStream is used when the peer closes a control stream.
+	// spec: draft-23, section 12.2
+	CodeClosedControlStream Code = 0x306
+
 	// CodeDeltaEncodingOverflow is used when a delta-encoded value is out of range.
 	// spec: draft-23, section 12.2
 	CodeDeltaEncodingOverflow Code = 0x400

@@ -106,6 +106,8 @@ func dialQUIC(
 
 	version, ok := version.Parse(qconn.ConnectionState().TLS.NegotiatedProtocol)
 	if !ok {
+		// client cannot reliably sent out close codes due to a race condition
+		// in the underlying QUIC/WebTransport library. send always 0 out for the momemnt.
 		qconn.CloseWithError(0, "") //nolint:errcheck
 		return nil, 0, fmt.Errorf("unsupported MoQ version: %s", qconn.ConnectionState().TLS.NegotiatedProtocol)
 	}
@@ -284,7 +286,7 @@ func (c *Client) Close() {
 
 func (c *Client) writeReadSetup(ctx context.Context, path string) error {
 	openCtx, cancel := context.WithTimeout(ctx, c.WriteTimeout)
-	clientStream, err := c.conn.OpenUniStreamSync(openCtx)
+	outboundStream, err := c.conn.OpenUniStreamSync(openCtx)
 	cancel()
 	if err != nil {
 		return err
@@ -295,19 +297,28 @@ func (c *Client) writeReadSetup(ctx context.Context, path string) error {
 		payload.Authority = c.URL.Host
 	}
 
-	clientStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
-	err = clientStream.WriteMessage(&payload)
+	outboundStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
+	err = outboundStream.WriteMessage(&payload)
 	if err != nil {
 		return err
 	}
 
-	serverStream, err := c.conn.AcceptUniStream(ctx)
+	c.errGroup.Go(func() error {
+		select {
+		case <-outboundStream.Context().Done():
+			return fmt.Errorf("outbound SETUP stream closed")
+		case <-c.errGroupCtx.Done():
+			return fmt.Errorf("terminated")
+		}
+	})
+
+	inboundStream, err := c.conn.AcceptUniStream(ctx)
 	if err != nil {
 		return err
 	}
 
-	serverStream.SetReadDeadline(time.Now().Add(c.ReadTimeout)) //nolint:errcheck
-	msg, err := serverStream.ReadMessage()
+	inboundStream.SetReadDeadline(time.Now().Add(c.ReadTimeout)) //nolint:errcheck
+	msg, err := inboundStream.ReadMessage()
 	if err != nil {
 		return err
 	}
@@ -321,11 +332,10 @@ func (c *Client) writeReadSetup(ctx context.Context, path string) error {
 		return fmt.Errorf("server sent PATH or AUTHORITY in SETUP")
 	}
 
-	// keep the SETUP stream open and monitor it
 	c.errGroup.Go(func() error {
-		serverStream.SetReadDeadline(time.Time{}) //nolint:errcheck
-		serverStream.Drain()                      //nolint:errcheck
-		return fmt.Errorf("SETUP stream closed")
+		inboundStream.SetReadDeadline(time.Time{}) //nolint:errcheck
+		inboundStream.Drain()                      //nolint:errcheck
+		return fmt.Errorf("inbound SETUP stream closed")
 	})
 
 	return nil
