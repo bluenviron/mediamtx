@@ -805,6 +805,12 @@ paths:
       summary: returns all paths.
       description: ""
       parameters:
+        - name: includeRecordings
+          in: query
+          description: also include paths that have recordings under the current configuration but are not instantiated.
+          schema:
+            type: boolean
+            default: false
         - name: page
           in: query
           description: page number.
