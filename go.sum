@@ -31,8 +31,6 @@ github.com/asticode/go-astikit v0.30.0 h1:DkBkRQRIxYcknlaU7W7ksNfn4gMFsB0tqMJflx
 github.com/asticode/go-astikit v0.30.0/go.mod h1:h4ly7idim1tNhaVkdVBeXQZEE3L0xblP7fCWbgwipF0=
 github.com/asticode/go-astits v1.17.0 h1:KrDxalNhZ/GJkbgVweD5xxCA9XoaW7tHuFiJB/sAZxs=
 github.com/asticode/go-astits v1.17.0/go.mod h1:psImoC1BhcAWIsyM/RnbO1OgUW+XSf8fZpFvF5McDyo=
-github.com/benburkert/openpgp v0.0.0-20160410205803-c2471f86866c h1:8XZeJrs4+ZYhJeJ2aZxADI2tGADS15AzIF8MQ8XAhT4=
-github.com/benburkert/openpgp v0.0.0-20160410205803-c2471f86866c/go.mod h1:x1vxHcL/9AVzuk5HOloOEPrtJY0MaalYr78afXZ+pWI=
 github.com/bluenviron/gohlslib/v2 v2.4.9 h1:qsenYEDfSIPVT23aB0vVwr9CHhkrxqYU/nN7gsc2rtQ=
 github.com/bluenviron/gohlslib/v2 v2.4.9/go.mod h1:4KEHjzT79y2Dcec/Yo3JxMuVUl7AkyLTo8t49vF07mo=
 github.com/bluenviron/gortmplib v1.0.7 h1:eCX4fSxofp7+SqQbCplccTbpMwbX9EgrPOYK+64GPiw=
@@ -54,8 +52,8 @@ github.com/cloudwego/base64x v0.1.7/go.mod h1:Cu1PV9zfrSf7ET2tIbWbbEy7jO7HHJ13q4
 github.com/creack/pty v1.1.7/go.mod h1:lj5s0c3V2DBrqTV7llrYr5NG6My20zk30Fl46Y7DoTY=
 github.com/cyphar/filepath-securejoin v0.6.1 h1:5CeZ1jPXEiYt3+Z6zqprSAgSWiggmpVyciv8syjIpVE=
 github.com/cyphar/filepath-securejoin v0.6.1/go.mod h1:A8hd4EnAeyujCJRrICiOWqjS1AX0a9kM5XL+NwKoYSc=
-github.com/datarhei/gosrt v0.13.1-0.20261030063829-0c9b164107d2 h1:ZPKlVJhryUQ8mnaIfHvzgOKj76ZnQKWI3YBDvU4JZ9k=
-github.com/datarhei/gosrt v0.13.1-0.20261030063829-0c9b164107d2/go.mod h1:E7utIa6Xr90Xi21VZ/haqro0aNjTO0YfeBiTAoSwfdA=
+github.com/datarhei/gosrt v0.13.1-0.20261215080708-e88101f1e96e h1:6rkvyeFwutAvLAmMYK+tmCUJ1KBe8kzw0B7RMqycp4s=
+github.com/datarhei/gosrt v0.13.1-0.20261215080708-e88101f1e96e/go.mod h1:KcSQcBYo0njTRDAXDRsUv+3/oFes5CiNE/b5Nkb24EY=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
