@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  go:
+  lint_go:
     runs-on: ubuntu-24.04
 
     steps:
@@ -28,7 +28,7 @@ jobs:
         with:
           version: v2.16.0
 
-  go_mod:
+  lint_go_mod:
     runs-on: ubuntu-24.04
 
     steps:
@@ -40,7 +40,7 @@ jobs:
 
       - run: make lint-go-mod
 
-  conf:
+  lint_conf:
     runs-on: ubuntu-24.04
 
     steps:
@@ -52,7 +52,7 @@ jobs:
 
       - run: make lint-conf
 
-  docslinks:
+  lint_docslinks:
     runs-on: ubuntu-24.04
 
     steps:
@@ -64,7 +64,7 @@ jobs:
 
       - run: make lint-docslinks
 
-  docsorder:
+  lint_docsorder:
     runs-on: ubuntu-24.04
 
     steps:
@@ -76,7 +76,7 @@ jobs:
 
       - run: make lint-docsorder
 
-  apidocs:
+  lint_apidocs:
     runs-on: ubuntu-24.04
 
     steps:
@@ -84,7 +84,7 @@ jobs:
 
       - run: make lint-apidocs
 
-  other:
+  lint_other:
     runs-on: ubuntu-24.04
 
     steps:
