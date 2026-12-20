@@ -95,7 +95,10 @@ func (c *Cleaner) cleanInterval() time.Duration {
 func (c *Cleaner) doRun() {
 	now := timeNow()
 
-	pathNames := recordstore.FindAllPathsWithSegments(c.PathConfs)
+	pathNames, err := recordstore.FindAllPathsWithSegments(c.ctx, c.PathConfs)
+	if err != nil {
+		return
+	}
 
 	for _, pathName := range pathNames {
 		c.processPath(now, pathName) //nolint:errcheck

@@ -18,15 +18,14 @@ var ErrNoSegmentsFound = errors.New("no recording segments found")
 
 var errFound = errors.New("found")
 
-// Segment is a recording segment.
-type Segment struct {
-	Fpath string
-	Start time.Time
-}
+// PathHasSegments checks whether a path has at least one recording segment.
+func PathHasSegments(ctx context.Context, pathConf *conf.Path, pathName string) (bool, error) {
+	if err := conf.IsValidPathName(pathName); err != nil {
+		return false, fmt.Errorf("invalid path name: %w (%s)", err, pathName)
+	}
 
-func fixedPathHasSegments(pathConf *conf.Path) bool {
 	recordPath := PathAddExtension(
-		strings.ReplaceAll(pathConf.RecordPath, "%path", pathConf.Name),
+		strings.ReplaceAll(pathConf.RecordPath, "%path", pathName),
 		pathConf.RecordFormat,
 	)
 
@@ -38,27 +37,32 @@ func fixedPathHasSegments(pathConf *conf.Path) bool {
 
 	err := filepath.WalkDir(commonPath, func(fpath string, info fs.DirEntry, err error) error {
 		if err != nil {
+			if fpath == commonPath && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			return err
+		}
+
+		if errCtx := ctx.Err(); errCtx != nil {
+			return errCtx
 		}
 
 		if !info.IsDir() {
 			var pa Path
-			ok := pa.Decode(recordPath, fpath)
-			if ok {
+			if pa.Decode(recordPath, fpath) {
 				return errFound
 			}
 		}
 
 		return nil
 	})
-	if err != nil && !errors.Is(err, errFound) {
-		return false
+	if errors.Is(err, errFound) {
+		return true, nil
 	}
-
-	return errors.Is(err, errFound)
+	return false, err
 }
 
-func regexpPathFindPathsWithSegments(pathConf *conf.Path) map[string]struct{} {
+func regexpPathFindPathsWithSegments(ctx context.Context, pathConf *conf.Path) map[string]struct{} {
 	recordPath := PathAddExtension(
 		pathConf.RecordPath,
 		pathConf.RecordFormat,
@@ -73,6 +77,10 @@ func regexpPathFindPathsWithSegments(pathConf *conf.Path) map[string]struct{} {
 	ret := make(map[string]struct{})
 
 	filepath.WalkDir(commonPath, func(fpath string, info fs.DirEntry, err error) error { //nolint:errcheck
+		if errCtx := ctx.Err(); errCtx != nil {
+			return errCtx
+		}
+
 		if err != nil {
 			return err
 		}
@@ -95,19 +103,35 @@ func regexpPathFindPathsWithSegments(pathConf *conf.Path) map[string]struct{} {
 }
 
 // FindAllPathsWithSegments returns all paths that have at least one segment.
-func FindAllPathsWithSegments(pathConfs map[string]*conf.Path) []string {
+// It returns a context error instead of partial results if scanning is canceled.
+func FindAllPathsWithSegments(ctx context.Context, pathConfs map[string]*conf.Path) ([]string, error) {
 	pathNames := make(map[string]struct{})
 
 	for _, pathConf := range pathConfs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
 		if pathConf.Regexp == nil {
-			if fixedPathHasSegments(pathConf) {
+			if found, _ := PathHasSegments(ctx, pathConf, pathConf.Name); found {
 				pathNames[pathConf.Name] = struct{}{}
 			}
 		} else {
-			for name := range regexpPathFindPathsWithSegments(pathConf) {
-				pathNames[name] = struct{}{}
+			for name := range regexpPathFindPathsWithSegments(ctx, pathConf) {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+
+				effectiveConf, _, _ := conf.FindPathConf(pathConfs, name)
+				if effectiveConf == pathConf {
+					pathNames[name] = struct{}{}
+				}
 			}
 		}
+	}
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	out := make([]string, len(pathNames))
@@ -118,7 +142,7 @@ func FindAllPathsWithSegments(pathConfs map[string]*conf.Path) []string {
 	}
 	sort.Strings(out)
 
-	return out
+	return out, nil
 }
 
 // FindSegments returns all segments of a path.
@@ -212,4 +236,10 @@ func FindSegments(
 	}
 
 	return segments, nil
+}
+
+// Segment is a recording segment.
+type Segment struct {
+	Fpath string
+	Start time.Time
 }

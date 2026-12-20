@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +14,19 @@ import (
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/recordstore"
 )
+
+type cancelAfterChecksContext struct {
+	context.Context
+	cancel          context.CancelFunc
+	checksRemaining atomic.Int32
+}
+
+func (ctx *cancelAfterChecksContext) Err() error {
+	if ctx.checksRemaining.Add(-1) == 0 {
+		ctx.cancel()
+	}
+	return ctx.Context.Err()
+}
 
 func TestFindAllPathsWithSegments(t *testing.T) {
 	dir := t.TempDir()
@@ -29,7 +43,7 @@ func TestFindAllPathsWithSegments(t *testing.T) {
 	err = os.WriteFile(filepath.Join(dir, "path2", "2015-07-19_22-15-25-000427.mp4"), []byte{1}, 0o644)
 	require.NoError(t, err)
 
-	paths := recordstore.FindAllPathsWithSegments(map[string]*conf.Path{
+	paths, err := recordstore.FindAllPathsWithSegments(t.Context(), map[string]*conf.Path{
 		"~^.*$": {
 			Name:         "~^.*$",
 			Regexp:       regexp.MustCompile("^.*$"),
@@ -42,6 +56,7 @@ func TestFindAllPathsWithSegments(t *testing.T) {
 			RecordFormat: conf.RecordFormatFMP4,
 		},
 	})
+	require.NoError(t, err)
 	require.Equal(t, []string{"path1", "path2"}, paths)
 }
 
@@ -51,7 +66,7 @@ func TestFindAllPathsWithSegmentsInvalidPath(t *testing.T) {
 	err := os.WriteFile(filepath.Join(dir, "_2015-05-19_22-15-25-000427.mp4"), []byte{1}, 0o644)
 	require.NoError(t, err)
 
-	paths := recordstore.FindAllPathsWithSegments(map[string]*conf.Path{
+	paths, err := recordstore.FindAllPathsWithSegments(t.Context(), map[string]*conf.Path{
 		"~^.*$": {
 			Name:         "~^.*$",
 			Regexp:       regexp.MustCompile("^.*$"),
@@ -59,7 +74,37 @@ func TestFindAllPathsWithSegmentsInvalidPath(t *testing.T) {
 			RecordFormat: conf.RecordFormatFMP4,
 		},
 	})
+	require.NoError(t, err)
 	require.Equal(t, []string{}, paths)
+}
+
+func TestFindAllPathsWithSegmentsCanceledDuringWalk(t *testing.T) {
+	for _, ca := range []string{"fixed", "regexp"} {
+		t.Run(ca, func(t *testing.T) {
+			dir := t.TempDir()
+			err := os.MkdirAll(filepath.Join(dir, "path1", "subdir"), 0o755)
+			require.NoError(t, err)
+
+			pathConf := &conf.Path{
+				Name:         "path1",
+				RecordPath:   filepath.Join(dir, "%path/%s"),
+				RecordFormat: conf.RecordFormatFMP4,
+			}
+			if ca == "regexp" {
+				pathConf.Name = "~^.*$"
+				pathConf.Regexp = regexp.MustCompile("^.*$")
+			}
+
+			baseCtx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			ctx := &cancelAfterChecksContext{Context: baseCtx, cancel: cancel}
+			ctx.checksRemaining.Store(3)
+
+			paths, err := recordstore.FindAllPathsWithSegments(ctx, map[string]*conf.Path{pathConf.Name: pathConf})
+			require.ErrorIs(t, err, context.Canceled)
+			require.Nil(t, paths)
+		})
+	}
 }
 
 func TestFindSegments(t *testing.T) {
