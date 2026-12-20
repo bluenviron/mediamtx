@@ -404,13 +404,21 @@ func TestClientSetupReadTimeout(t *testing.T) {
 }
 
 func TestClientSetupStream(t *testing.T) {
-	for _, ca := range []version.Version{version.Draft17, testVersion} {
-		t.Run(ca.String(), func(t *testing.T) {
+	for _, ca := range []struct {
+		name        string
+		version     version.Version
+		stopSending bool
+	}{
+		{name: "draft17 FIN", version: version.Draft17},
+		{name: "FIN", version: testVersion},
+		{name: "STOP_SENDING", version: testVersion, stopSending: true},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
 			cert, err := tls.X509KeyPair(test.TLSCertPub, test.TLSCertKey)
 			require.NoError(t, err)
 			listener, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{
 				Certificates: []tls.Certificate{cert},
-				NextProtos:   []string{ca.String()},
+				NextProtos:   []string{ca.version.String()},
 			}, nil)
 			require.NoError(t, err)
 			defer listener.Close() //nolint:errcheck
@@ -436,14 +444,14 @@ func TestClientSetupStream(t *testing.T) {
 
 			w, err := peer.OpenUniStreamSync(ctx)
 			require.NoError(t, err)
-			marshaled7, err := controlmessage.Setup{}.Marshal(ca)
+			marshaled7, err := controlmessage.Setup{}.Marshal(ca.version)
 			require.NoError(t, err)
 			_, err = w.Write(marshaled7)
 			require.NoError(t, err)
 
 			r, err := peer.AcceptUniStream(ctx)
 			require.NoError(t, err)
-			msg, err := controlmessage.Read(r, ca)
+			msg, err := controlmessage.Read(r, ca.version)
 			require.NoError(t, err)
 
 			require.NoError(t, <-result)
@@ -458,15 +466,20 @@ func TestClientSetupStream(t *testing.T) {
 			_, err = r.Read(make([]byte, 1))
 			require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 
-			// closing the SETUP stream must terminate the session.
-			w.Close() //nolint:errcheck
+			wantErr := "inbound SETUP stream closed"
+			if ca.stopSending {
+				r.CancelRead(0)
+				wantErr = "outbound SETUP stream closed"
+			} else {
+				require.NoError(t, w.Close())
+			}
 
 			waitErr := make(chan error, 1)
 			go func() { waitErr <- client.Wait() }()
 
 			select {
 			case err = <-waitErr:
-				require.EqualError(t, err, "SETUP stream closed")
+				require.EqualError(t, err, wantErr)
 			case <-ctx.Done():
 				t.Fatal("client did not terminate")
 			}

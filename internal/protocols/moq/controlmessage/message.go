@@ -21,6 +21,13 @@ func notAllowedCode(ver version.Version) moqerrors.Code {
 	return moqerrors.CodeProtocolViolation
 }
 
+func lengthExceededCode(ver version.Version) moqerrors.Code {
+	if ver >= version.Draft23 {
+		return moqerrors.CodeFieldLengthExceeded
+	}
+	return moqerrors.CodeProtocolViolation
+}
+
 // Message is a control message.
 // spec:
 // - draft-17, section 9
@@ -111,17 +118,6 @@ func marshalTypeAndPayloadSizeSize(typ varint.Varint, payloadSize int, ver versi
 }
 
 func marshalTypeAndPayloadSize(typ varint.Varint, payloadSize int, buf []byte, ver version.Version) (int, error) {
-	if payloadSize > maxBodySize {
-		var code moqerrors.Code
-		if ver >= version.Draft23 {
-			code = moqerrors.CodeFieldLengthExceeded
-		}
-		return 0, &moqerrors.CodedError{
-			Code: code,
-			Err:  fmt.Errorf("field length exceeded: control message body size %d", payloadSize),
-		}
-	}
-
 	n, err := typ.MarshalTo(buf, ver)
 	if err != nil {
 		return 0, err
