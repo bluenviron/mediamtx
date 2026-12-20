@@ -780,6 +780,7 @@ func (s *session) onPublishCatalog(
 			if writeErr != nil {
 				return writeErr
 			}
+
 			return err
 		}
 
@@ -791,6 +792,7 @@ func (s *session) onPublishCatalog(
 			if writeErr != nil {
 				return writeErr
 			}
+
 			return err
 		}
 
