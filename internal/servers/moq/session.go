@@ -500,6 +500,19 @@ func (s *session) rejectRequest(
 	return nil
 }
 
+func (s *session) rejectRequestFatal(
+	wstream *conn.ControlStream,
+	code controlmessage.RequestErrorCode,
+	reason error,
+) error {
+	writeErr := s.rejectRequest(wstream, code, reason)
+	if writeErr != nil {
+		return writeErr
+	}
+
+	return reason
+}
+
 func (s *session) onSubscribeCatalog(
 	errGroupCtx context.Context,
 	errGroup *errgroup.Group,
@@ -539,13 +552,7 @@ func (s *session) onSubscribeCatalog(
 		} else {
 			code = controlmessage.RequestErrorCodeNotSupported
 		}
-
-		writeErr := s.rejectRequest(wstream, code, err)
-		if writeErr != nil {
-			return writeErr
-		}
-
-		return err
+		return s.rejectRequestFatal(wstream, code, err)
 	}
 
 	if addRes.AuthRes.ExpiresAt != nil {
@@ -776,24 +783,14 @@ func (s *session) onPublishCatalog(
 		var cat catalog.Catalog
 		err := cat.Unmarshal(objs[0].Payload)
 		if err != nil {
-			writeErr := s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
-			if writeErr != nil {
-				return writeErr
-			}
-
-			return err
+			return s.rejectRequestFatal(wstream, controlmessage.RequestErrorCodeUninterested, err)
 		}
 
 		var subStream *stream.SubStream
 
 		medias, inboundSetupTracks, err := moq.ToStream(&cat, &subStream)
 		if err != nil {
-			writeErr := s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
-			if writeErr != nil {
-				return writeErr
-			}
-
-			return err
+			return s.rejectRequestFatal(wstream, controlmessage.RequestErrorCodeUninterested, err)
 		}
 
 		s.inboundOrchestrator = &reorderer.Orchestrator{Parent: s}
@@ -826,13 +823,7 @@ func (s *session) onPublishCatalog(
 			} else {
 				code = controlmessage.RequestErrorCodeUninterested
 			}
-
-			writeErr := s.rejectRequest(wstream, code, err)
-			if writeErr != nil {
-				return writeErr
-			}
-
-			return err
+			return s.rejectRequestFatal(wstream, code, err)
 		}
 
 		if addRes.AuthRes.ExpiresAt != nil {
@@ -910,14 +901,8 @@ func (s *session) onPublishTrack(
 	setupTrack, ok := s.inboundSetupTracks[m.TrackName]
 	if !ok {
 		s.mutex.Unlock()
-		err := fmt.Errorf("unknown or already published track %q", m.TrackName)
-
-		writeErr := s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
-		if writeErr != nil {
-			return writeErr
-		}
-
-		return err
+		return s.rejectRequestFatal(wstream, controlmessage.RequestErrorCodeUninterested,
+			fmt.Errorf("unknown or already published track %q", m.TrackName))
 	}
 
 	if _, ok = s.subGroupHandlers[m.TrackAlias]; ok {
@@ -931,13 +916,7 @@ func (s *session) onPublishTrack(
 	writeObjects, err := setupTrack(m.TrackProperties)
 	if err != nil {
 		s.mutex.Unlock()
-
-		writeErr := s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
-		if writeErr != nil {
-			return writeErr
-		}
-
-		return err
+		return s.rejectRequestFatal(wstream, controlmessage.RequestErrorCodeUninterested, err)
 	}
 
 	track := &inboundTrack{
