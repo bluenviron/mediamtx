@@ -474,7 +474,6 @@ func (s *session) getPathNameAndQuery() (string, string) {
 	return s.pathName, s.query
 }
 
-// rejectRequest refuses a request and releases its stream, without closing the session.
 func (s *session) rejectRequest(
 	wstream *conn.ControlStream,
 	code controlmessage.RequestErrorCode,
