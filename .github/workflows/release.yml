@@ -22,18 +22,12 @@ jobs:
 
       - run: make binaries
 
-      - run: cd binaries && sha256sum -b * > checksums.sha256
-
-      - uses: actions/attest@v4.2.2
-        with:
-          subject-path: "${{ github.workspace }}/binaries/*"
-
       - uses: actions/upload-artifact@v7
         with:
           name: binaries
           path: binaries
 
-  github_release:
+  notarize:
     needs: binaries
     runs-on: ubuntu-24.04
 
@@ -42,6 +36,28 @@ jobs:
         with:
           name: binaries
           path: binaries
+
+      - run: sha256sum -b * > checksums.sha256
+        working-directory: binaries
+
+      - uses: actions/attest@v4.2.2
+        with:
+          subject-path: "${{ github.workspace }}/binaries/*"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checksums.sha256
+          path: binaries/checksums.sha256
+
+  github_release:
+    needs: notarize
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: binaries
+          merge-multiple: true
 
       - uses: actions/github-script@v9
         with:
