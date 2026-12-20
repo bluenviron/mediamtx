@@ -397,9 +397,7 @@ func (s *session) runBidiStream(
 
 	case *controlmessage.PublishNamespace, *controlmessage.TrackStatus, *controlmessage.Fetch,
 		*controlmessage.SubscribeNamespace, *controlmessage.SubscribeTracks:
-		// limited endpoints should refuse unsupported requests without closing the session.
-		// spec: draft-22, section 1.6
-		return s.writeRequestError(wstream, controlmessage.RequestErrorCodeNotSupported, "not supported")
+		return s.rejectRequest(wstream, controlmessage.RequestErrorCodeNotSupported, errors.New("not supported"))
 
 	default:
 		return fmt.Errorf("unsupported message type: %T", msg)
@@ -413,16 +411,16 @@ func (s *session) getPathNameAndQuery() (string, string) {
 	return s.pathName, s.query
 }
 
-// writeRequestError refuses a request and releases its stream, without closing the session.
-func (s *session) writeRequestError(
+// rejectRequest refuses a request and releases its stream, without closing the session.
+func (s *session) rejectRequest(
 	wstream *conn.ControlStream,
 	code controlmessage.RequestErrorCode,
-	reason string,
+	reason error,
 ) error {
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
 	err := wstream.WriteMessage(&controlmessage.RequestError{
 		Code:   code,
-		Reason: reason,
+		Reason: reason.Error(),
 	})
 	if err != nil {
 		return err
@@ -437,19 +435,6 @@ func (s *session) writeRequestError(
 	wstream.Drain()                                                       //nolint:errcheck
 
 	return nil
-}
-
-func (s *session) rejectRequest(
-	wstream *conn.ControlStream,
-	code controlmessage.RequestErrorCode,
-	finalErr error,
-) error {
-	err := s.writeRequestError(wstream, code, finalErr.Error())
-	if err != nil {
-		return err
-	}
-
-	return finalErr
 }
 
 func (s *session) onSubscribeCatalog(
@@ -492,7 +477,12 @@ func (s *session) onSubscribeCatalog(
 			code = controlmessage.RequestErrorCodeNotSupported
 		}
 
-		return s.rejectRequest(wstream, code, err)
+		writeErr := s.rejectRequest(wstream, code, err)
+		if writeErr != nil {
+			return writeErr
+		}
+
+		return err
 	}
 
 	if addRes.AuthRes.ExpiresAt != nil {
@@ -705,14 +695,22 @@ func (s *session) onPublishCatalog(
 		var cat catalog.Catalog
 		err := cat.Unmarshal(payload)
 		if err != nil {
-			return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+			writeErr := s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+			if writeErr != nil {
+				return writeErr
+			}
+			return err
 		}
 
 		var subStream *stream.SubStream
 
 		medias, inboundSetupTracks, err := moq.ToStream(&cat, &subStream)
 		if err != nil {
-			return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+			writeErr := s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+			if writeErr != nil {
+				return writeErr
+			}
+			return err
 		}
 
 		s.inboundTracks = make(map[uint64]*inboundTrack)
@@ -747,7 +745,12 @@ func (s *session) onPublishCatalog(
 				code = controlmessage.RequestErrorCodeUninterested
 			}
 
-			return s.rejectRequest(wstream, code, err)
+			writeErr := s.rejectRequest(wstream, code, err)
+			if writeErr != nil {
+				return writeErr
+			}
+
+			return err
 		}
 
 		if addRes.AuthRes.ExpiresAt != nil {
@@ -823,20 +826,38 @@ func (s *session) onPublishTrack(
 	setupTrack, ok := s.inboundSetupTracks[m.TrackName]
 	if !ok {
 		s.mutex.Unlock()
-		return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested,
-			fmt.Errorf("unknown or already published track %q", m.TrackName))
+		err := fmt.Errorf("unknown or already published track %q", m.TrackName)
+
+		writeErr := s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+		if writeErr != nil {
+			return writeErr
+		}
+
+		return err
 	}
 
 	if _, ok = s.inboundTracks[m.TrackAlias]; ok || m.TrackAlias == 0 {
 		s.mutex.Unlock()
-		return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested,
-			fmt.Errorf("track alias %d already in use", m.TrackAlias))
+		err := fmt.Errorf("track alias %d already in use", m.TrackAlias)
+
+		writeErr := s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+		if writeErr != nil {
+			return writeErr
+		}
+
+		return err
 	}
 
 	writeObjects, err := setupTrack(m.TrackProperties)
 	if err != nil {
 		s.mutex.Unlock()
-		return s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+
+		writeErr := s.rejectRequest(wstream, controlmessage.RequestErrorCodeUninterested, err)
+		if writeErr != nil {
+			return writeErr
+		}
+
+		return err
 	}
 
 	track := &inboundTrack{
