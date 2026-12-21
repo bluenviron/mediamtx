@@ -8,9 +8,7 @@ There are several ways to change configuration parameters:
 
 1. Edit the configuration file.
 
-   When installing the server as a [standalone binary](../1-kickoff/2-install.md#standalone-binary), the configuration file is included into the release bundle.
-
-   When installing the server as a [Docker container](../1-kickoff/2-install.md#docker-container), you need to download the configuration file in a local folder, mount the folder and point `MediaMTX` to the file in the folder:
+   When installing the server as a [Docker container](../1-kickoff/2-install.md#docker-container), download the configuration file in a local folder, mount the folder and point _MediaMTX_ to the file in the folder:
 
    ```sh
    mkdir mediamtx-config
@@ -29,6 +27,10 @@ There are several ways to change configuration parameters:
    -w /etc/mediamtx \
    bluenviron/mediamtx:1 ./mediamtx.yml
    ```
+
+   When installing the server as an [Ubuntu/Debian package](../1-kickoff/2-install.md#ubuntudebian-package), the configuration file is in `/etc/mediamtx/mediamtx.yml`.
+
+   When installing the server as a [Standalone binary](../1-kickoff/2-install.md#standalone-binary), the configuration file is included into the release bundle.
 
    You can edit the configuration file when the server is running (hot reloading). Changes are detected and applied without disconnecting existing clients, whenever it's possible.
 

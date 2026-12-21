@@ -1,0 +1,44 @@
+#!/bin/sh -eu
+
+case "$1" in
+    configure|abort-upgrade|abort-deconfigure|abort-remove) ;;
+    *) exit 0 ;;
+esac
+
+unit=mediamtx.service
+
+if [ "$1" = configure ]; then
+    adduser --system --group --no-create-home mediamtx
+
+    # allow accessing the raspberry pi camera
+    case "$DPKG_MAINTSCRIPT_ARCH" in
+        arm64|armhf)
+            if ! id -nG mediamtx | grep -Eq '(^| )video( |$)'; then
+                adduser mediamtx video
+            fi
+            ;;
+    esac
+
+    conf=/etc/mediamtx/mediamtx.yml
+    if [ -f "$conf" ] && ! dpkg-statoverride --list "$conf" >/dev/null; then
+        chmod 0600 "$conf"
+        chown root:mediamtx "$conf"
+        chmod 0640 "$conf"
+    fi
+fi
+
+deb-systemd-helper unmask "$unit" >/dev/null || true
+if deb-systemd-helper --quiet was-enabled "$unit"; then
+    deb-systemd-helper enable "$unit" >/dev/null || true
+else
+    deb-systemd-helper update-state "$unit" >/dev/null || true
+fi
+
+if [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload >/dev/null || true
+    if [ -n "${2:-}" ]; then
+        deb-systemd-invoke restart "$unit" >/dev/null || true
+    else
+        deb-systemd-invoke start "$unit" >/dev/null || true
+    fi
+fi

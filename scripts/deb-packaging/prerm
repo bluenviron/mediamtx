@@ -1,0 +1,5 @@
+#!/bin/sh -eu
+
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    deb-systemd-invoke stop mediamtx.service >/dev/null || true
+fi
