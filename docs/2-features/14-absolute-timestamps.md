@@ -42,7 +42,7 @@ The `EXT-X-PROGRAM-DATE-TIME` value is the absolute timestamp that corresponds t
 
 A library that can read absolute timestamps with HLS is [gohlslib](https://github.com/bluenviron/gohlslib).
 
-## Absolute timestamp in RTSP and WebRTC
+## Absolute timestamp with RTCP sender reports (RTSP and WebRTC)
 
 In RTSP and WebRTC, absolute timestamps are routed through periodic RTCP sender reports:
 
@@ -72,7 +72,9 @@ A library that can read absolute timestamps with RTSP is [gortsplib](https://git
 
 A browser can read absolute timestamps with WebRTC if it exposes the [estimatedPlayoutTimestamp](https://www.w3.org/TR/webrtc-stats/#dom-rtcinboundrtpstreamstats-estimatedplayouttimestamp) statistic.
 
-In WebRTC, the absolute timestamp is also sent with every packet through the [Absolute Capture Time](https://webrtc.googlesource.com/src/+/refs/heads/main/docs/native-code/rtp-hdrext/abs-capture-time) RTP header extension, when the reader offers it. Chromium-based browsers support the extension but don't offer it by default, it has to be enabled before creating the offer:
+## Absolute timestamp with Absolute Capture Time Extension (WebRTC)
+
+In WebRTC, absolute timestamps are also routed with every packet through the [Absolute Capture Time](https://webrtc.googlesource.com/src/+/refs/heads/main/docs/native-code/rtp-hdrext/abs-capture-time) RTP header extension, when the reader offers it. Chromium-based browsers support the extension but don't offer it by default, it has to be enabled before creating the offer:
 
 ```js
 const transceiver = pc.addTransceiver("video", { direction: "recvonly" });

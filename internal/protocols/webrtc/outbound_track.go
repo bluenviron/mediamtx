@@ -10,10 +10,10 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-func outboundTrackAbsCaptureTimeExtensionID(params webrtc.RTPSendParameters) uint8 {
+func outboundTrackExtensionID(params webrtc.RTPSendParameters, uri string) int {
 	for _, ext := range params.HeaderExtensions {
-		if ext.URI == absCaptureTimeExtensionURI {
-			return uint8(ext.ID)
+		if ext.URI == uri {
+			return ext.ID
 		}
 	}
 	return 0
@@ -30,6 +30,7 @@ type OutboundTrack struct {
 
 	absCaptureTimeExtIDFilled bool
 	absCaptureTimeExtID       uint8
+	absCaptureTimeExtProfile  uint16
 }
 
 func (t *OutboundTrack) isVideo() bool {
@@ -112,7 +113,22 @@ func (t *OutboundTrack) WriteRTPWithNTP(pkt *rtp.Packet, ntp time.Time) error {
 	// extensions are negotiated after setup(), so the ID is filled on first write
 	if !t.absCaptureTimeExtIDFilled {
 		t.absCaptureTimeExtIDFilled = true
-		t.absCaptureTimeExtID = outboundTrackAbsCaptureTimeExtensionID(t.sender.GetParameters())
+
+		params := t.sender.GetParameters()
+		absCaptureTimeID := outboundTrackExtensionID(params, absCaptureTimeExtensionURI)
+		twccID := outboundTrackExtensionID(params, twccExtensionURI)
+
+		if absCaptureTimeID > 0 && absCaptureTimeID <= 255 {
+			t.absCaptureTimeExtID = uint8(absCaptureTimeID)
+
+			// one-byte headers can only encode IDs 1-14.
+			// TWCC is added later by the interceptor and must fit in the same profile.
+			if absCaptureTimeID > 14 || twccID > 14 {
+				t.absCaptureTimeExtProfile = rtp.ExtensionProfileTwoByte
+			} else {
+				t.absCaptureTimeExtProfile = rtp.ExtensionProfileOneByte
+			}
+		}
 	}
 
 	// send the absolute timestamp of the packet to peers that asked for it
@@ -122,7 +138,14 @@ func (t *OutboundTrack) WriteRTPWithNTP(pkt *rtp.Packet, ntp time.Time) error {
 			return err
 		}
 
-		err = pkt.SetExtension(t.absCaptureTimeExtID, buf)
+		// SetExtension() picks the profile by payload size on packets without extensions,
+		// so the profile is set before.
+		if !pkt.Extension {
+			pkt.Extension = true
+			pkt.ExtensionProfile = t.absCaptureTimeExtProfile
+		}
+
+		err = pkt.SetExtensionWithProfile(t.absCaptureTimeExtID, buf, t.absCaptureTimeExtProfile)
 		if err != nil {
 			return err
 		}

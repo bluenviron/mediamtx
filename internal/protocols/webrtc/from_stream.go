@@ -32,7 +32,7 @@ const (
 	webrtcMinPayloadMaxSize     = 100
 	rtpHeaderSize               = 12
 	srtpAuthTagSize             = 16 // AEAD_AES_128_GCM; AES128_CM_HMAC_SHA1_80 uses 10
-	rtpHeaderExtensionsSize     = 16 // 4 (profile + length) + 3 (TWCC) + 9 (absolute capture time)
+	rtpHeaderExtensionsSize     = 20 // 4 (profile + length) + 4 (TWCC) + 10 (abs-capture-time) + 2 (padding)
 	audioPTSDriftTolerance      = 500 * time.Millisecond
 	seiUserDataUnregistered     = 5
 )

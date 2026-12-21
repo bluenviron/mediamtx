@@ -842,13 +842,13 @@ func TestPeerConnectionPublishRead(t *testing.T) {
 }
 
 func TestPeerConnectionWriteAbsCaptureTime(t *testing.T) {
-	for _, ca := range []string{"offered", "not offered"} {
+	for _, ca := range []string{"offered", "offered with two-byte id", "not offered"} {
 		t.Run(ca, func(t *testing.T) {
 			mediaEngine := &webrtc.MediaEngine{}
 			err := mediaEngine.RegisterDefaultCodecs()
 			require.NoError(t, err)
 
-			if ca == "offered" {
+			if ca != "not offered" {
 				err = mediaEngine.RegisterHeaderExtension(
 					webrtc.RTPHeaderExtensionCapability{URI: absCaptureTimeExtensionURI},
 					webrtc.RTPCodecTypeVideo)
@@ -907,7 +907,17 @@ func TestPeerConnectionWriteAbsCaptureTime(t *testing.T) {
 			err = reader.SetLocalDescription(offer)
 			require.NoError(t, err)
 
-			answer, err := pub.CreateFullAnswer(&offer, false)
+			pubOffer := offer
+
+			if ca == "offered with two-byte id" {
+				// pion never offers IDs above 14, so the offer is edited
+				// to use an ID that does not fit in one-byte headers.
+				pubOffer.SDP = regexp.MustCompile(`a=extmap:\d+ `+regexp.QuoteMeta(absCaptureTimeExtensionURI)).
+					ReplaceAllString(offer.SDP, "a=extmap:16 "+absCaptureTimeExtensionURI)
+				require.NotEqual(t, offer.SDP, pubOffer.SDP)
+			}
+
+			answer, err := pub.CreateFullAnswer(&pubOffer, false)
 			require.NoError(t, err)
 
 			err = reader.SetRemoteDescription(*answer)
@@ -932,14 +942,27 @@ func TestPeerConnectionWriteAbsCaptureTime(t *testing.T) {
 			id := <-extID
 			pkt := <-recv
 
-			if ca == "offered" {
+			switch ca {
+			case "offered":
 				require.NotZero(t, id)
+				require.LessOrEqual(t, id, uint8(14))
+				require.Equal(t, uint16(rtp.ExtensionProfileOneByte), pkt.ExtensionProfile)
 
 				var ext rtp.AbsCaptureTimeExtension
 				err = ext.Unmarshal(pkt.GetExtension(id))
 				require.NoError(t, err)
 				require.WithinDuration(t, ntp, ext.CaptureTime(), time.Microsecond)
-			} else {
+
+			case "offered with two-byte id":
+				require.NotZero(t, id)
+				require.Equal(t, uint16(rtp.ExtensionProfileTwoByte), pkt.ExtensionProfile)
+
+				var ext rtp.AbsCaptureTimeExtension
+				err = ext.Unmarshal(pkt.GetExtension(16))
+				require.NoError(t, err)
+				require.WithinDuration(t, ntp, ext.CaptureTime(), time.Microsecond)
+
+			default:
 				require.Zero(t, id)
 			}
 		})
