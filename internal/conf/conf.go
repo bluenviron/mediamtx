@@ -754,11 +754,11 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 	}
 
-	if conf.UIAllStreamsRows < 1 {
-		return fmt.Errorf("uiAllStreamsRows must be at least 1")
+	if conf.UIAllStreamsRows < 1 || conf.UIAllStreamsRows > uiMaxGridDimension {
+		return fmt.Errorf("uiAllStreamsRows must be between 1 and %d", uiMaxGridDimension)
 	}
-	if conf.UIAllStreamsCols < 1 {
-		return fmt.Errorf("uiAllStreamsCols must be at least 1")
+	if conf.UIAllStreamsCols < 1 || conf.UIAllStreamsCols > uiMaxGridDimension {
+		return fmt.Errorf("uiAllStreamsCols must be between 1 and %d", uiMaxGridDimension)
 	}
 
 	uiViewNames := make(map[string]struct{}, len(conf.UIViews))
@@ -778,11 +778,11 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 		rows := *cmp.Or(view.Rows, new(2))
 		cols := *cmp.Or(view.Cols, new(2))
-		if rows < 1 {
-			return fmt.Errorf("uiViews: rows for view '%s' must be at least 1", view.Name)
+		if rows < 1 || rows > uiMaxGridDimension {
+			return fmt.Errorf("uiViews: rows for view '%s' must be between 1 and %d", view.Name, uiMaxGridDimension)
 		}
-		if cols < 1 {
-			return fmt.Errorf("uiViews: cols for view '%s' must be at least 1", view.Name)
+		if cols < 1 || cols > uiMaxGridDimension {
+			return fmt.Errorf("uiViews: cols for view '%s' must be between 1 and %d", view.Name, uiMaxGridDimension)
 		}
 		for _, path := range view.Paths {
 			if path.Name == "" {
