@@ -52,7 +52,8 @@ func isHTTP(req *Request) bool {
 		req.Action == conf.AuthActionPlayback ||
 		req.Action == conf.AuthActionAPI ||
 		req.Action == conf.AuthActionMetrics ||
-		req.Action == conf.AuthActionPprof
+		req.Action == conf.AuthActionPprof ||
+		req.Action == conf.AuthActionUI
 }
 
 func matchesPermission(perms []conf.AuthInternalUserPermission, req *Request) bool {

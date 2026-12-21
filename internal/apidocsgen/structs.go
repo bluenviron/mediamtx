@@ -259,6 +259,14 @@ var structs = []struct {
 		typ:          reflect.TypeOf(defs.APIStaticSourceTypeSpecificWebRTC{}),
 	},
 	{
+		externalName: "UIView",
+		typ:          reflect.TypeOf(conf.UIView{}),
+	},
+	{
+		externalName: "UIViewPath",
+		typ:          reflect.TypeOf(conf.UIViewPath{}),
+	},
+	{
 		externalName: "WebRTCICEServer",
 		typ:          reflect.TypeOf(conf.WebRTCICEServer{}),
 	},
@@ -580,7 +588,11 @@ func generateStructSchema(rt reflect.Type, descriptions map[string]string) (open
 		name, _, _ := strings.Cut(jsonTag, ",")
 		deprecated := field.Tag.Get("deprecated") == "true"
 
-		if name == "" || name == "-" || name == "pathDefaults" || name == "paths" {
+		if name == "" || name == "-" {
+			continue
+		}
+
+		if rt == reflect.TypeOf(conf.Conf{}) && (name == "pathDefaults" || name == "paths") {
 			continue
 		}
 

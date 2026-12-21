@@ -5,6 +5,7 @@
 /internal/core/VERSION
 /internal/servers/hls/hls.min.js
 /internal/staticsources/rpicamera/mtxrpicam_*/
+/internal/ui/build/
 /auto.crt
 /auto.key
 /internal/core/auto.crt

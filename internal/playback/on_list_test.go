@@ -2,11 +2,13 @@ package playback_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,12 +19,49 @@ import (
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 	mcodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 
 	"github.com/bluenviron/mediamtx/internal/auth"
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/playback"
+	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 	"github.com/bluenviron/mediamtx/internal/test"
 )
+
+func openListSegmentWriters(paths []string, writers []*os.File) int {
+	count := 0
+	for i, path := range paths {
+		if writers[i] == nil {
+			writers[i], _ = os.OpenFile(path, os.O_WRONLY|unix.O_NONBLOCK, 0)
+		}
+		if writers[i] != nil {
+			count++
+		}
+	}
+	return count
+}
+
+func closeListSegmentWriters(writers []*os.File) {
+	for i, writer := range writers {
+		if writer != nil {
+			writer.Close()
+			writers[i] = nil
+		}
+	}
+}
+
+func pollListSegmentReads(timeout time.Duration, check func() bool) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if check() {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
 
 func TestOnList(t *testing.T) {
 	for _, ca := range []string{
@@ -372,6 +411,46 @@ func TestOnListCachedDuration(t *testing.T) {
 	}, out)
 }
 
+func TestOnListMounted(t *testing.T) {
+	dir := t.TempDir()
+	writeSegment1(t, filepath.Join(dir, "2008-11-07_11-22-00-500000.mp4"))
+
+	s := &playback.Server{
+		Address:      "127.0.0.1:0",
+		ReadTimeout:  conf.Duration(10 * time.Second),
+		WriteTimeout: conf.Duration(10 * time.Second),
+		PathConfs: map[string]*conf.Path{
+			"mypath": {
+				Name:         "mypath",
+				RecordPath:   filepath.Join(dir, "%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			},
+		},
+		AuthManager: test.NilAuthManager,
+		Parent:      test.NilLogger,
+	}
+	require.NoError(t, s.Initialize())
+	defer s.Close()
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "https://example.com:8050/list?path=mypath", nil)
+	req.Header.Set("X-Forwarded-Proto", "http")
+	s.HTTPHandler().ServeHTTP(w, httpp.WithPathPrefix(req, "/playback"))
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var out []struct {
+		URL string `json:"url"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+	require.Len(t, out, 1)
+	u, err := url.Parse(out[0].URL)
+	require.NoError(t, err)
+	require.Equal(t, "https", u.Scheme)
+	require.Equal(t, "example.com:8050", u.Host)
+	require.Equal(t, "/playback/get", u.Path)
+	require.Equal(t, "mypath", u.Query().Get("path"))
+}
+
 func TestOnListXForwardedProto(t *testing.T) {
 	dir := t.TempDir()
 
@@ -556,6 +635,96 @@ func TestOnListSegmentLookupStatus(t *testing.T) {
 			require.NoError(t, err)
 			defer res.Body.Close()
 			require.Equal(t, ca.status, res.StatusCode)
+		})
+	}
+}
+
+func TestOnListParallelSegmentReads(t *testing.T) {
+	const maxReaders = 16
+	const wait = 3 * time.Second
+
+	for _, ca := range []string{"bounded", "canceled"} {
+		t.Run(ca, func(t *testing.T) {
+			dir := t.TempDir()
+			paths := make([]string, 2*maxReaders)
+			for i := range paths {
+				start := time.Date(2008, 11, 7, 11, 22, i, 0, time.UTC)
+				paths[i] = filepath.Join(dir, start.Format("2006-01-02_15-04-05")+".mp4")
+				require.NoError(t, unix.Mkfifo(paths[i], 0o600))
+			}
+
+			s := &playback.Server{
+				Address:      "127.0.0.1:0",
+				ReadTimeout:  conf.Duration(10 * time.Second),
+				WriteTimeout: conf.Duration(10 * time.Second),
+				PathConfs: map[string]*conf.Path{
+					"mypath": {
+						Name:         "mypath",
+						RecordPath:   filepath.Join(dir, "%Y-%m-%d_%H-%M-%S"),
+						RecordFormat: conf.RecordFormatFMP4,
+					},
+				},
+				AuthManager: test.NilAuthManager,
+				Parent:      test.NilLogger,
+			}
+			require.NoError(t, s.Initialize())
+			t.Cleanup(s.Close)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/list?path=mypath", nil)
+			res := httptest.NewRecorder()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				s.HTTPHandler().ServeHTTP(res, req)
+			}()
+
+			writers := make([]*os.File, len(paths))
+			requestDone := func() bool {
+				select {
+				case <-done:
+					return true
+				default:
+					return false
+				}
+			}
+			drain := func() bool {
+				if requestDone() {
+					return true
+				}
+				openListSegmentWriters(paths, writers)
+				closeListSegmentWriters(writers)
+				return false
+			}
+			t.Cleanup(func() {
+				cancel()
+				closeListSegmentWriters(writers)
+				require.True(t, pollListSegmentReads(wait, drain), "failed to drain the list request")
+			})
+
+			readyReaders := 2
+			if ca == "canceled" {
+				readyReaders = maxReaders
+			}
+			require.True(t, pollListSegmentReads(wait, func() bool {
+				return openListSegmentWriters(paths, writers) >= readyReaders
+			}), "expected at least %d concurrent segment reads", readyReaders)
+
+			if ca == "canceled" {
+				cancel()
+				closeListSegmentWriters(writers)
+				require.True(t, pollListSegmentReads(wait, requestDone), "reads continued after cancellation")
+				require.Empty(t, res.Body.String())
+				return
+			}
+
+			// Keep writers open while counting so readers cannot advance to another segment.
+			require.False(t, pollListSegmentReads(100*time.Millisecond, func() bool {
+				return openListSegmentWriters(paths, writers) > maxReaders
+			}), "expected at most %d concurrent segment reads", maxReaders)
+			closeListSegmentWriters(writers)
+			require.True(t, pollListSegmentReads(wait, drain), "list request did not finish")
+			require.Equal(t, http.StatusNotFound, res.Code)
 		})
 	}
 }
