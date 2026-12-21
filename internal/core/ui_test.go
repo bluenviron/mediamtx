@@ -70,7 +70,13 @@ func requestUI(t *testing.T, hc *http.Client, method, url, body string) (*uiResp
 }
 
 func TestCoreUI(t *testing.T) {
-	startForUI(t, "rtsp: no\nrtmp: no\nwebrtc: no\nwebrtcAddress: 127.0.0.1:0\nwebrtcLocalUDPAddress: 127.0.0.1:0\n"+
+	hlsListener, listenErr := net.Listen("tcp4", "127.0.0.1:0")
+	require.NoError(t, listenErr)
+	hlsAddress := hlsListener.Addr().String()
+	require.NoError(t, hlsListener.Close())
+
+	startForUI(t, "rtsp: no\nrtmp: no\nhlsAddress: "+hlsAddress+"\n"+
+		"webrtc: no\nwebrtcAddress: 127.0.0.1:0\nwebrtcLocalUDPAddress: 127.0.0.1:0\n"+
 		"srt: no\nmoq: no\nui: yes\nuiLiveProtocol: hls\nuiAddress: 127.0.0.1:18050\napi: yes\npprof: yes\nplayback: yes\n"+
 		"metrics: yes\nmetricsAddress: 127.0.0.1:0\npaths:\n  all_others:\n"+uiTestAuthConfig)
 	hc := clientForUI(t)
@@ -100,7 +106,7 @@ func TestCoreUI(t *testing.T) {
 	require.Equal(t, http.StatusFound, res.StatusCode)
 	require.Equal(t, "/hls/nested/cam/?x=%2F", res.Header.Get("Location"))
 
-	res, _ = requestUI(t, hc, http.MethodGet, "http://127.0.0.1:8888/nested/cam?x=%2F", "")
+	res, _ = requestUI(t, hc, http.MethodGet, "http://"+hlsAddress+"/nested/cam?x=%2F", "")
 	require.Equal(t, http.StatusFound, res.StatusCode)
 	require.Equal(t, "/nested/cam/?x=%2F", res.Header.Get("Location"))
 
@@ -306,15 +312,15 @@ func TestCoreUIViewDimensions(t *testing.T) {
 	for _, key := range []string{"uiAllStreamsRows", "uiAllStreamsCols"} {
 		rejected, rejectedBody := requestUI(t, hc, http.MethodPatch, patchURL, fmt.Sprintf(`{"%s":0}`, key))
 		require.Equal(t, http.StatusBadRequest, rejected.StatusCode)
-		require.Contains(t, string(rejectedBody), key+" must be at least 1")
+		require.Contains(t, string(rejectedBody), key+" must be between 1 and 6")
 	}
 
 	for _, ca := range []struct {
 		view  string
 		error string
 	}{
-		{`{"name":"Lobby","rows":0,"paths":[{"name":"cam1"}]}`, "rows for view 'Lobby' must be at least 1"},
-		{`{"name":"Lobby","cols":0,"paths":[{"name":"cam1"}]}`, "cols for view 'Lobby' must be at least 1"},
+		{`{"name":"Lobby","rows":0,"paths":[{"name":"cam1"}]}`, "rows for view 'Lobby' must be between 1 and 6"},
+		{`{"name":"Lobby","cols":0,"paths":[{"name":"cam1"}]}`, "cols for view 'Lobby' must be between 1 and 6"},
 		{
 			`{"name":"Lobby","paths":[{"name":"cam1","rows":3}]}`,
 			"rows for path 'cam1' in view 'Lobby' must be between 1 and 2",

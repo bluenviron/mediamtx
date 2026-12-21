@@ -1746,6 +1746,57 @@ func TestUILiveProtocol(t *testing.T) {
 	}
 }
 
+func TestUIGridDimensions(t *testing.T) {
+	for _, ca := range []struct {
+		name    string
+		config  string
+		wantErr string
+	}{
+		{
+			"maximum dimensions",
+			"uiAllStreamsRows: 6\nuiAllStreamsCols: 6\n" +
+				"uiViews: [{name: Lobby, rows: 6, cols: 6, paths: [{name: cam, rows: 6, cols: 6}]}]",
+			"",
+		},
+		{"all streams rows", "uiAllStreamsRows: 7", "uiAllStreamsRows must be between 1 and 6"},
+		{"all streams columns", "uiAllStreamsCols: 7", "uiAllStreamsCols must be between 1 and 6"},
+		{
+			"view rows",
+			"uiViews: [{name: Lobby, rows: 7, paths: []}]",
+			"uiViews: rows for view 'Lobby' must be between 1 and 6",
+		},
+		{
+			"view columns",
+			"uiViews: [{name: Lobby, cols: 7, paths: []}]",
+			"uiViews: cols for view 'Lobby' must be between 1 and 6",
+		},
+		{
+			"path rows",
+			"uiViews: [{name: Lobby, rows: 6, paths: [{name: cam, rows: 7}]}]",
+			"uiViews: rows for path 'cam' in view 'Lobby' must be between 1 and 6",
+		},
+		{
+			"path columns",
+			"uiViews: [{name: Lobby, cols: 6, paths: [{name: cam, cols: 7}]}]",
+			"uiViews: cols for path 'cam' in view 'Lobby' must be between 1 and 6",
+		},
+		{
+			"path exceeds view",
+			"uiViews: [{name: Lobby, paths: [{name: cam, cols: 3}]}]",
+			"uiViews: cols for path 'cam' in view 'Lobby' must be between 1 and 2",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			_, _, err := conf.Load(createTempFile(t, []byte(ca.config)), nil, nil)
+			if ca.wantErr != "" {
+				require.EqualError(t, err, ca.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
 func TestUIViewNames(t *testing.T) {
 	const invalidName = "uiViews: invalid view name"
 

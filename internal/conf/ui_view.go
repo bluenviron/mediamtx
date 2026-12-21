@@ -2,6 +2,8 @@ package conf
 
 import "regexp"
 
+const uiMaxGridDimension = 6
+
 var reUIViewName = regexp.MustCompile(`^[\p{L}\p{M}\p{N}_ -]+$`)
 
 // UIViewPath is a stream tile in a Web UI view.
