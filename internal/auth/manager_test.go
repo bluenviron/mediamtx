@@ -1,12 +1,15 @@
-package auth
+package auth_test
 
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +21,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bluenviron/mediamtx/internal/auth"
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/logger"
 )
@@ -104,7 +108,7 @@ func TestAuthInternal(t *testing.T) {
 			"argon2",
 		} {
 			t.Run(outcome+" "+encryption, func(t *testing.T) {
-				m := Manager{
+				m := auth.Manager{
 					Parent: nilLogger{},
 					Method: conf.AuthMethodInternal,
 					InternalUsers: []conf.AuthInternalUser{
@@ -135,14 +139,14 @@ func TestAuthInternal(t *testing.T) {
 						"argon2:$argon2i$v=19$m=4096,t=3,p=1$MTIzNDU2Nzg$/mrZ42TiTv1mcPnpMUera5oi0SFYbbyueAbdx5sUvWo")
 				}
 
-				var req *Request
+				var req *auth.Request
 
 				switch outcome {
 				case "ok":
-					req = &Request{
+					req = &auth.Request{
 						Action: conf.AuthActionPublish,
 						Path:   "mypath",
-						Credentials: &Credentials{
+						Credentials: &auth.Credentials{
 							User: "testuser",
 							Pass: "testpass",
 						},
@@ -150,10 +154,10 @@ func TestAuthInternal(t *testing.T) {
 					}
 
 				case "wrong user":
-					req = &Request{
+					req = &auth.Request{
 						Action: conf.AuthActionPublish,
 						Path:   "mypath",
-						Credentials: &Credentials{
+						Credentials: &auth.Credentials{
 							User: "wrong",
 							Pass: "testpass",
 						},
@@ -161,10 +165,10 @@ func TestAuthInternal(t *testing.T) {
 					}
 
 				case "wrong pass":
-					req = &Request{
+					req = &auth.Request{
 						Action: conf.AuthActionPublish,
 						Path:   "mypath",
-						Credentials: &Credentials{
+						Credentials: &auth.Credentials{
 							User: "testuser",
 							Pass: "wrong",
 						},
@@ -172,10 +176,10 @@ func TestAuthInternal(t *testing.T) {
 					}
 
 				case "wrong ip":
-					req = &Request{
+					req = &auth.Request{
 						Action: conf.AuthActionPublish,
 						Path:   "mypath",
-						Credentials: &Credentials{
+						Credentials: &auth.Credentials{
 							User: "testuser",
 							Pass: "testpass",
 						},
@@ -183,10 +187,10 @@ func TestAuthInternal(t *testing.T) {
 					}
 
 				case "wrong action":
-					req = &Request{
+					req = &auth.Request{
 						Action: conf.AuthActionRead,
 						Path:   "mypath",
-						Credentials: &Credentials{
+						Credentials: &auth.Credentials{
 							User: "testuser",
 							Pass: "testpass",
 						},
@@ -194,10 +198,10 @@ func TestAuthInternal(t *testing.T) {
 					}
 
 				case "wrong path":
-					req = &Request{
+					req = &auth.Request{
 						Action: conf.AuthActionPublish,
 						Path:   "wrong",
-						Credentials: &Credentials{
+						Credentials: &auth.Credentials{
 							User: "testuser",
 							Pass: "testpass",
 						},
@@ -206,14 +210,14 @@ func TestAuthInternal(t *testing.T) {
 				}
 
 				// first request with empty credentials
-				_, err := m.Authenticate(&Request{
+				_, err := m.Authenticate(&auth.Request{
 					Action:               req.Action,
 					Path:                 req.Path,
-					Credentials:          &Credentials{},
+					Credentials:          &auth.Credentials{},
 					IP:                   req.IP,
 					EnableAskCredentials: true,
 				})
-				require.Equal(t, &Error{
+				require.Equal(t, &auth.Error{
 					Wrapped:        err.Wrapped,
 					AskCredentials: true,
 				}, err)
@@ -235,7 +239,7 @@ func TestAuthInternal(t *testing.T) {
 func TestAuthInternalCustomVerifyFunc(t *testing.T) {
 	for _, ca := range []string{"ok", "invalid"} {
 		t.Run(ca, func(t *testing.T) {
-			m := Manager{
+			m := auth.Manager{
 				Parent: nilLogger{},
 				Method: conf.AuthMethodInternal,
 				InternalUsers: []conf.AuthInternalUser{
@@ -252,10 +256,10 @@ func TestAuthInternalCustomVerifyFunc(t *testing.T) {
 			}
 			m.Initialize()
 
-			req1 := &Request{
+			req1 := &auth.Request{
 				Action: conf.AuthActionPublish,
 				Path:   "mypath",
-				Credentials: &Credentials{
+				Credentials: &auth.Credentials{
 					User: "myuser",
 				},
 				IP: net.ParseIP("127.1.1.1"),
@@ -326,36 +330,36 @@ func TestAuthHTTP(t *testing.T) {
 			go httpServ.Serve(ln)
 			defer httpServ.Shutdown(context.Background())
 
-			m := Manager{
+			m := auth.Manager{
 				Parent:      nilLogger{},
 				Method:      conf.AuthMethodHTTP,
 				HTTPAddress: "http://127.0.0.1:9120/auth",
 			}
 			m.Initialize()
 
-			var req *Request
+			var req *auth.Request
 
 			if outcome == "ok" {
-				req = &Request{
+				req = &auth.Request{
 					Action:    conf.AuthActionPublish,
 					Path:      "teststream",
 					Query:     "param=value",
-					Protocol:  ProtocolRTSP,
+					Protocol:  auth.ProtocolRTSP,
 					UserAgent: "testagent",
-					Credentials: &Credentials{
+					Credentials: &auth.Credentials{
 						User: "testpublisher",
 						Pass: "testpass",
 					},
 					IP: net.ParseIP("127.0.0.1"),
 				}
 			} else {
-				req = &Request{
+				req = &auth.Request{
 					Action:    conf.AuthActionPublish,
 					Path:      "teststream",
 					Query:     "param=value",
-					Protocol:  ProtocolRTSP,
+					Protocol:  auth.ProtocolRTSP,
 					UserAgent: "testagent",
-					Credentials: &Credentials{
+					Credentials: &auth.Credentials{
 						User: "invalid",
 						Pass: "testpass",
 					},
@@ -364,15 +368,15 @@ func TestAuthHTTP(t *testing.T) {
 			}
 
 			// first request with empty credentials
-			result, err2 := m.Authenticate(&Request{
+			result, err2 := m.Authenticate(&auth.Request{
 				Action:               req.Action,
 				Path:                 req.Path,
-				Credentials:          &Credentials{},
+				Credentials:          &auth.Credentials{},
 				IP:                   req.IP,
 				EnableAskCredentials: true,
 			})
 			require.Nil(t, result)
-			require.Equal(t, &Error{
+			require.Equal(t, &auth.Error{
 				Wrapped:        err2.Wrapped,
 				AskCredentials: true,
 			}, err2)
@@ -416,7 +420,7 @@ func TestAuthHTTPExpiration(t *testing.T) {
 		{name: "invalid date", body: []byte(`{"expireAt":"invalid"}`)},
 		{name: "malformed body", body: []byte(`invalid`)},
 		{
-			name: "oversized body", body: bytes.Repeat([]byte("x"), maxInboundBodySize+1),
+			name: "oversized body", body: bytes.Repeat([]byte("x"), 128*1024+1),
 			errContains: "size exceeds maximum allowed",
 		},
 	} {
@@ -426,16 +430,16 @@ func TestAuthHTTPExpiration(t *testing.T) {
 			}))
 			defer httpServ.Close()
 
-			m := Manager{
+			m := auth.Manager{
 				Parent:      nilLogger{},
 				Method:      conf.AuthMethodHTTP,
 				HTTPAddress: httpServ.URL,
 			}
 			m.Initialize()
 
-			res, authErr := m.Authenticate(&Request{
+			res, authErr := m.Authenticate(&auth.Request{
 				Action:      conf.AuthActionRead,
-				Credentials: &Credentials{User: "somebody"},
+				Credentials: &auth.Credentials{User: "somebody"},
 				IP:          net.ParseIP("127.0.0.1"),
 			})
 			if ca.errContains != "" {
@@ -487,7 +491,7 @@ func TestAuthHTTPFingerprint(t *testing.T) {
 	go httpServ.ServeTLS(ln, "", "")
 	defer httpServ.Shutdown(context.Background())
 
-	m := Manager{
+	m := auth.Manager{
 		Parent:          nilLogger{},
 		Method:          conf.AuthMethodHTTP,
 		HTTPAddress:     "https://localhost:9121/auth",
@@ -495,11 +499,11 @@ func TestAuthHTTPFingerprint(t *testing.T) {
 	}
 	m.Initialize()
 
-	user, err2 := m.Authenticate(&Request{
+	user, err2 := m.Authenticate(&auth.Request{
 		Action:   conf.AuthActionPublish,
 		Path:     "teststream",
-		Protocol: ProtocolRTSP,
-		Credentials: &Credentials{
+		Protocol: auth.ProtocolRTSP,
+		Credentials: &auth.Credentials{
 			User: "testuser",
 			Pass: "testpass",
 		},
@@ -510,7 +514,7 @@ func TestAuthHTTPFingerprint(t *testing.T) {
 }
 
 func TestAuthHTTPExclude(t *testing.T) {
-	m := Manager{
+	m := auth.Manager{
 		Parent:      nilLogger{},
 		Method:      conf.AuthMethodHTTP,
 		HTTPAddress: "http://not-to-be-used:9120/auth",
@@ -520,12 +524,12 @@ func TestAuthHTTPExclude(t *testing.T) {
 	}
 	m.Initialize()
 
-	user, err := m.Authenticate(&Request{
+	user, err := m.Authenticate(&auth.Request{
 		Action:   conf.AuthActionPublish,
 		Path:     "teststream",
 		Query:    "param=value",
-		Protocol: ProtocolRTSP,
-		Credentials: &Credentials{
+		Protocol: auth.ProtocolRTSP,
+		Credentials: &auth.Credentials{
 			User: "",
 			Pass: "",
 		},
@@ -575,7 +579,7 @@ func TestAuthJWT(t *testing.T) {
 			go httpServ.Serve(ln)
 			defer httpServ.Shutdown(context.Background())
 
-			var req *Request
+			var req *auth.Request
 
 			if ca == "object" {
 				type customClaims struct {
@@ -606,12 +610,12 @@ func TestAuthJWT(t *testing.T) {
 				ss, err = token.SignedString(key)
 				require.NoError(t, err)
 
-				req = &Request{
+				req = &auth.Request{
 					Action:   conf.AuthActionPublish,
 					Path:     "mypath",
 					Query:    "param=value",
-					Protocol: ProtocolRTSP,
-					Credentials: &Credentials{
+					Protocol: auth.ProtocolRTSP,
+					Credentials: &auth.Credentials{
 						Token: ss,
 					},
 					IP: net.ParseIP("127.0.0.1"),
@@ -641,18 +645,18 @@ func TestAuthJWT(t *testing.T) {
 				ss, err = token.SignedString(key)
 				require.NoError(t, err)
 
-				req = &Request{
+				req = &auth.Request{
 					Action:   conf.AuthActionPublish,
 					Path:     "mypath",
-					Protocol: ProtocolWebRTC,
-					Credentials: &Credentials{
+					Protocol: auth.ProtocolWebRTC,
+					Credentials: &auth.Credentials{
 						Token: ss,
 					},
 					IP: net.ParseIP("127.0.0.1"),
 				}
 			}
 
-			m := Manager{
+			m := auth.Manager{
 				Parent:      nilLogger{},
 				Method:      conf.AuthMethodJWT,
 				JWTJWKS:     "http://localhost:4567/jwks",
@@ -661,14 +665,14 @@ func TestAuthJWT(t *testing.T) {
 			m.Initialize()
 
 			// first request with empty credentials
-			_, err2 := m.Authenticate(&Request{
+			_, err2 := m.Authenticate(&auth.Request{
 				Action:               req.Action,
 				Path:                 req.Path,
-				Credentials:          &Credentials{},
+				Credentials:          &auth.Credentials{},
 				IP:                   req.IP,
 				EnableAskCredentials: true,
 			})
-			require.Equal(t, &Error{
+			require.Equal(t, &auth.Error{
 				Wrapped:        err2.Wrapped,
 				AskCredentials: true,
 			}, err2)
@@ -782,7 +786,7 @@ func TestAuthJWTQueryParameter(t *testing.T) {
 			ss, err2 := token.SignedString(key)
 			require.NoError(t, err2)
 
-			m := Manager{
+			m := auth.Manager{
 				Parent:      nilLogger{},
 				Method:      conf.AuthMethodJWT,
 				JWTJWKS:     "http://localhost:4570/jwks",
@@ -790,12 +794,12 @@ func TestAuthJWTQueryParameter(t *testing.T) {
 			}
 			m.Initialize()
 
-			user, err2 := m.Authenticate(&Request{
+			user, err2 := m.Authenticate(&auth.Request{
 				Action:   conf.AuthActionPublish,
 				Path:     "mypath",
 				Query:    ca + "=" + ss,
-				Protocol: ProtocolRTSP,
-				Credentials: &Credentials{
+				Protocol: auth.ProtocolRTSP,
+				Credentials: &auth.Credentials{
 					Token: "",
 				},
 				IP: net.ParseIP("127.0.0.1"),
@@ -807,7 +811,7 @@ func TestAuthJWTQueryParameter(t *testing.T) {
 }
 
 func TestAuthJWTExclude(t *testing.T) {
-	m := Manager{
+	m := auth.Manager{
 		Parent:      nilLogger{},
 		Method:      conf.AuthMethodJWT,
 		JWTJWKS:     "http://localhost:4567/jwks",
@@ -818,13 +822,13 @@ func TestAuthJWTExclude(t *testing.T) {
 	}
 	m.Initialize()
 
-	user, err := m.Authenticate(&Request{
+	user, err := m.Authenticate(&auth.Request{
 		Action:      conf.AuthActionPublish,
 		Path:        "teststream",
 		Query:       "param=value",
-		Protocol:    ProtocolRTSP,
+		Protocol:    auth.ProtocolRTSP,
 		IP:          net.ParseIP("127.0.0.1"),
-		Credentials: &Credentials{},
+		Credentials: &auth.Credentials{},
 	})
 	require.Nil(t, err)
 	require.Equal(t, "", user.User)
@@ -833,28 +837,28 @@ func TestAuthJWTExclude(t *testing.T) {
 func TestAuthJWTJWKSFetch(t *testing.T) {
 	for _, ca := range []struct {
 		name            string
-		credentials     *Credentials
+		credentials     *auth.Credentials
 		jwksStatusCode  int
 		expectedErr     string
 		expectedFetches int32
 	}{
 		{
 			name:            "token not provided",
-			credentials:     &Credentials{},
+			credentials:     &auth.Credentials{},
 			jwksStatusCode:  http.StatusOK,
 			expectedErr:     "JWT not provided",
 			expectedFetches: 0,
 		},
 		{
 			name:            "token provided",
-			credentials:     &Credentials{Token: "invalid"},
+			credentials:     &auth.Credentials{Token: "invalid"},
 			jwksStatusCode:  http.StatusOK,
 			expectedErr:     "token is malformed: token contains an invalid number of segments",
 			expectedFetches: 1,
 		},
 		{
 			name:            "JWKS server replies with error code",
-			credentials:     &Credentials{Token: "invalid"},
+			credentials:     &auth.Credentials{Token: "invalid"},
 			jwksStatusCode:  http.StatusInternalServerError,
 			expectedErr:     "JWKS server replied with code 500",
 			expectedFetches: 1,
@@ -871,7 +875,7 @@ func TestAuthJWTJWKSFetch(t *testing.T) {
 			}))
 			defer httpServ.Close()
 
-			m := Manager{
+			m := auth.Manager{
 				Parent:      nilLogger{},
 				Method:      conf.AuthMethodJWT,
 				JWTJWKS:     httpServ.URL,
@@ -879,10 +883,10 @@ func TestAuthJWTJWKSFetch(t *testing.T) {
 			}
 			m.Initialize()
 
-			_, err := m.Authenticate(&Request{
+			_, err := m.Authenticate(&auth.Request{
 				Action:               conf.AuthActionPublish,
 				Path:                 "mypath",
-				Protocol:             ProtocolRTSP,
+				Protocol:             auth.ProtocolRTSP,
 				Credentials:          ca.credentials,
 				IP:                   net.ParseIP("127.0.0.1"),
 				EnableAskCredentials: true,
@@ -890,6 +894,66 @@ func TestAuthJWTJWKSFetch(t *testing.T) {
 			require.NotNil(t, err)
 			require.EqualError(t, err.Wrapped, ca.expectedErr)
 			require.Equal(t, ca.expectedFetches, fetches.Load())
+		})
+	}
+}
+
+func TestAuthJWTJWKSKeyUsage(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(nil)
+	require.NoError(t, err)
+	x := base64.RawURLEncoding.EncodeToString(pub)
+
+	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.MapClaims{
+		"mediamtx_permissions": []map[string]string{{"action": "api"}},
+	})
+	token.Header["kid"] = "signing"
+	signed, err := token.SignedString(priv)
+	require.NoError(t, err)
+
+	for _, ca := range []struct {
+		name     string
+		metadata string
+		excluded bool
+	}{
+		{name: "omitted"},
+		{name: "signing", metadata: `,"use":"sig"`},
+		{name: "verification", metadata: `,"key_ops":["verify"]`},
+		{name: "both", metadata: `,"use":"sig","key_ops":["sign","verify"]`},
+		{name: "encryption", metadata: `,"use":"enc"`, excluded: true},
+		{name: "encryption with verify operation", metadata: `,"use":"enc","key_ops":["verify"]`, excluded: true},
+		{name: "no verify operation", metadata: `,"key_ops":["encrypt"]`, excluded: true},
+		{name: "signing without verify operation", metadata: `,"use":"sig","key_ops":["sign"]`, excluded: true},
+		{name: "empty operations", metadata: `,"key_ops":[]`, excluded: true},
+		{name: "null operations", metadata: `,"key_ops":null`, excluded: true},
+		{name: "empty use", metadata: `,"use":""`, excluded: true},
+		{name: "null use", metadata: `,"use":null`, excluded: true},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			const jwk = `{"kty":"OKP","crv":"Ed25519","x":%q,"kid":%q,"alg":"EdDSA"%s}`
+			keys := fmt.Sprintf(jwk, x, "signing", ca.metadata)
+			if ca.excluded {
+				// Invalid key material would fail the whole JWKS load if the ineligible key were not filtered out.
+				keys = fmt.Sprintf(jwk, x, "signing", "") + "," + fmt.Sprintf(jwk, "!", "excluded", ca.metadata)
+			}
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprintf(w, `{"keys":[%s]}`, keys)
+			}))
+			defer server.Close()
+
+			m := auth.Manager{
+				Parent:      nilLogger{},
+				Method:      conf.AuthMethodJWT,
+				JWTJWKS:     server.URL,
+				JWTClaimKey: "mediamtx_permissions",
+			}
+			m.Initialize()
+
+			_, authErr := m.Authenticate(&auth.Request{
+				Action:      conf.AuthActionAPI,
+				Credentials: &auth.Credentials{Token: signed},
+			})
+			require.Nil(t, authErr)
 		})
 	}
 }
@@ -974,7 +1038,7 @@ func TestAuthJWTIssuer(t *testing.T) {
 			}
 			ss := signToken(ca.tokenIss)
 
-			m := Manager{
+			m := auth.Manager{
 				Parent:      nilLogger{},
 				Method:      conf.AuthMethodJWT,
 				JWTJWKS:     "http://localhost:4568/jwks",
@@ -983,11 +1047,11 @@ func TestAuthJWTIssuer(t *testing.T) {
 			}
 			m.Initialize()
 
-			_, err := m.Authenticate(&Request{
+			_, err := m.Authenticate(&auth.Request{
 				Action:   conf.AuthActionPublish,
 				Path:     "mypath",
-				Protocol: ProtocolRTSP,
-				Credentials: &Credentials{
+				Protocol: auth.ProtocolRTSP,
+				Credentials: &auth.Credentials{
 					Token: ss,
 				},
 				IP: net.ParseIP("127.0.0.1"),
@@ -1088,7 +1152,7 @@ func TestAuthJWTAudience(t *testing.T) {
 			}
 			ss := signToken(ca.tokenAud)
 
-			m := Manager{
+			m := auth.Manager{
 				Parent:      nilLogger{},
 				Method:      conf.AuthMethodJWT,
 				JWTJWKS:     "http://localhost:4569/jwks",
@@ -1097,11 +1161,11 @@ func TestAuthJWTAudience(t *testing.T) {
 			}
 			m.Initialize()
 
-			_, err := m.Authenticate(&Request{
+			_, err := m.Authenticate(&auth.Request{
 				Action:   conf.AuthActionPublish,
 				Path:     "mypath",
-				Protocol: ProtocolRTSP,
-				Credentials: &Credentials{
+				Protocol: auth.ProtocolRTSP,
+				Credentials: &auth.Credentials{
 					Token: ss,
 				},
 				IP: net.ParseIP("127.0.0.1"),
@@ -1152,7 +1216,7 @@ func TestAuthJWTRefresh(t *testing.T) {
 	go httpServ.Serve(ln)
 	defer httpServ.Shutdown(context.Background())
 
-	m := Manager{
+	m := auth.Manager{
 		Parent:      nilLogger{},
 		Method:      conf.AuthMethodJWT,
 		JWTJWKS:     "http://localhost:4567/jwks",
@@ -1188,12 +1252,12 @@ func TestAuthJWTRefresh(t *testing.T) {
 		ss, err = token.SignedString(key)
 		require.NoError(t, err)
 
-		user, err2 := m.Authenticate(&Request{
+		user, err2 := m.Authenticate(&auth.Request{
 			Action:   conf.AuthActionPublish,
 			Path:     "mypath",
 			Query:    "param=value",
-			Protocol: ProtocolRTSP,
-			Credentials: &Credentials{
+			Protocol: auth.ProtocolRTSP,
+			Credentials: &auth.Credentials{
 				Token: ss,
 			},
 			IP: net.ParseIP("127.0.0.1"),
@@ -1267,7 +1331,7 @@ func TestAuthJWTFingerprint(t *testing.T) {
 	ss, err := token.SignedString(key)
 	require.NoError(t, err)
 
-	m := Manager{
+	m := auth.Manager{
 		Parent:             nilLogger{},
 		Method:             conf.AuthMethodJWT,
 		JWTJWKS:            "https://localhost:4568/jwks",
@@ -1276,11 +1340,11 @@ func TestAuthJWTFingerprint(t *testing.T) {
 	}
 	m.Initialize()
 
-	user, err2 := m.Authenticate(&Request{
+	user, err2 := m.Authenticate(&auth.Request{
 		Action:   conf.AuthActionPublish,
 		Path:     "mypath",
-		Protocol: ProtocolRTSP,
-		Credentials: &Credentials{
+		Protocol: auth.ProtocolRTSP,
+		Credentials: &auth.Credentials{
 			Token: ss,
 		},
 		IP: net.ParseIP("127.0.0.1"),

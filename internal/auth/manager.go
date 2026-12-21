@@ -10,11 +10,13 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/MicahParks/jwkset"
 	"github.com/MicahParks/keyfunc/v3"
 	"github.com/bluenviron/mediacommon/v2/pkg/limitedreader"
 	"github.com/golang-jwt/jwt/v5"
@@ -143,6 +145,46 @@ func verifyCredentials(req *Request, user conf.HashableCredential, pass conf.Has
 		return req.CustomVerifyFunc(string(user), string(pass))
 	}
 	return user.Check(req.Credentials.User) && pass.Check(req.Credentials.Pass)
+}
+
+func parseVerificationKeys(r io.Reader) (keyfunc.Keyfunc, error) {
+	var document struct {
+		Keys []struct {
+			jwkset.JWKMarshal
+			Use    json.RawMessage `json:"use"`
+			KeyOps json.RawMessage `json:"key_ops"`
+		} `json:"keys"`
+	}
+	if err := json.NewDecoder(r).Decode(&document); err != nil {
+		return nil, err
+	}
+
+	var eligible jwkset.JWKSMarshal
+	for _, key := range document.Keys {
+		if key.Use != nil {
+			if err := json.Unmarshal(key.Use, &key.USE); err != nil {
+				return nil, fmt.Errorf("invalid JWK use: %w", err)
+			}
+			if key.USE != jwkset.UseSig {
+				continue
+			}
+		}
+		if key.KeyOps != nil {
+			if err := json.Unmarshal(key.KeyOps, &key.KEYOPS); err != nil {
+				return nil, fmt.Errorf("invalid JWK key_ops: %w", err)
+			}
+			if !slices.Contains(key.KEYOPS, jwkset.KeyOpsVerify) {
+				continue
+			}
+		}
+		eligible.Keys = append(eligible.Keys, key.JWKMarshal)
+	}
+
+	store, err := eligible.ToStorage()
+	if err != nil {
+		return nil, err
+	}
+	return keyfunc.New(keyfunc.Options{Storage: store})
 }
 
 // Manager is the authentication manager.
@@ -419,13 +461,7 @@ func (m *Manager) pullJWTJWKS() (jwt.Keyfunc, error) {
 			return nil, fmt.Errorf("JWKS server replied with code %d", res.StatusCode)
 		}
 
-		var raw json.RawMessage
-		err = json.NewDecoder(&limitedreader.Reader{R: res.Body, N: maxInboundBodySize}).Decode(&raw)
-		if err != nil {
-			return nil, err
-		}
-
-		tmp, err := keyfunc.NewJWKSetJSON(raw)
+		tmp, err := parseVerificationKeys(&limitedreader.Reader{R: res.Body, N: maxInboundBodySize})
 		if err != nil {
 			return nil, err
 		}
