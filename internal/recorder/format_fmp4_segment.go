@@ -11,7 +11,7 @@ import (
 
 	amp4 "github.com/abema/go-mp4"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
-	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4/seekablebuffer"
+	"github.com/bluenviron/mediacommon/v2/pkg/seekablebuffer"
 	"github.com/google/uuid"
 
 	"github.com/bluenviron/mediamtx/internal/logger"
