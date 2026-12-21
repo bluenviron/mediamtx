@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -46,7 +45,10 @@ func startForUI(t *testing.T, config string) {
 
 func clientForUI(t *testing.T) *http.Client {
 	t.Helper()
-	tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec
+	tr := &http.Transport{
+		ForceAttemptHTTP2: true,
+		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+	}
 	t.Cleanup(tr.CloseIdleConnections)
 	return &http.Client{
 		Transport: tr,
@@ -69,23 +71,64 @@ func requestUI(t *testing.T, hc *http.Client, method, url, body string) (*uiResp
 	return &uiResponse{StatusCode: res.StatusCode, Header: res.Header, TLS: res.TLS}, byts
 }
 
-func TestCoreUI(t *testing.T) {
-	hlsListener, listenErr := net.Listen("tcp4", "127.0.0.1:0")
-	require.NoError(t, listenErr)
-	hlsAddress := hlsListener.Addr().String()
-	require.NoError(t, hlsListener.Close())
+func allocateUIAddresses(t *testing.T, count int) []string {
+	t.Helper()
+	addresses := make([]string, count)
+	for i := range addresses {
+		ln, err := net.Listen("tcp4", "127.0.0.1:0")
+		require.NoError(t, err)
+		defer ln.Close()
+		addresses[i] = ln.Addr().String()
+	}
+	return addresses
+}
 
+func requireHTTP1Rejected(t *testing.T, url string) {
+	t.Helper()
+	for _, ca := range []struct {
+		name       string
+		nextProtos []string
+	}{
+		{"HTTP/1.1 ALPN", []string{"http/1.1"}},
+		{"no ALPN", nil},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			legacy := &http.Client{
+				Transport: &http.Transport{
+					TLSClientConfig: &tls.Config{
+						InsecureSkipVerify: true, //nolint:gosec
+						NextProtos:         ca.nextProtos,
+					},
+				},
+				Timeout: 2 * time.Second,
+			}
+			defer legacy.CloseIdleConnections()
+
+			res, err := legacy.Get(url)
+			if err == nil {
+				res.Body.Close()
+			}
+			require.Error(t, err)
+		})
+	}
+}
+
+func TestCoreUI(t *testing.T) {
+	addresses := allocateUIAddresses(t, 3)
+	uiAddress, hlsAddress, apiAddress := addresses[0], addresses[1], addresses[2]
 	startForUI(t, "rtsp: no\nrtmp: no\nhlsAddress: "+hlsAddress+"\n"+
 		"webrtc: no\nwebrtcAddress: 127.0.0.1:0\nwebrtcLocalUDPAddress: 127.0.0.1:0\n"+
-		"srt: no\nmoq: no\nui: yes\nuiLiveProtocol: hls\nuiAddress: 127.0.0.1:18050\napi: yes\npprof: yes\nplayback: yes\n"+
+		"srt: no\nmoq: no\nui: yes\nuiLiveProtocol: hls\nuiAddress: "+uiAddress+"\napi: yes\napiAddress: "+apiAddress+"\n"+
+		"pprof: yes\npprofAddress: 127.0.0.1:0\nplayback: yes\nplaybackAddress: 127.0.0.1:0\n"+
 		"metrics: yes\nmetricsAddress: 127.0.0.1:0\npaths:\n  all_others:\n"+uiTestAuthConfig)
 	hc := clientForUI(t)
-	base := "https://127.0.0.1:18050"
+	base := "https://" + uiAddress
 
 	res, _ := requestUI(t, hc, http.MethodGet, base+"/?ignored=1", "")
 	require.Equal(t, http.StatusFound, res.StatusCode)
 	require.Equal(t, "/ui", res.Header.Get("Location"))
 	require.NotNil(t, res.TLS)
+	require.Equal(t, "h2", res.TLS.NegotiatedProtocol)
 	require.FileExists(t, "auto.crt")
 	require.FileExists(t, "auto.key")
 
@@ -94,8 +137,10 @@ func TestCoreUI(t *testing.T) {
 	require.Contains(t, string(body), `"views":[]`)
 	require.Contains(t, string(body), `"availableProtocols":["hls"]`)
 
-	res, _ = requestUI(t, hc, http.MethodGet, "http://127.0.0.1:18050/", "")
+	res, _ = requestUI(t, hc, http.MethodGet, "http://"+uiAddress+"/", "")
 	require.Equal(t, http.StatusBadRequest, res.StatusCode)
+
+	requireHTTP1Rejected(t, base+"/ui")
 
 	for _, path := range []string{"/api/v3/info", "/pprof/debug/pprof/", "/hls/nested/cam/"} {
 		res, _ = requestUI(t, hc, http.MethodGet, base+path, "")
@@ -177,7 +222,7 @@ func TestCoreUI(t *testing.T) {
 		return err != nil
 	}, 3*time.Second, 25*time.Millisecond)
 
-	res, _ = requestUI(t, hc, http.MethodGet, "http://127.0.0.1:9997/v3/info", "")
+	res, _ = requestUI(t, hc, http.MethodGet, "http://"+apiAddress+"/v3/info", "")
 	require.Equal(t, http.StatusOK, res.StatusCode)
 }
 
@@ -360,16 +405,18 @@ func TestCoreUIViewDimensions(t *testing.T) {
 }
 
 func TestCoreUIConcurrentReload(t *testing.T) {
+	addresses := allocateUIAddresses(t, 3)
+	apiAddress := addresses[2]
 	startForUI(t, "rtsp: no\nrtmp: no\nhlsAddress: 127.0.0.1:0\nwebrtc: no\nsrt: no\nmoq: no\n"+
-		"ui: yes\nuiLiveProtocol: hls\nuiAddress: 127.0.0.1:18050\napi: yes\npprof: yes\nplayback: yes\npaths:\n  test:\n"+
+		"ui: yes\nuiLiveProtocol: hls\nuiAddress: "+addresses[0]+"\napi: yes\napiAddress: "+apiAddress+"\n"+
+		"pprof: yes\npprofAddress: 127.0.0.1:0\nplayback: yes\nplaybackAddress: 127.0.0.1:0\npaths:\n  test:\n"+
 		uiTestAuthConfig)
 	hc := clientForUI(t)
-	initial, _ := requestUI(t, hc, http.MethodGet, "https://127.0.0.1:18050/", "")
+	initial, _ := requestUI(t, hc, http.MethodGet, "https://"+addresses[0]+"/", "")
 
 	for i := range 3 {
-		oldPort := strconv.Itoa(18050 + i%2)
-		newPort := strconv.Itoa(18050 + (i+1)%2)
-		base := "https://127.0.0.1:" + oldPort
+		base := "https://" + addresses[i%2]
+		newAddress := addresses[(i+1)%2]
 
 		var wg sync.WaitGroup
 		for range 8 {
@@ -386,11 +433,11 @@ func TestCoreUIConcurrentReload(t *testing.T) {
 			})
 		}
 		res, _ := requestUI(t, hc, http.MethodPatch, base+"/api/v3/config/global/patch",
-			fmt.Sprintf(`{"uiAddress":"127.0.0.1:%s"}`, newPort))
+			fmt.Sprintf(`{"uiAddress":%q}`, newAddress))
 		require.Equal(t, http.StatusOK, res.StatusCode)
 		wg.Wait()
 
-		newURL := "https://127.0.0.1:" + newPort + "/api/v3/info"
+		newURL := "https://" + newAddress + "/api/v3/info"
 		require.Eventually(t, func() bool {
 			probe, err := hc.Get(newURL)
 			if err != nil {
@@ -401,14 +448,15 @@ func TestCoreUIConcurrentReload(t *testing.T) {
 		}, 3*time.Second, 25*time.Millisecond)
 		res, _ = requestUI(t, hc, http.MethodGet, newURL, "")
 		require.Equal(t, initial.TLS.PeerCertificates[0].Raw, res.TLS.PeerCertificates[0].Raw)
-		res, _ = requestUI(t, hc, http.MethodGet, "http://127.0.0.1:9997/v3/info", "")
+		res, _ = requestUI(t, hc, http.MethodGet, "http://"+apiAddress+"/v3/info", "")
 		require.Equal(t, http.StatusOK, res.StatusCode)
 	}
 }
 
 func TestCoreUIMoQ(t *testing.T) {
 	startForUI(t, "rtsp: no\nrtmp: no\nhls: no\nwebrtc: no\nsrt: no\n"+
-		"ui: yes\nuiLiveProtocol: moq\nuiAddress: 127.0.0.1:18050\napi: yes\npprof: yes\nplayback: yes\n"+
+		"ui: yes\nuiLiveProtocol: moq\nuiAddress: 127.0.0.1:18050\napi: yes\napiAddress: 127.0.0.1:0\n"+
+		"pprof: yes\npprofAddress: 127.0.0.1:0\nplayback: yes\nplaybackAddress: 127.0.0.1:0\n"+
 		"moqHTTP2Address: 127.0.0.1:18892\nmoqHTTP3Address: 127.0.0.1:18892\nmoqQUICAddress: 127.0.0.1:0\n"+uiTestAuthConfig)
 	hc := clientForUI(t)
 	base := "https://127.0.0.1:18050"
@@ -418,10 +466,13 @@ func TestCoreUIMoQ(t *testing.T) {
 	require.FileExists(t, "auto.crt")
 	require.FileExists(t, "auto.key")
 
-	res, standaloneFingerprint := requestUI(t, hc, http.MethodGet, "https://127.0.0.1:18892/nested/cam/fingerprint", "")
+	standaloneURL := "https://127.0.0.1:18892/nested/cam/fingerprint"
+	res, standaloneFingerprint := requestUI(t, hc, http.MethodGet, standaloneURL, "")
 	require.Equal(t, http.StatusOK, res.StatusCode)
+	require.Equal(t, "h2", res.TLS.NegotiatedProtocol)
 	require.Equal(t, uiTLSCert, res.TLS.PeerCertificates[0].Raw)
 	require.NotEqual(t, string(standaloneFingerprint), string(fingerprint))
+	requireHTTP1Rejected(t, standaloneURL)
 
 	wt := &webtransport.Transport{
 		TLSClientConfig: &tls.Config{
