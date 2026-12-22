@@ -16,7 +16,7 @@ require (
 	github.com/bluenviron/mediacommon/v2 v2.11.0
 	github.com/datarhei/gosrt v0.13.1-0.20261215080708-e88101f1e96e
 	github.com/fsnotify/fsnotify v1.10.1
-	github.com/gin-contrib/pprof v1.5.8
+	github.com/gin-contrib/pprof v1.5.9
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-git/go-billy/v5 v5.9.2
 	github.com/go-git/go-git/v5 v5.19.5
