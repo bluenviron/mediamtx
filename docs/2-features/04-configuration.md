@@ -8,25 +8,7 @@ There are several ways to change configuration parameters:
 
 1. Edit the configuration file.
 
-   When installing the server as a [Docker container](../1-kickoff/2-install.md#docker-container), download the configuration file in a local folder, mount the folder and point _MediaMTX_ to the file in the folder:
-
-   ```sh
-   mkdir mediamtx-config
-   wget https://raw.githubusercontent.com/bluenviron/mediamtx/{version_tag}/mediamtx.yml -O mediamtx-config/mediamtx.yml
-   docker run --rm -it \
-   -p 8554:8554 \
-   -p 1935:1935 \
-   -p 8888:8888 \
-   -p 8889:8889 \
-   -p 8892:8892 \
-   -p 8890:8890/udp \
-   -p 8189:8189/udp \
-   -p 8892:8892/udp \
-   -p 8893:8893/udp \
-   -v "$PWD/mediamtx-config:/etc/mediamtx" \
-   -w /etc/mediamtx \
-   bluenviron/mediamtx:1 ./mediamtx.yml
-   ```
+   When installing the server as a [Docker container](../1-kickoff/2-install.md#docker-container), download the configuration file in a local folder, mount the folder and point _MediaMTX_ to the file in the folder, as mentioned in the page.
 
    When installing the server as an [Ubuntu/Debian package](../1-kickoff/2-install.md#ubuntudebian-package), the configuration file is in `/etc/mediamtx/mediamtx.yml`.
 
