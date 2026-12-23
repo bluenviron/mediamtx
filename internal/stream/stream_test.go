@@ -644,15 +644,23 @@ func TestStreamAlwaysAvailableFMP4(t *testing.T) {
 		},
 	}}}
 	require.NoError(t, init.Marshal(&buf))
-	parts := fmp4.Parts{{
-		Tracks: []*fmp4.PartTrack{{
-			ID: 1,
-			Samples: []*fmp4.Sample{{
-				Duration: 9000,
-				Payload:  []byte{0, 0, 0, 1, 0x65},
-			}},
-		}},
-	}}
+	parts := fmp4.Parts{
+		{Tracks: []*fmp4.PartTrack{{
+			ID:       1,
+			BaseTime: 90000,
+			Samples: []*fmp4.Sample{
+				{Duration: 9000, Payload: []byte{0, 0, 0, 1, 0x65}},
+				{Duration: 9000, PTSOffset: 4500, Payload: []byte{0, 0, 0, 1, 0x65}},
+			},
+		}}},
+		{SequenceNumber: 1, Tracks: []*fmp4.PartTrack{{
+			ID:       1,
+			BaseTime: 108000,
+			Samples: []*fmp4.Sample{
+				{Duration: 9000, Payload: []byte{0, 0, 0, 1, 0x65}},
+			},
+		}}},
+	}
 	require.NoError(t, parts.Marshal(&buf))
 	require.NoError(t, os.WriteFile(fpath, buf.Bytes(), 0o644))
 
@@ -672,23 +680,26 @@ func TestStreamAlwaysAvailableFMP4(t *testing.T) {
 	require.IsType(t, &format.H264{}, strm.OrigDesc.Medias[0].Formats[0])
 
 	r := &stream.Reader{Parent: test.NilLogger}
-	received := make(chan struct{})
+	received := make(chan int64, 3)
 	r.OnData(strm.OrigDesc.Medias[0], strm.OrigDesc.Medias[0].Formats[0], func(u *unit.Unit) error {
 		if !u.NilPayload() {
-			select {
-			case <-received:
-			default:
-				close(received)
-			}
+			received <- u.PTS
 		}
 		return nil
 	})
 	strm.AddReader(r)
 	defer strm.RemoveReader(r)
-	select {
-	case <-received:
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for fMP4 sample")
+	var pts []int64
+	for len(pts) < 5 {
+		select {
+		case v := <-received:
+			pts = append(pts, v)
+		case <-time.After(3 * time.Second):
+			t.Fatalf("timed out waiting for fMP4 samples, received PTSs: %v", pts)
+		}
+	}
+	for i := 1; i < len(pts); i++ {
+		require.Greater(t, pts[i], pts[i-1])
 	}
 }
 

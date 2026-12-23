@@ -15,6 +15,8 @@ import (
 	"github.com/bluenviron/gortsplib/v5"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 	mcodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
+	mp4codecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
+	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 	"github.com/bluenviron/mediacommon/v2/pkg/seekablebuffer"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/nacl/secretbox"
@@ -1709,6 +1711,15 @@ func TestAlwaysAvailableFileFMP4(t *testing.T) {
 		},
 	}}}
 	require.NoError(t, init.Marshal(&buf))
+	require.NoError(t, (fmp4.Parts{{
+		Tracks: []*fmp4.PartTrack{{
+			ID: 1,
+			Samples: []*fmp4.Sample{{
+				Duration: 9000,
+				Payload:  []byte{1, 2},
+			}},
+		}},
+	}}).Marshal(&buf))
 	require.NoError(t, os.WriteFile(fpath, buf.Bytes(), 0o644))
 
 	tmpConf := createTempFile(t, []byte("paths:\n"+
@@ -1718,6 +1729,79 @@ func TestAlwaysAvailableFileFMP4(t *testing.T) {
 
 	_, _, err := conf.Load(tmpConf, nil, nil)
 	require.NoError(t, err)
+}
+
+func TestAlwaysAvailableFileFMP4RejectsInitOnly(t *testing.T) {
+	fpath := filepath.Join(t.TempDir(), "init-only.mp4")
+	var buf seekablebuffer.Buffer
+	init := fmp4.Init{Tracks: []*fmp4.InitTrack{{
+		ID:        1,
+		TimeScale: 90000,
+		Codec: &mcodecs.H264{
+			SPS: test.FormatH264.SPS,
+			PPS: test.FormatH264.PPS,
+		},
+	}}}
+	require.NoError(t, init.Marshal(&buf))
+	require.NoError(t, os.WriteFile(fpath, buf.Bytes(), 0o644))
+
+	tmpConf := createTempFile(t, []byte("paths:\n"+
+		"  mypath:\n"+
+		"    alwaysAvailable: yes\n"+
+		"    alwaysAvailableFile: "+fpath+"\n"))
+
+	_, _, err := conf.Load(tmpConf, nil, nil)
+	require.Error(t, err)
+}
+
+func TestAlwaysAvailableFileRejectsBrokenFMP4(t *testing.T) {
+	fpath := filepath.Join(t.TempDir(), "truncated.mp4")
+	test.WriteRecordingSegment(t, fpath, 100*time.Millisecond, false)
+	info, err := os.Stat(fpath)
+	require.NoError(t, err)
+	require.NoError(t, os.Truncate(fpath, info.Size()-1))
+
+	tmpConf := createTempFile(t, []byte("paths:\n"+
+		"  mypath:\n"+
+		"    alwaysAvailable: yes\n"+
+		"    alwaysAvailableFile: "+fpath+"\n"))
+
+	_, _, err = conf.Load(tmpConf, nil, nil)
+	require.Error(t, err)
+}
+
+func TestAlwaysAvailableFileRejectsBrokenPresentationMP4(t *testing.T) {
+	fpath := filepath.Join(t.TempDir(), "broken.mp4")
+	presentation := &pmp4.Presentation{Tracks: []*pmp4.Track{{
+		ID:        1,
+		TimeScale: 90000,
+		Codec: &mp4codecs.H264{
+			SPS: test.FormatH264.SPS,
+			PPS: test.FormatH264.PPS,
+		},
+		Samples: []*pmp4.Sample{{
+			Duration:    9000,
+			PayloadSize: 1,
+			GetPayload: func() ([]byte, error) {
+				return []byte{1}, nil
+			},
+		}},
+	}}}
+	f, err := os.Create(fpath)
+	require.NoError(t, err)
+	require.NoError(t, presentation.Marshal(f))
+	require.NoError(t, f.Close())
+	info, err := os.Stat(fpath)
+	require.NoError(t, err)
+	require.NoError(t, os.Truncate(fpath, info.Size()-1))
+
+	tmpConf := createTempFile(t, []byte("paths:\n"+
+		"  mypath:\n"+
+		"    alwaysAvailable: yes\n"+
+		"    alwaysAvailableFile: "+fpath+"\n"))
+
+	_, _, err = conf.Load(tmpConf, nil, nil)
+	require.Error(t, err)
 }
 
 func TestUIDependencies(t *testing.T) {

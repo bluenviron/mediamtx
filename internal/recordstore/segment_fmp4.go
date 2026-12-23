@@ -144,6 +144,113 @@ func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 	return &init, d, nil
 }
 
+// SegmentFMP4ReadAndValidate reads and validates a complete fMP4 segment.
+func SegmentFMP4ReadAndValidate(r interface {
+	io.ReadSeeker
+	io.ReaderAt
+}) (*fmp4.Init, error) {
+	init, _, err := SegmentFMP4ReadHeader(r)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = r.Seek(0, io.SeekStart)
+	if err != nil {
+		return nil, err
+	}
+
+	buf := make([]byte, 8)
+	_, err = io.ReadFull(r, buf)
+	if err != nil {
+		return nil, err
+	}
+	ftypSize := int64(binary.BigEndian.Uint32(buf))
+
+	_, err = r.Seek(ftypSize, io.SeekStart)
+	if err != nil {
+		return nil, err
+	}
+	_, err = io.ReadFull(r, buf)
+	if err != nil {
+		return nil, err
+	}
+	moovSize := int64(binary.BigEndian.Uint32(buf))
+
+	pos, err := r.Seek(moovSize-8, io.SeekCurrent)
+	if err != nil {
+		return nil, err
+	}
+
+	fileEnd, err := r.Seek(0, io.SeekEnd)
+	if err != nil {
+		return nil, err
+	}
+	samplesPerTrack := make(map[int]uint64)
+
+	for pos < fileEnd {
+		_, err = r.Seek(pos, io.SeekStart)
+		if err != nil {
+			return nil, err
+		}
+		_, err = io.ReadFull(r, buf)
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.Equal(buf[4:], []byte("moof")) {
+			return nil, fmt.Errorf("moof box not found")
+		}
+		moofSize := int64(binary.BigEndian.Uint32(buf))
+		if moofSize < 8 {
+			return nil, fmt.Errorf("invalid moof box size: %d", moofSize)
+		}
+		moofEnd := pos + moofSize
+		if moofEnd > fileEnd {
+			return nil, fmt.Errorf("truncated moof box")
+		}
+
+		_, err = r.ReadAt(buf, moofEnd)
+		if err != nil {
+			return nil, fmt.Errorf("truncated mdat box")
+		}
+		if !bytes.Equal(buf[4:], []byte("mdat")) {
+			return nil, fmt.Errorf("mdat box not found")
+		}
+		mdatSize := int64(binary.BigEndian.Uint32(buf))
+		if mdatSize < 8 {
+			return nil, fmt.Errorf("invalid mdat box size: %d", mdatSize)
+		}
+		mdatEnd := moofEnd + mdatSize
+		if mdatEnd > fileEnd {
+			return nil, fmt.Errorf("truncated mdat box")
+		}
+
+		fragment := make([]byte, moofSize+mdatSize)
+		_, err = r.ReadAt(fragment, pos)
+		if err != nil {
+			return nil, err
+		}
+		var parts fmp4.Parts
+		err = parts.Unmarshal(fragment)
+		if err != nil {
+			return nil, err
+		}
+		for _, part := range parts {
+			for _, track := range part.Tracks {
+				samplesPerTrack[track.ID] += uint64(len(track.Samples))
+			}
+		}
+
+		pos = mdatEnd
+	}
+
+	for _, track := range init.Tracks {
+		if samplesPerTrack[track.ID] == 0 {
+			return nil, fmt.Errorf("track %d does not contain any sample", track.ID)
+		}
+	}
+	return init, nil
+}
+
 func segmentFMP4ReadDurationFromParts(
 	ctx context.Context,
 	r io.ReadSeeker,
