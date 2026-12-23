@@ -142,6 +142,7 @@ func (s *httpServer) initialize() error {
 		ReadTimeout:    time.Duration(s.readTimeout),
 		WriteTimeout:   time.Duration(s.writeTimeout),
 		Encryption:     true,
+		HTTP2Only:      true,
 		GetCertificate: s.getCertificate,
 		Handler:        s.http2Handler(innerHTTP3),
 		Parent:         s,

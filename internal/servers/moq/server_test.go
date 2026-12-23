@@ -1159,7 +1159,8 @@ func TestServerAuthError(t *testing.T) {
 				defer s.Close()
 
 				tr := &http.Transport{
-					TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+					ForceAttemptHTTP2: true,
+					TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
 				}
 				defer tr.CloseIdleConnections()
 				hc := &http.Client{Transport: tr}

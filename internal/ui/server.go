@@ -208,6 +208,7 @@ func (s *Server) Initialize() error {
 		DumpPackets:       s.DumpPackets,
 		DumpPacketsPrefix: "ui_server_conn",
 		Encryption:        true,
+		HTTP2Only:         true,
 		AllowAutoCert:     true,
 		ServerCert:        s.ServerCert,
 		ServerKey:         s.ServerKey,
@@ -223,7 +224,7 @@ func (s *Server) Initialize() error {
 		return err
 	}
 
-	transport := "TCP/HTTPS"
+	transport := "TCP/HTTP2"
 	if s.http3Server != nil {
 		transport += ", UDP/HTTP3"
 	}

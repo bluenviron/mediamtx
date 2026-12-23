@@ -10,33 +10,53 @@ There are several installation methods available:
 
 ## Docker container
 
-Download and launch the `bluenviron/mediamtx:1` image with the following environment variables and ports:
+Download the configuration file `mediamtx.yml` and launch the `bluenviron/mediamtx:1` image:
 
 ```sh
+mkdir mediamtx-conf
+wget https://raw.githubusercontent.com/bluenviron/mediamtx/{version_tag}/mediamtx.yml -O mediamtx-conf/mediamtx.yml
 docker run --rm -it \
--e MTX_RTSPTRANSPORTS=tcp \
--e MTX_WEBRTCADDITIONALHOSTS=192.168.x.x \
 -p 8554:8554 \
 -p 1935:1935 \
 -p 8888:8888 \
 -p 8889:8889 \
 -p 8892:8892 \
+-p 8050:8050 \
 -p 8890:8890/udp \
 -p 8189:8189/udp \
 -p 8892:8892/udp \
 -p 8893:8893/udp \
+-p 8050:8050/udp \
+-v ./mediamtx-conf:/etc/mediamtx \
+-w /etc/mediamtx \
 bluenviron/mediamtx:1
 ```
 
-Fill the `MTX_WEBRTCADDITIONALHOSTS` environment variable with the IP that will be used to connect to the server.
+In `mediamtx.yml`, fill `webrtcAdditionalHosts` with the IP that will be used to connect to the server.
 
-The `MTX_RTSPTRANSPORTS=tcp` environment variable is meant to disable the UDP transport protocol of the RTSP server (which requires the real IP address and port of incoming UDP packets, that are sometimes replaced by the Docker network stack). If you want to use it, you need to bypass the Docker network stack through the `--network=host` flag (which is not compatible with Windows, macOS and Kubernetes):
+In `mediamtx.yml` set `rtspTransports` to `[tcp]`. This is meant to disable the UDP transport protocol of the RTSP server (which requires the real IP address and port of incoming UDP packets, that are sometimes replaced by the Docker network stack). If you want to use the UDP transport protocol, you need to bypass the Docker network stack through the `--network=host` flag (which is not compatible with Windows, macOS and Kubernetes):
 
 ```sh
-docker run --rm -it --network=host bluenviron/mediamtx:1
+docker run --rm -it \
+--network=host \
+bluenviron/mediamtx:1
 ```
 
-It is strongly advised to replace default users with a secure user/password pair in the configuration, read [Configuration](../2-features/04-configuration.md).
+It is strongly advised to replace default users with a secure user/password pair in `mediamtx.yml`:
+
+```yml
+authInternalUsers:
+  - user: <replace-with-a-user>
+    pass: <replace-with-a-pass>
+    permissions:
+      - action: publish
+      - action: read
+      - action: playback
+      - action: ui
+      - action: api
+      - action: metrics
+      - action: pprof
+```
 
 Docker images are all based on Linux and provided for the amd64, arm64 and armv7 architectures. If you need an image for a different architecture, you can [compile it from source](../7-misc/1-compile.md).
 
@@ -109,7 +129,7 @@ Then start the server by double clicking on `mediamtx` (`mediamtx.exe` on Window
 
 Standalone binaries are provided for Linux (amd64, arm64, armv7, armv6), Windows (amd64) and macOS / Darwin (amd64, arm64). If you need a binary for a different operating system or architecture, you can [compile the server from source](../7-misc/1-compile.md).
 
-It is strongly advised to replace default users with a secure user/password pair in the configuration file `mediamtx.yml`:
+It is strongly advised to replace default users with a secure user/password pair in `mediamtx.yml`:
 
 ```yml
 authInternalUsers:

@@ -56,7 +56,7 @@ The load balancer has to behave differently depending on the protocol(s) readers
    --name mediamtx \
    --restart always \
    --network host \
-   -v $PWD/mediamtx.yml:/mediamtx.yml \
+   -v ./mediamtx.yml:/mediamtx.yml \
    bluenviron/mediamtx:1
    ```
 
@@ -156,8 +156,8 @@ The load balancer has to behave differently depending on the protocol(s) readers
    --name traefik \
    --restart always \
    --network host \
-   -v $PWD/traefik.yml:/etc/traefik/traefik.yml \
-   -v $PWD/dynamic_conf.yml:/etc/traefik/dynamic_conf.yml \
+   -v ./traefik.yml:/etc/traefik/traefik.yml \
+   -v ./dynamic_conf.yml:/etc/traefik/dynamic_conf.yml \
    traefik:v3.6.14
    ```
 
@@ -336,7 +336,7 @@ In order to allow MediaMTX to recognize CDN requests and serve cacheable files, 
    --restart=always \
    --name mediamtx \
    --network host \
-   -v $PWD/mediamtx.yml:/mediamtx.yml \
+   -v ./mediamtx.yml:/mediamtx.yml \
    bluenviron/mediamtx:1
    ```
 
