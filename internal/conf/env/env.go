@@ -85,7 +85,7 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 		}
 		return nil
 
-	case reflect.TypeOf(uint(0)), reflect.TypeOf(uint32(0)):
+	case reflect.TypeOf(uint(0)):
 		if ev, ok := env[prefix]; ok {
 			if prv.IsNil() {
 				prv.Set(reflect.New(rt))
