@@ -18,7 +18,7 @@ func (a *API) onStaticSourcesGet(ctx *gin.Context) {
 		return
 	}
 
-	data, err := a.PathManager.APIStaticSourcesGet(pathName)
+	data, err := a.PathManager.APIStaticSourcesGet(ctx.Request.Context(), pathName)
 	if err != nil {
 		if errors.Is(err, conf.ErrPathNotFound) || errors.Is(err, staticsources.ErrNoStaticSource) {
 			a.writeError(ctx, http.StatusNotFound, err)
