@@ -163,3 +163,61 @@ func TestDestCancelWhileDialing(t *testing.T) {
 		t.Fatal("timed out waiting for SRT destination to stop")
 	}
 }
+
+func TestDestInfoWhileConnecting(t *testing.T) {
+	ln, err := srtlib.Listen("srt", "127.0.0.1:0", srtlib.DefaultConfig())
+	require.NoError(t, err)
+	defer ln.Close()
+
+	go func() {
+		for {
+			req, err2 := ln.Accept2()
+			if err2 != nil {
+				return
+			}
+			_, err2 = req.Accept()
+			if err2 != nil {
+				return
+			}
+		}
+	}()
+
+	strm := &stream.Stream{
+		OrigDesc: &description.Session{Medias: []*description.Media{{
+			Type:    description.MediaTypeVideo,
+			Formats: []format.Format{test.FormatH264},
+		}}},
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1462,
+		Parent:            test.NilLogger,
+	}
+	require.NoError(t, strm.Initialize())
+	defer strm.Close()
+
+	for range 20 {
+		ctx, cancel := context.WithCancel(context.Background())
+		dest := &srt.Dest{
+			Stream:            strm,
+			Dest:              "srt://" + ln.Addr().String(),
+			WriteTimeout:      conf.Duration(10 * time.Second),
+			UDPMaxPayloadSize: 1462,
+			Parent:            test.NilLogger,
+		}
+
+		done := make(chan error, 1)
+		go func() {
+			done <- dest.Run(ctx)
+		}()
+
+		deadline := time.Now().Add(5 * time.Second)
+		for dest.Info().TypeSpecific == nil {
+			require.True(t, time.Now().Before(deadline), "timed out waiting for SRT connection")
+		}
+		for range 100 {
+			dest.Info()
+		}
+
+		cancel()
+		require.Error(t, <-done)
+	}
+}

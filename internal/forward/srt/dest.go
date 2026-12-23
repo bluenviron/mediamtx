@@ -53,6 +53,11 @@ func (d *Dest) Info() defs.ForwardDestInfo {
 	var stats srtlib.Statistics
 	d.conn.Stats(&stats)
 
+	var outboundFramesDiscarded uint64
+	if d.reader != nil {
+		outboundFramesDiscarded = d.reader.OutboundFramesDiscarded()
+	}
+
 	return defs.ForwardDestInfo{
 		OutboundBytes: stats.Accumulated.ByteSent,
 		TypeSpecific: &defs.APIForwardDestTypeSpecificSRT{
@@ -110,7 +115,7 @@ func (d *Dest) Info() defs.ForwardDestInfo {
 			PacketsReceivedAvgBelatedTime: stats.Instantaneous.PktRecvAvgBelatedTime,
 			PacketsSendLossRate:           stats.Instantaneous.PktSendLossRate,
 			PacketsReceivedLossRate:       stats.Instantaneous.PktRecvLossRate,
-			OutboundFramesDiscarded:       d.reader.OutboundFramesDiscarded(),
+			OutboundFramesDiscarded:       outboundFramesDiscarded,
 		},
 	}
 }
@@ -170,7 +175,6 @@ func (d *Dest) runInner(ctx context.Context, address string, srtConf srtlib.Conf
 	d.mutex.Lock()
 	d.address = address
 	d.conn = conn
-	d.reader = r
 	d.mutex.Unlock()
 
 	defer func() {
@@ -190,6 +194,11 @@ func (d *Dest) runInner(ctx context.Context, address string, srtConf srtlib.Conf
 
 	d.Stream.AddReader(r)
 	defer d.Stream.RemoveReader(r)
+
+	// make the reader available to Info() after it has been started by AddReader() only.
+	d.mutex.Lock()
+	d.reader = r
+	d.mutex.Unlock()
 
 	select {
 	case readErr := <-r.Error():
