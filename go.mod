@@ -14,7 +14,7 @@ require (
 	github.com/bluenviron/gortmplib v1.0.7
 	github.com/bluenviron/gortsplib/v5 v5.8.0
 	github.com/bluenviron/mediacommon/v2 v2.11.0
-	github.com/datarhei/gosrt v0.13.1-0.20261215080708-e88101f1e96e
+	github.com/datarhei/gosrt v0.14.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gin-contrib/pprof v1.5.8
 	github.com/gin-gonic/gin v1.12.0
