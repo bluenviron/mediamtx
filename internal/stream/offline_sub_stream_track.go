@@ -14,9 +14,11 @@ import (
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/av1"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
+	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 	mcodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 
+	"github.com/bluenviron/mediamtx/internal/recordstore"
 	"github.com/bluenviron/mediamtx/internal/unit"
 )
 
@@ -272,12 +274,25 @@ func (t *offlineSubStreamTrack) run() {
 func (t *offlineSubStreamTrack) runFile(r io.ReadSeeker, pos int) error {
 	var presentation pmp4.Presentation
 	err := presentation.Unmarshal(r)
+	if err == nil {
+		return t.runPresentationFile(presentation, pos)
+	}
+
+	_, err = r.Seek(0, io.SeekStart)
 	if err != nil {
 		return err
 	}
+	init, _, err := recordstore.SegmentFMP4ReadHeader(r)
+	if err != nil {
+		return err
+	}
+	return t.runFMP4File(r, init, pos)
+}
 
+func (t *offlineSubStreamTrack) runPresentationFile(presentation pmp4.Presentation, pos int) error {
 	track := presentation.Tracks[pos]
 	var dts int64
+	var err error
 	startSystemTime := time.Now()
 
 	for {
@@ -366,6 +381,96 @@ func (t *offlineSubStreamTrack) runFile(r io.ReadSeeker, pos int) error {
 
 			if !t.sleep(systemTime) {
 				return nil
+			}
+		}
+	}
+}
+
+func (t *offlineSubStreamTrack) runFMP4File(r io.ReadSeeker, init *fmp4.Init, pos int) error {
+	byts, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+
+	var parts fmp4.Parts
+	err = parts.Unmarshal(byts)
+	if err != nil {
+		return err
+	}
+
+	initTrack := init.Tracks[pos]
+	startSystemTime := time.Now()
+
+	for {
+		for _, part := range parts {
+			for _, partTrack := range part.Tracks {
+				if partTrack.ID != initTrack.ID {
+					continue
+				}
+
+				dts := int64(partTrack.BaseTime)
+				for _, sample := range partTrack.Samples {
+					pts := dts + int64(sample.PTSOffset)
+					ptsFormat := multiplyAndDivide(pts, int64(t.format.ClockRate()), int64(initTrack.TimeScale))
+
+					switch initTrack.Codec.(type) {
+					case *mcodecs.AV1:
+						var bs av1.Bitstream
+						err = bs.Unmarshal(sample.Payload)
+						if err != nil {
+							return err
+						}
+						t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
+							PTS: ptsFormat, Payload: unit.PayloadAV1(bs),
+						})
+
+					case *mcodecs.VP9:
+						t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
+							PTS: ptsFormat, Payload: unit.PayloadVP9(sample.Payload),
+						})
+
+					case *mcodecs.H265:
+						var avcc h264.AVCC
+						err = avcc.Unmarshal(sample.Payload)
+						if err != nil {
+							return err
+						}
+						t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
+							PTS: ptsFormat, Payload: unit.PayloadH265(avcc),
+						})
+
+					case *mcodecs.H264:
+						var avcc h264.AVCC
+						err = avcc.Unmarshal(sample.Payload)
+						if err != nil {
+							return err
+						}
+						t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
+							PTS: ptsFormat, Payload: unit.PayloadH264(avcc),
+						})
+
+					case *mcodecs.Opus:
+						t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
+							PTS: ptsFormat, Payload: unit.PayloadOpus([][]byte{sample.Payload}),
+						})
+
+					case *mcodecs.MPEG4Audio:
+						t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
+							PTS: ptsFormat, Payload: unit.PayloadMPEG4Audio([][]byte{sample.Payload}),
+						})
+
+					case *mcodecs.LPCM:
+						t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
+							PTS: ptsFormat, Payload: unit.PayloadLPCM(sample.Payload),
+						})
+					}
+
+					dts += int64(sample.Duration)
+					dtsGo := multiplyAndDivide2(time.Duration(dts), time.Second, time.Duration(initTrack.TimeScale))
+					if !t.sleep(startSystemTime.Add(dtsGo)) {
+						return nil
+					}
+				}
 			}
 		}
 	}

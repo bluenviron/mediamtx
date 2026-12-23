@@ -7,16 +7,21 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/bluenviron/gortsplib/v5"
+	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
+	mcodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
+	"github.com/bluenviron/mediacommon/v2/pkg/seekablebuffer"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/nacl/secretbox"
 
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/test"
 )
 
 func mustParseCIDR(v string) conf.IPNetwork {
@@ -1690,6 +1695,29 @@ func TestAlwaysAvailableFileErrorMagicBytes(t *testing.T) {
 
 	_, _, err := conf.Load(tmpConf, nil, nil)
 	require.EqualError(t, err, "invalid 'alwaysAvailableFile': file is not MP4, magic bytes are [69 70 71 72]")
+}
+
+func TestAlwaysAvailableFileFMP4(t *testing.T) {
+	fpath := filepath.Join(t.TempDir(), "segment.mp4")
+	var buf seekablebuffer.Buffer
+	init := fmp4.Init{Tracks: []*fmp4.InitTrack{{
+		ID:        1,
+		TimeScale: 90000,
+		Codec: &mcodecs.H264{
+			SPS: test.FormatH264.SPS,
+			PPS: test.FormatH264.PPS,
+		},
+	}}}
+	require.NoError(t, init.Marshal(&buf))
+	require.NoError(t, os.WriteFile(fpath, buf.Bytes(), 0o644))
+
+	tmpConf := createTempFile(t, []byte("paths:\n"+
+		"  mypath:\n"+
+		"    alwaysAvailable: yes\n"+
+		"    alwaysAvailableFile: "+fpath+"\n"))
+
+	_, _, err := conf.Load(tmpConf, nil, nil)
+	require.NoError(t, err)
 }
 
 func TestUIDependencies(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/base"
+	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 
@@ -234,22 +235,41 @@ func checkAlwaysAvailableFile(fpath string) error {
 
 	var presentation pmp4.Presentation
 	err = presentation.Unmarshal(f)
+	if err == nil {
+		if len(presentation.Tracks) == 0 {
+			return fmt.Errorf("file does not contain any track")
+		}
+
+		for _, track := range presentation.Tracks {
+			switch track.Codec.(type) {
+			case *codecs.AV1, *codecs.VP9, *codecs.H265, *codecs.H264, *codecs.Opus, *codecs.MPEG4Audio, *codecs.LPCM:
+			default:
+				return fmt.Errorf("unsupported codec %T", track.Codec)
+			}
+		}
+
+		return nil
+	}
+
+	_, err = f.Seek(0, io.SeekStart)
 	if err != nil {
 		return err
 	}
-
-	if len(presentation.Tracks) == 0 {
+	var init fmp4.Init
+	err = init.Unmarshal(f)
+	if err != nil {
+		return err
+	}
+	if len(init.Tracks) == 0 {
 		return fmt.Errorf("file does not contain any track")
 	}
-
-	for _, track := range presentation.Tracks {
+	for _, track := range init.Tracks {
 		switch track.Codec.(type) {
 		case *codecs.AV1, *codecs.VP9, *codecs.H265, *codecs.H264, *codecs.Opus, *codecs.MPEG4Audio, *codecs.LPCM:
 		default:
 			return fmt.Errorf("unsupported codec %T", track.Codec)
 		}
 	}
-
 	return nil
 }
 
