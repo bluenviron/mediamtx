@@ -256,10 +256,8 @@ func checkAlwaysAvailablePresentationTracks(tracks []*pmp4.Track) error {
 		return fmt.Errorf("file does not contain any track")
 	}
 	for _, track := range tracks {
-		switch track.Codec.(type) {
-		case *codecs.AV1, *codecs.VP9, *codecs.H265, *codecs.H264, *codecs.Opus, *codecs.MPEG4Audio, *codecs.LPCM:
-		default:
-			return fmt.Errorf("unsupported codec %T", track.Codec)
+		if err := checkAlwaysAvailableCodec(track.Codec); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -270,13 +268,20 @@ func checkAlwaysAvailableFMP4Tracks(init *fmp4.Init) error {
 		return fmt.Errorf("file does not contain any track")
 	}
 	for _, track := range init.Tracks {
-		switch track.Codec.(type) {
-		case *codecs.AV1, *codecs.VP9, *codecs.H265, *codecs.H264, *codecs.Opus, *codecs.MPEG4Audio, *codecs.LPCM:
-		default:
-			return fmt.Errorf("unsupported codec %T", track.Codec)
+		if err := checkAlwaysAvailableCodec(track.Codec); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func checkAlwaysAvailableCodec(codec any) error {
+	switch codec.(type) {
+	case *codecs.AV1, *codecs.VP9, *codecs.H265, *codecs.H264, *codecs.Opus, *codecs.MPEG4Audio, *codecs.LPCM:
+		return nil
+	default:
+		return fmt.Errorf("unsupported codec %T", codec)
+	}
 }
 
 // FindPathConf returns the configuration corresponding to the given path name.

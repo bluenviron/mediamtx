@@ -99,7 +99,7 @@ func ReadAndValidate(r Reader) (*fmp4.Init, error) {
 		return nil, err
 	}
 	moovSize := int64(binary.BigEndian.Uint32(buf))
-	pos := ftypSize + int64(moovSize)
+	pos := ftypSize + moovSize
 
 	fileEnd, err := r.Seek(0, io.SeekEnd)
 	if err != nil {

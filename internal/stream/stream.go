@@ -19,8 +19,8 @@ import (
 
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/errordumper"
+	"github.com/bluenviron/mediamtx/internal/fmp4segment"
 	"github.com/bluenviron/mediamtx/internal/logger"
-	"github.com/bluenviron/mediamtx/internal/recordstore"
 )
 
 const (
@@ -63,7 +63,7 @@ func mediasFromAlwaysAvailableFile(alwaysAvailableFile string) ([]*description.M
 	if err != nil {
 		return nil, err
 	}
-	init, err := recordstore.SegmentFMP4ReadAndValidate(f)
+	init, err := fmp4segment.ReadAndValidate(f)
 	if err != nil {
 		return nil, err
 	}

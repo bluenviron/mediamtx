@@ -20,7 +20,7 @@ import (
 	mcodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 
-	"github.com/bluenviron/mediamtx/internal/recordstore"
+	"github.com/bluenviron/mediamtx/internal/fmp4segment"
 	"github.com/bluenviron/mediamtx/internal/unit"
 )
 
@@ -287,7 +287,7 @@ func (t *offlineSubStreamTrack) runFile(r interface {
 	if err != nil {
 		return err
 	}
-	init, err := recordstore.SegmentFMP4ReadAndValidate(r)
+	init, err := fmp4segment.ReadAndValidate(r)
 	if err != nil {
 		return err
 	}
@@ -419,14 +419,16 @@ func (t *offlineSubStreamTrack) runFMP4File(r interface {
 			return err
 		}
 		moovSize := int64(binary.BigEndian.Uint32(buf))
-		fragmentPos, err := r.Seek(moovSize-8, io.SeekCurrent)
+		var fragmentPos int64
+		fragmentPos, err = r.Seek(moovSize-8, io.SeekCurrent)
 		if err != nil {
 			return err
 		}
 
 		cycleEnd := int64(0)
 		sawSample := false
-		fileEnd, err := r.Seek(0, io.SeekEnd)
+		var fileEnd int64
+		fileEnd, err = r.Seek(0, io.SeekEnd)
 		if err != nil {
 			return err
 		}
@@ -500,7 +502,11 @@ func (t *offlineSubStreamTrack) runFMP4File(r interface {
 						if dts > cycleEnd {
 							cycleEnd = dts
 						}
-						dtsGo := multiplyAndDivide2(time.Duration(cycleOffset+dts), time.Second, time.Duration(initTrack.TimeScale))
+						dtsGo := multiplyAndDivide2(
+							time.Duration(cycleOffset+dts),
+							time.Second,
+							time.Duration(initTrack.TimeScale),
+						)
 						if !t.sleep(startSystemTime.Add(dtsGo)) {
 							return nil
 						}
