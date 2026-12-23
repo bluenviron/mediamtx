@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"os"
 	"sync"
@@ -418,7 +419,7 @@ func (t *offlineSubStreamTrack) runFMP4File(r interface {
 			return err
 		}
 		moovSize := int64(binary.BigEndian.Uint32(buf))
-		pos, err := r.Seek(moovSize-8, io.SeekCurrent)
+		fragmentPos, err := r.Seek(moovSize-8, io.SeekCurrent)
 		if err != nil {
 			return err
 		}
@@ -430,8 +431,8 @@ func (t *offlineSubStreamTrack) runFMP4File(r interface {
 			return err
 		}
 
-		for pos < fileEnd {
-			_, err = r.Seek(pos, io.SeekStart)
+		for fragmentPos < fileEnd {
+			_, err = r.Seek(fragmentPos, io.SeekStart)
 			if err != nil {
 				return err
 			}
@@ -440,15 +441,30 @@ func (t *offlineSubStreamTrack) runFMP4File(r interface {
 				return err
 			}
 			moofSize := int64(binary.BigEndian.Uint32(buf))
-			moofEnd := pos + moofSize
+			if bytes.Equal(buf[4:], []byte("mfra")) {
+				if moofSize < 8 || fragmentPos+moofSize != fileEnd {
+					return fmt.Errorf("invalid trailing mfra box")
+				}
+				break
+			}
+			if !bytes.Equal(buf[4:], []byte("moof")) {
+				return fmt.Errorf("moof box not found")
+			}
+			if moofSize < 8 {
+				return fmt.Errorf("invalid moof box size: %d", moofSize)
+			}
+			moofEnd := fragmentPos + moofSize
 			_, err = r.ReadAt(buf, moofEnd)
 			if err != nil {
 				return err
 			}
 			mdatSize := int64(binary.BigEndian.Uint32(buf))
+			if mdatSize < 8 || moofEnd+mdatSize > fileEnd {
+				return fmt.Errorf("invalid mdat box")
+			}
 			fragmentSize := moofSize + mdatSize
 			fragment := make([]byte, fragmentSize)
-			_, err = r.ReadAt(fragment, pos)
+			_, err = r.ReadAt(fragment, fragmentPos)
 			if err != nil {
 				return err
 			}
@@ -491,7 +507,7 @@ func (t *offlineSubStreamTrack) runFMP4File(r interface {
 					}
 				}
 			}
-			pos += fragmentSize
+			fragmentPos += fragmentSize
 		}
 
 		if !sawSample {

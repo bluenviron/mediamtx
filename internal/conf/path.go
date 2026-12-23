@@ -2,7 +2,6 @@ package conf
 
 import (
 	"bytes"
-	"encoding/binary"
 	"fmt"
 	"io"
 	"net"
@@ -19,6 +18,7 @@ import (
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 
+	"github.com/bluenviron/mediamtx/internal/fmp4segment"
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 	"github.com/bluenviron/mediamtx/internal/protocols/srt"
@@ -244,7 +244,7 @@ func checkAlwaysAvailableFile(fpath string) error {
 	if err != nil {
 		return err
 	}
-	init, err := validateAlwaysAvailableFMP4(f)
+	init, err := fmp4segment.ReadAndValidate(f)
 	if err != nil {
 		return err
 	}
@@ -277,118 +277,6 @@ func checkAlwaysAvailableFMP4Tracks(init *fmp4.Init) error {
 		}
 	}
 	return nil
-}
-
-func validateAlwaysAvailableFMP4(r interface {
-	io.ReadSeeker
-	io.ReaderAt
-}) (*fmp4.Init, error) {
-	if _, err := r.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	header := make([]byte, 8)
-	if _, err := io.ReadFull(r, header); err != nil {
-		return nil, err
-	}
-	if !bytes.Equal(header[4:], []byte("ftyp")) {
-		return nil, fmt.Errorf("ftyp box not found")
-	}
-	ftypSize := int64(binary.BigEndian.Uint32(header))
-	if ftypSize < 8 {
-		return nil, fmt.Errorf("invalid ftyp box size: %d", ftypSize)
-	}
-
-	if _, err := r.Seek(ftypSize, io.SeekStart); err != nil {
-		return nil, err
-	}
-	if _, err := io.ReadFull(r, header); err != nil {
-		return nil, err
-	}
-	if !bytes.Equal(header[4:], []byte("moov")) {
-		return nil, fmt.Errorf("moov box not found")
-	}
-	moovSize := int64(binary.BigEndian.Uint32(header))
-	if moovSize < 8 {
-		return nil, fmt.Errorf("invalid moov box size: %d", moovSize)
-	}
-	pos := ftypSize + moovSize
-
-	headerData := make([]byte, pos)
-	if _, err := r.ReadAt(headerData, 0); err != nil {
-		return nil, err
-	}
-	var init fmp4.Init
-	if err := init.Unmarshal(bytes.NewReader(headerData)); err != nil {
-		return nil, err
-	}
-	if len(init.Tracks) == 0 {
-		return nil, fmt.Errorf("file does not contain any track")
-	}
-
-	fileEnd, err := r.Seek(0, io.SeekEnd)
-	if err != nil {
-		return nil, err
-	}
-	samplesPerTrack := make(map[int]uint64)
-
-	for pos < fileEnd {
-		if _, err = r.Seek(pos, io.SeekStart); err != nil {
-			return nil, err
-		}
-		if _, err = io.ReadFull(r, header); err != nil {
-			return nil, err
-		}
-		if !bytes.Equal(header[4:], []byte("moof")) {
-			return nil, fmt.Errorf("moof box not found")
-		}
-		moofSize := int64(binary.BigEndian.Uint32(header))
-		if moofSize < 8 {
-			return nil, fmt.Errorf("invalid moof box size: %d", moofSize)
-		}
-		moofEnd := pos + moofSize
-		if moofEnd > fileEnd {
-			return nil, fmt.Errorf("truncated moof box")
-		}
-		if _, err = r.ReadAt(header, moofEnd); err != nil {
-			return nil, fmt.Errorf("truncated mdat box")
-		}
-		if !bytes.Equal(header[4:], []byte("mdat")) {
-			return nil, fmt.Errorf("mdat box not found")
-		}
-		mdatSize := int64(binary.BigEndian.Uint32(header))
-		if mdatSize < 8 {
-			return nil, fmt.Errorf("invalid mdat box size: %d", mdatSize)
-		}
-		mdatEnd := moofEnd + mdatSize
-		if mdatEnd > fileEnd {
-			return nil, fmt.Errorf("truncated mdat box")
-		}
-
-		fragment := make([]byte, moofSize+mdatSize)
-		if _, err = r.ReadAt(fragment, pos); err != nil {
-			return nil, err
-		}
-		var parts fmp4.Parts
-		if err = parts.Unmarshal(fragment); err != nil {
-			return nil, err
-		}
-		for _, part := range parts {
-			for _, track := range part.Tracks {
-				samplesPerTrack[track.ID] += uint64(len(track.Samples))
-			}
-		}
-		pos = mdatEnd
-	}
-
-	if pos == ftypSize+moovSize {
-		return nil, fmt.Errorf("file does not contain any fragment")
-	}
-	for _, track := range init.Tracks {
-		if samplesPerTrack[track.ID] == 0 {
-			return nil, fmt.Errorf("track %d does not contain any sample", track.ID)
-		}
-	}
-	return &init, nil
 }
 
 // FindPathConf returns the configuration corresponding to the given path name.

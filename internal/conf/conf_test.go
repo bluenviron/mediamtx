@@ -1,8 +1,10 @@
 package conf_test
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net"
@@ -15,7 +17,6 @@ import (
 	"github.com/bluenviron/gortsplib/v5"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 	mcodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
-	mp4codecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 	"github.com/bluenviron/mediacommon/v2/pkg/seekablebuffer"
 	"github.com/stretchr/testify/require"
@@ -1770,12 +1771,68 @@ func TestAlwaysAvailableFileRejectsBrokenFMP4(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestAlwaysAvailableFileFMP4RejectsZeroMVHDTimescale(t *testing.T) {
+	fpath := filepath.Join(t.TempDir(), "zero-mvhd.mp4")
+	test.WriteRecordingSegment(t, fpath, time.Second, true)
+	buf, err := os.ReadFile(fpath)
+	require.NoError(t, err)
+	mvhdPos := bytes.Index(buf, []byte("mvhd"))
+	require.Positive(t, mvhdPos)
+	binary.BigEndian.PutUint32(buf[mvhdPos+16:], 0)
+	require.NoError(t, os.WriteFile(fpath, buf, 0o644))
+
+	tmpConf := createTempFile(t, []byte("paths:\n"+
+		"  mypath:\n"+
+		"    alwaysAvailable: yes\n"+
+		"    alwaysAvailableFile: "+fpath+"\n"))
+	require.NotPanics(t, func() {
+		_, _, err = conf.Load(tmpConf, nil, nil)
+		require.Error(t, err)
+	})
+}
+
+func TestAlwaysAvailableFileFMP4RejectsHugeMoov(t *testing.T) {
+	fpath := filepath.Join(t.TempDir(), "huge-moov.mp4")
+	test.WriteRecordingSegment(t, fpath, time.Second, true)
+	buf, err := os.ReadFile(fpath)
+	require.NoError(t, err)
+	ftypSize := int(binary.BigEndian.Uint32(buf))
+	binary.BigEndian.PutUint32(buf[ftypSize:], 0x7fffffff)
+	require.NoError(t, os.WriteFile(fpath, buf, 0o644))
+
+	tmpConf := createTempFile(t, []byte("paths:\n"+
+		"  mypath:\n"+
+		"    alwaysAvailable: yes\n"+
+		"    alwaysAvailableFile: "+fpath+"\n"))
+	require.NotPanics(t, func() {
+		_, _, err = conf.Load(tmpConf, nil, nil)
+		require.Error(t, err)
+	})
+}
+
+func TestAlwaysAvailableFileFMP4WithMfra(t *testing.T) {
+	fpath := filepath.Join(t.TempDir(), "segment-mfra.mp4")
+	test.WriteRecordingSegment(t, fpath, time.Second, false)
+	buf, err := os.ReadFile(fpath)
+	require.NoError(t, err)
+	mfra := []byte{0, 0, 0, 16, 'm', 'f', 'r', 'a', 0, 0, 0, 8, 't', 'f', 'r', 'a'}
+	buf = append(buf, mfra...)
+	require.NoError(t, os.WriteFile(fpath, buf, 0o644))
+
+	tmpConf := createTempFile(t, []byte("paths:\n"+
+		"  mypath:\n"+
+		"    alwaysAvailable: yes\n"+
+		"    alwaysAvailableFile: "+fpath+"\n"))
+	_, _, err = conf.Load(tmpConf, nil, nil)
+	require.NoError(t, err)
+}
+
 func TestAlwaysAvailableFileRejectsBrokenPresentationMP4(t *testing.T) {
 	fpath := filepath.Join(t.TempDir(), "broken.mp4")
 	presentation := &pmp4.Presentation{Tracks: []*pmp4.Track{{
 		ID:        1,
 		TimeScale: 90000,
-		Codec: &mp4codecs.H264{
+		Codec: &mcodecs.H264{
 			SPS: test.FormatH264.SPS,
 			PPS: test.FormatH264.PPS,
 		},
