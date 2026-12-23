@@ -79,7 +79,7 @@ type serverParent interface {
 type Server struct {
 	Address             string
 	MinLatency          conf.Duration
-	LossMaxTTL          uint
+	LossMaxTTL          uint32
 	RTSPAddress         string
 	ReadTimeout         conf.Duration
 	WriteTimeout        conf.Duration
@@ -118,7 +118,7 @@ func (s *Server) Initialize() error {
 	conf.PayloadSize = uint32(srtMaxPayloadSize(s.UDPMaxPayloadSize))
 	conf.PeerLatency = time.Duration(s.MinLatency)
 	conf.ReceiverLatency = time.Duration(s.MinLatency)
-	conf.LossMaxTTL = uint32(s.LossMaxTTL)
+	conf.LossMaxTTL = s.LossMaxTTL
 
 	if s.UDPReadBufferSize != 0 || s.UDPWriteBufferSize != 0 {
 		conf.ListenerControl = func(_, _ string, rawConn syscall.RawConn) error {

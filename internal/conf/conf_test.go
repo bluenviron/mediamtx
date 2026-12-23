@@ -648,7 +648,7 @@ func TestConfErrors(t *testing.T) {
 		{
 			"invalid srtLossMaxTTL",
 			"srtLossMaxTTL: 4294967296\n",
-			"'srtLossMaxTTL' must be between 0 and 4294967295",
+			"json: cannot unmarshal number 4294967296 into Go value of type uint32",
 		},
 		{
 			"invalid ICE server",

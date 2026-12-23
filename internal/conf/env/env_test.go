@@ -49,6 +49,7 @@ func TestLoadPrimitives(t *testing.T) {
 		MyIntOpt           *int                 `json:"myIntOpt"`
 		MyUint             uint                 `json:"myUint"`
 		MyUintOpt          *uint                `json:"myUintOpt"`
+		MyUint32           uint32               `json:"myUint32"`
 		MyFloat            float64              `json:"myFloat"`
 		MyFloatOpt         *float64             `json:"myFloatOpt"`
 		MyBool             bool                 `json:"myBool"`
@@ -68,6 +69,7 @@ func TestLoadPrimitives(t *testing.T) {
 	t.Setenv("MYPREFIX_MYINTOPT", "456")
 	t.Setenv("MYPREFIX_MYUINT", "8910")
 	t.Setenv("MYPREFIX_MYUINTOPT", "112313")
+	t.Setenv("MYPREFIX_MYUINT32", "4294967295")
 	t.Setenv("MYPREFIX_MYFLOAT", "15.2")
 	t.Setenv("MYPREFIX_MYFLOATOPT", "16.2")
 	t.Setenv("MYPREFIX_MYBOOL", "yes")
@@ -88,6 +90,7 @@ func TestLoadPrimitives(t *testing.T) {
 		MyIntOpt:      new(456),
 		MyUint:        8910,
 		MyUintOpt:     new(uint(112313)),
+		MyUint32:      4294967295,
 		MyFloat:       15.2,
 		MyFloatOpt:    new(16.2),
 		MyBool:        true,

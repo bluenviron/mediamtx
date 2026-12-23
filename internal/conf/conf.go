@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"math"
 	"net"
 	"os"
 	"reflect"
@@ -448,7 +447,7 @@ type Conf struct {
 	SRT           bool     `json:"srt"`
 	SRTAddress    string   `json:"srtAddress"`
 	SRTMinLatency Duration `json:"srtMinLatency"`
-	SRTLossMaxTTL uint     `json:"srtLossMaxTTL"`
+	SRTLossMaxTTL uint32   `json:"srtLossMaxTTL"`
 
 	// MoQ server
 	MoQ               bool       `json:"moq"`
@@ -1069,10 +1068,6 @@ func (conf *Conf) validate(l logger.Writer) error {
 
 	if conf.SRTMinLatency < 0 || conf.SRTMinLatency > Duration(65535*time.Millisecond) {
 		return fmt.Errorf("'srtMinLatency' must be between 0 and 65535ms")
-	}
-
-	if uint64(conf.SRTLossMaxTTL) > math.MaxUint32 {
-		return fmt.Errorf("'srtLossMaxTTL' must be between 0 and 4294967295")
 	}
 
 	// MoQ server (deprecated params)
