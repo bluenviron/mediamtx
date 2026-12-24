@@ -145,16 +145,6 @@ func (d *Dest) Run(ctx context.Context) error {
 }
 
 func (d *Dest) runInner(conn *gortmplib.Client, terminate <-chan struct{}) error {
-	d.mutex.Lock()
-	d.client = conn
-	d.mutex.Unlock()
-
-	defer func() {
-		d.mutex.Lock()
-		d.client = nil
-		d.mutex.Unlock()
-	}()
-
 	r := &stream.Reader{Parent: d}
 	outDesc := d.Stream.OutDescCopy()
 
@@ -174,6 +164,16 @@ func (d *Dest) runInner(conn *gortmplib.Client, terminate <-chan struct{}) error
 
 	d.Stream.AddReader(r)
 	defer d.Stream.RemoveReader(r)
+
+	d.mutex.Lock()
+	d.client = conn
+	d.mutex.Unlock()
+
+	defer func() {
+		d.mutex.Lock()
+		d.client = nil
+		d.mutex.Unlock()
+	}()
 
 	writerErr := make(chan error, 1)
 	go func() {
