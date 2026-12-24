@@ -236,6 +236,49 @@ func TestAuthInternal(t *testing.T) {
 	}
 }
 
+func TestAuthInternalProtocol(t *testing.T) {
+	for _, ca := range []struct {
+		name     string
+		action   conf.AuthAction
+		protocol auth.Protocol
+		ok       bool
+	}{
+		{"ok", conf.AuthActionPublish, auth.ProtocolRTMP, true},
+		{"wrong protocol", conf.AuthActionPublish, auth.ProtocolRTSP, false},
+		{"action without protocol", conf.AuthActionPlayback, "", false},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			m := auth.Manager{
+				Parent: nilLogger{},
+				Method: conf.AuthMethodInternal,
+				InternalUsers: []conf.AuthInternalUser{
+					{
+						User: "any",
+						Permissions: []conf.AuthInternalUserPermission{{
+							Action:   ca.action,
+							Protocol: auth.ProtocolRTMP,
+						}},
+					},
+				},
+			}
+			m.Initialize()
+
+			_, err := m.Authenticate(&auth.Request{
+				Action:      ca.action,
+				Path:        "mypath",
+				Protocol:    ca.protocol,
+				Credentials: &auth.Credentials{},
+				IP:          net.ParseIP("127.0.0.1"),
+			})
+			if ca.ok {
+				require.Nil(t, err)
+			} else {
+				require.EqualError(t, err.Wrapped, "authentication failed")
+			}
+		})
+	}
+}
+
 func TestAuthInternalCustomVerifyFunc(t *testing.T) {
 	for _, ca := range []string{"ok", "invalid"} {
 		t.Run(ca, func(t *testing.T) {
