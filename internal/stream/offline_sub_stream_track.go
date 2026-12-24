@@ -273,10 +273,7 @@ func (t *offlineSubStreamTrack) run() {
 	}
 }
 
-func (t *offlineSubStreamTrack) runFile(r interface {
-	io.ReadSeeker
-	io.ReaderAt
-}, pos int) error {
+func (t *offlineSubStreamTrack) runFile(r fmp4segment.Reader, pos int) error {
 	var presentation pmp4.Presentation
 	err := presentation.Unmarshal(r)
 	if err == nil {
@@ -382,10 +379,7 @@ func (t *offlineSubStreamTrack) writeFMP4Unit(codec any, pts int64, payload []by
 	return nil
 }
 
-func (t *offlineSubStreamTrack) runFMP4File(r interface {
-	io.ReadSeeker
-	io.ReaderAt
-}, init *fmp4.Init, pos int) error {
+func (t *offlineSubStreamTrack) runFMP4File(r fmp4segment.Reader, init *fmp4.Init, pos int) error {
 	initTrack := init.Tracks[pos]
 	startSystemTime := time.Now()
 	var cycleOffset int64

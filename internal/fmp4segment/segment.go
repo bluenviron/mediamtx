@@ -1,3 +1,4 @@
+// Package fmp4segment provides shared parsing and validation for fragmented MP4 files.
 package fmp4segment
 
 import (
@@ -16,11 +17,13 @@ const (
 	maxMoovBoxSize = 16 * 1024 * 1024
 )
 
+// Reader provides seekable, read-at support for MP4 parsing.
 type Reader interface {
 	io.ReadSeeker
 	io.ReaderAt
 }
 
+// ReadHeader reads the fMP4 initialization section and media duration.
 func ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 	buf := make([]byte, 8)
 	if _, err := io.ReadFull(r, buf); err != nil {
@@ -78,6 +81,7 @@ func ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
 	return &init, duration, nil
 }
 
+// ReadAndValidate reads and validates the init section and all fragments.
 func ReadAndValidate(r Reader) (*fmp4.Init, error) {
 	init, _, err := ReadHeader(r)
 	if err != nil {
