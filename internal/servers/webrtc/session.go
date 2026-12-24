@@ -396,6 +396,10 @@ func (s *session) runPublish(
 	}
 
 	s.mutex.Lock()
+	// the authentication can override the requested path
+	if res1.AuthRes.Path != "" {
+		s.pathName = res1.AuthRes.Path
+	}
 	s.user = res1.AuthRes.User
 	s.expiresAt = res1.AuthRes.ExpiresAt
 	s.mutex.Unlock()
@@ -568,6 +572,7 @@ func (s *session) runRead(errGroupCtx context.Context, errGroup *errgroup.Group,
 	}
 
 	s.mutex.Lock()
+	s.pathName = res.Path.Name()
 	s.user = res.AuthRes.User
 	s.expiresAt = res.AuthRes.ExpiresAt
 	s.mutex.Unlock()
