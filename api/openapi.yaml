@@ -723,6 +723,9 @@ components:
           description: SRT server
         srtAddress:
           type: string
+        srtLossMaxTTL:
+          type: integer
+          format: uint64
         srtMinLatency:
           type: string
         srtcpAddress:

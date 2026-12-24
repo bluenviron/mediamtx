@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -644,6 +645,16 @@ func TestConfErrors(t *testing.T) {
 			"invalid srtMinLatency",
 			"srtMinLatency: 70s\n",
 			"'srtMinLatency' must be between 0 and 65535ms",
+		},
+		{
+			"invalid srtLossMaxTTL",
+			"srtLossMaxTTL: 4294967296\n",
+			func() string {
+				if strconv.IntSize == 32 {
+					return "json: cannot unmarshal number 4294967296 into Go value of type uint"
+				}
+				return "'srtLossMaxTTL' must be between 0 and 4294967295"
+			}(),
 		},
 		{
 			"invalid ICE server",
