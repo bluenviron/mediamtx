@@ -14,9 +14,11 @@ import (
 	"time"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/base"
+	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 
+	"github.com/bluenviron/mediamtx/internal/fmp4segment"
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 	"github.com/bluenviron/mediamtx/internal/protocols/srt"
@@ -234,23 +236,52 @@ func checkAlwaysAvailableFile(fpath string) error {
 
 	var presentation pmp4.Presentation
 	err = presentation.Unmarshal(f)
+	if err == nil {
+		return checkAlwaysAvailablePresentationTracks(presentation.Tracks)
+	}
+
+	_, err = f.Seek(0, io.SeekStart)
 	if err != nil {
 		return err
 	}
+	init, err := fmp4segment.ReadAndValidate(f)
+	if err != nil {
+		return err
+	}
+	return checkAlwaysAvailableFMP4Tracks(init)
+}
 
-	if len(presentation.Tracks) == 0 {
+func checkAlwaysAvailablePresentationTracks(tracks []*pmp4.Track) error {
+	if len(tracks) == 0 {
 		return fmt.Errorf("file does not contain any track")
 	}
-
-	for _, track := range presentation.Tracks {
-		switch track.Codec.(type) {
-		case *codecs.AV1, *codecs.VP9, *codecs.H265, *codecs.H264, *codecs.Opus, *codecs.MPEG4Audio, *codecs.LPCM:
-		default:
-			return fmt.Errorf("unsupported codec %T", track.Codec)
+	for _, track := range tracks {
+		if err := checkAlwaysAvailableCodec(track.Codec); err != nil {
+			return err
 		}
 	}
-
 	return nil
+}
+
+func checkAlwaysAvailableFMP4Tracks(init *fmp4.Init) error {
+	if len(init.Tracks) == 0 {
+		return fmt.Errorf("file does not contain any track")
+	}
+	for _, track := range init.Tracks {
+		if err := checkAlwaysAvailableCodec(track.Codec); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkAlwaysAvailableCodec(codec any) error {
+	switch codec.(type) {
+	case *codecs.AV1, *codecs.VP9, *codecs.H265, *codecs.H264, *codecs.Opus, *codecs.MPEG4Audio, *codecs.LPCM:
+		return nil
+	default:
+		return fmt.Errorf("unsupported codec %T", codec)
+	}
 }
 
 // FindPathConf returns the configuration corresponding to the given path name.

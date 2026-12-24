@@ -10,8 +10,9 @@ import (
 	"os"
 	"time"
 
-	amp4 "github.com/abema/go-mp4"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
+
+	"github.com/bluenviron/mediamtx/internal/fmp4segment"
 )
 
 // ErrNoCompleteFragments is returned when an fMP4 segment ends before its first complete fragment.
@@ -40,108 +41,11 @@ func findInitTrack(tracks []*fmp4.InitTrack, id int) *fmp4.InitTrack {
 
 // SegmentFMP4ReadHeader reads the header of a recording segment in fMP4 format.
 func SegmentFMP4ReadHeader(r io.ReadSeeker) (*fmp4.Init, time.Duration, error) {
-	// ftyp
-
-	buf := make([]byte, 8)
-	_, err := io.ReadFull(r, buf)
-	if err != nil {
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return nil, 0, ErrNoCompleteFragments
-		}
-
-		return nil, 0, err
+	init, duration, err := fmp4segment.ReadHeader(r)
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, 0, ErrNoCompleteFragments
 	}
-
-	if !bytes.Equal(buf[4:], []byte{'f', 't', 'y', 'p'}) {
-		return nil, 0, fmt.Errorf("ftyp box not found")
-	}
-
-	ftypSize := binary.BigEndian.Uint32(buf)
-
-	if ftypSize < 8 || ftypSize > maxFtypBoxSize {
-		return nil, 0, fmt.Errorf("invalid ftyp box size: %d", ftypSize)
-	}
-
-	_, err = r.Seek(int64(ftypSize), io.SeekStart)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	// moov
-
-	_, err = io.ReadFull(r, buf)
-	if err != nil {
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return nil, 0, ErrNoCompleteFragments
-		}
-
-		return nil, 0, err
-	}
-
-	if !bytes.Equal(buf[4:], []byte{'m', 'o', 'o', 'v'}) {
-		return nil, 0, fmt.Errorf("moov box not found")
-	}
-
-	moovSize := binary.BigEndian.Uint32(buf)
-
-	if moovSize < 8 || moovSize > maxMoovBoxSize {
-		return nil, 0, fmt.Errorf("invalid moov box size: %d", moovSize)
-	}
-
-	_, err = r.Seek(8, io.SeekCurrent)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	// moov -> mvhd
-
-	var mvhd amp4.Mvhd
-	_, err = amp4.Unmarshal(r, uint64(moovSize-8), &mvhd, amp4.Context{})
-	if err != nil {
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return nil, 0, ErrNoCompleteFragments
-		}
-
-		return nil, 0, err
-	}
-
-	if mvhd.Timescale == 0 {
-		return nil, 0, fmt.Errorf("invalid mvhd timescale: 0")
-	}
-
-	d := time.Duration(mvhd.DurationV0) * time.Second / time.Duration(mvhd.Timescale)
-
-	// pass ftyp and moov to fmp4.Init
-
-	_, err = r.Seek(0, io.SeekStart)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	buf = make([]byte, uint64(ftypSize+moovSize))
-
-	_, err = io.ReadFull(r, buf)
-	if err != nil {
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return nil, 0, ErrNoCompleteFragments
-		}
-
-		return nil, 0, err
-	}
-
-	var init fmp4.Init
-	err = init.Unmarshal(bytes.NewReader(buf))
-	if err != nil {
-		return nil, 0, err
-	}
-
-	for _, track := range init.Tracks {
-		if track.TimeScale == 0 {
-			return nil, 0, fmt.Errorf("invalid track timescale: 0")
-		}
-	}
-
-	return &init, d, nil
+	return init, duration, err
 }
 
 func segmentFMP4ReadDurationFromParts(

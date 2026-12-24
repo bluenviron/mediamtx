@@ -27,6 +27,8 @@ paths:
     alwaysAvailableFile: "./h264.mp4"
 ```
 
+Presentation MP4 files and fragmented MP4 files produced by the recorder are supported. Fragmented MP4 files must contain at least one complete fragment and sample for each track. MPEG-TS files are not supported.
+
 By default, the stream is recorded even when no source is connected and the offline segment is playing. To record only when a source is connected, set `alwaysAvailableRecorded` to `false`:
 
 ```yml

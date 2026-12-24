@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"encoding/binary"
+	"fmt"
 	"io"
 	"os"
 	"sync"
@@ -14,9 +16,11 @@ import (
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/av1"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
+	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 	mcodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 
+	"github.com/bluenviron/mediamtx/internal/fmp4segment"
 	"github.com/bluenviron/mediamtx/internal/unit"
 )
 
@@ -269,15 +273,28 @@ func (t *offlineSubStreamTrack) run() {
 	}
 }
 
-func (t *offlineSubStreamTrack) runFile(r io.ReadSeeker, pos int) error {
+func (t *offlineSubStreamTrack) runFile(r fmp4segment.Reader, pos int) error {
 	var presentation pmp4.Presentation
 	err := presentation.Unmarshal(r)
+	if err == nil {
+		return t.runPresentationFile(presentation, pos)
+	}
+
+	_, err = r.Seek(0, io.SeekStart)
 	if err != nil {
 		return err
 	}
+	init, err := fmp4segment.ReadAndValidate(r)
+	if err != nil {
+		return err
+	}
+	return t.runFMP4File(r, init, pos)
+}
 
+func (t *offlineSubStreamTrack) runPresentationFile(presentation pmp4.Presentation, pos int) error {
 	track := presentation.Tracks[pos]
 	var dts int64
+	var err error
 	startSystemTime := time.Now()
 
 	for {
@@ -291,73 +308,9 @@ func (t *offlineSubStreamTrack) runFile(r io.ReadSeeker, pos int) error {
 			pts := dts + int64(sample.PTSOffset)
 			ptsFormat := multiplyAndDivide(pts, int64(t.format.ClockRate()), int64(track.TimeScale))
 
-			switch track.Codec.(type) {
-			case *mcodecs.AV1:
-				var bs av1.Bitstream
-				err = bs.Unmarshal(payload)
-				if err != nil {
-					return err
-				}
-
-				t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
-					PTS:     ptsFormat,
-					NTP:     time.Time{},
-					Payload: unit.PayloadAV1(bs),
-				})
-
-			case *mcodecs.VP9:
-				t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
-					PTS:     ptsFormat,
-					NTP:     time.Time{},
-					Payload: unit.PayloadVP9(payload),
-				})
-
-			case *mcodecs.H265:
-				var avcc h264.AVCC
-				err = avcc.Unmarshal(payload)
-				if err != nil {
-					return err
-				}
-
-				t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
-					PTS:     ptsFormat,
-					NTP:     time.Time{},
-					Payload: unit.PayloadH265(avcc),
-				})
-
-			case *mcodecs.H264:
-				var avcc h264.AVCC
-				err = avcc.Unmarshal(payload)
-				if err != nil {
-					return err
-				}
-
-				t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
-					PTS:     ptsFormat,
-					NTP:     time.Time{},
-					Payload: unit.PayloadH264(avcc),
-				})
-
-			case *mcodecs.Opus:
-				t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
-					PTS:     ptsFormat,
-					NTP:     time.Time{},
-					Payload: unit.PayloadOpus([][]byte{payload}),
-				})
-
-			case *mcodecs.MPEG4Audio:
-				t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
-					PTS:     ptsFormat,
-					NTP:     time.Time{},
-					Payload: unit.PayloadMPEG4Audio([][]byte{payload}),
-				})
-
-			case *mcodecs.LPCM:
-				t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
-					PTS:     ptsFormat,
-					NTP:     time.Time{},
-					Payload: unit.PayloadLPCM(payload),
-				})
+			err = t.writeFMP4Unit(track.Codec, ptsFormat, payload)
+			if err != nil {
+				return err
 			}
 
 			dts += int64(sample.Duration)
@@ -368,6 +321,199 @@ func (t *offlineSubStreamTrack) runFile(r io.ReadSeeker, pos int) error {
 				return nil
 			}
 		}
+	}
+}
+
+func (t *offlineSubStreamTrack) writeFMP4Unit(codec any, pts int64, payload []byte) error {
+	switch codec.(type) {
+	case *mcodecs.AV1:
+		var bs av1.Bitstream
+		err := bs.Unmarshal(payload)
+		if err != nil {
+			return err
+		}
+		t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
+			PTS: pts, Payload: unit.PayloadAV1(bs),
+		})
+
+	case *mcodecs.VP9:
+		t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
+			PTS: pts, Payload: unit.PayloadVP9(payload),
+		})
+
+	case *mcodecs.H265:
+		var avcc h264.AVCC
+		err := avcc.Unmarshal(payload)
+		if err != nil {
+			return err
+		}
+		t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
+			PTS: pts, Payload: unit.PayloadH265(avcc),
+		})
+
+	case *mcodecs.H264:
+		var avcc h264.AVCC
+		err := avcc.Unmarshal(payload)
+		if err != nil {
+			return err
+		}
+		t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
+			PTS: pts, Payload: unit.PayloadH264(avcc),
+		})
+
+	case *mcodecs.Opus:
+		t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
+			PTS: pts, Payload: unit.PayloadOpus([][]byte{payload}),
+		})
+
+	case *mcodecs.MPEG4Audio:
+		t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
+			PTS: pts, Payload: unit.PayloadMPEG4Audio([][]byte{payload}),
+		})
+
+	case *mcodecs.LPCM:
+		t.subStream.WriteUnit(t.media, t.format, &unit.Unit{
+			PTS: pts, Payload: unit.PayloadLPCM(payload),
+		})
+	}
+	return nil
+}
+
+func (t *offlineSubStreamTrack) runFMP4File(r fmp4segment.Reader, init *fmp4.Init, pos int) error {
+	initTrack := init.Tracks[pos]
+	startSystemTime := time.Now()
+	var cycleOffset int64
+	var firstBaseTime int64
+	firstBaseTimeSet := false
+	var err error
+
+	for {
+		select {
+		case <-t.ctx.Done():
+			return nil
+		default:
+		}
+
+		_, err = r.Seek(0, io.SeekStart)
+		if err != nil {
+			return err
+		}
+		buf := make([]byte, 8)
+		_, err = io.ReadFull(r, buf)
+		if err != nil {
+			return err
+		}
+		ftypSize := int64(binary.BigEndian.Uint32(buf))
+		_, err = r.Seek(ftypSize, io.SeekStart)
+		if err != nil {
+			return err
+		}
+		_, err = io.ReadFull(r, buf)
+		if err != nil {
+			return err
+		}
+		moovSize := int64(binary.BigEndian.Uint32(buf))
+		var fragmentPos int64
+		fragmentPos, err = r.Seek(moovSize-8, io.SeekCurrent)
+		if err != nil {
+			return err
+		}
+
+		cycleEnd := int64(0)
+		sawSample := false
+		var fileEnd int64
+		fileEnd, err = r.Seek(0, io.SeekEnd)
+		if err != nil {
+			return err
+		}
+
+		for fragmentPos < fileEnd {
+			_, err = r.Seek(fragmentPos, io.SeekStart)
+			if err != nil {
+				return err
+			}
+			_, err = io.ReadFull(r, buf)
+			if err != nil {
+				return err
+			}
+			moofSize := int64(binary.BigEndian.Uint32(buf))
+			if bytes.Equal(buf[4:], []byte("mfra")) {
+				if moofSize < 8 || fragmentPos+moofSize != fileEnd {
+					return fmt.Errorf("invalid trailing mfra box")
+				}
+				break
+			}
+			if !bytes.Equal(buf[4:], []byte("moof")) {
+				return fmt.Errorf("moof box not found")
+			}
+			if moofSize < 8 {
+				return fmt.Errorf("invalid moof box size: %d", moofSize)
+			}
+			moofEnd := fragmentPos + moofSize
+			_, err = r.ReadAt(buf, moofEnd)
+			if err != nil {
+				return err
+			}
+			mdatSize := int64(binary.BigEndian.Uint32(buf))
+			if mdatSize < 8 || moofEnd+mdatSize > fileEnd {
+				return fmt.Errorf("invalid mdat box")
+			}
+			fragmentSize := moofSize + mdatSize
+			fragment := make([]byte, fragmentSize)
+			_, err = r.ReadAt(fragment, fragmentPos)
+			if err != nil {
+				return err
+			}
+
+			var parts fmp4.Parts
+			err = parts.Unmarshal(fragment)
+			if err != nil {
+				return err
+			}
+			for _, part := range parts {
+				for _, partTrack := range part.Tracks {
+					if partTrack.ID != initTrack.ID {
+						continue
+					}
+
+					baseTime := int64(partTrack.BaseTime)
+					if !firstBaseTimeSet {
+						firstBaseTime = baseTime
+						firstBaseTimeSet = true
+					}
+					dts := baseTime - firstBaseTime
+					for _, sample := range partTrack.Samples {
+						sawSample = true
+						pts := cycleOffset + dts + int64(sample.PTSOffset)
+						ptsFormat := multiplyAndDivide(pts, int64(t.format.ClockRate()), int64(initTrack.TimeScale))
+
+						err = t.writeFMP4Unit(initTrack.Codec, ptsFormat, sample.Payload)
+						if err != nil {
+							return err
+						}
+
+						dts += int64(sample.Duration)
+						if dts > cycleEnd {
+							cycleEnd = dts
+						}
+						dtsGo := multiplyAndDivide2(
+							time.Duration(cycleOffset+dts),
+							time.Second,
+							time.Duration(initTrack.TimeScale),
+						)
+						if !t.sleep(startSystemTime.Add(dtsGo)) {
+							return nil
+						}
+					}
+				}
+			}
+			fragmentPos += fragmentSize
+		}
+
+		if !sawSample {
+			return nil
+		}
+		cycleOffset += cycleEnd
 	}
 }
 

@@ -13,8 +13,10 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/format/rtph265"
 	"github.com/bluenviron/mediacommon/v2/pkg/bits"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
+	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
+	"github.com/bluenviron/mediacommon/v2/pkg/seekablebuffer"
 	"github.com/pion/rtp"
 	"github.com/stretchr/testify/require"
 
@@ -628,6 +630,77 @@ func TestStreamAlwaysAvailableFirstUnitDelay(t *testing.T) {
 	ptsGap := <-gap
 	require.GreaterOrEqual(t, ptsGap, delay)
 	require.Less(t, ptsGap, delay+200*time.Millisecond)
+}
+
+func TestStreamAlwaysAvailableFMP4(t *testing.T) {
+	fpath := t.TempDir() + "/segment.mp4"
+	var buf seekablebuffer.Buffer
+	init := fmp4.Init{Tracks: []*fmp4.InitTrack{{
+		ID:        1,
+		TimeScale: 90000,
+		Codec: &codecs.H264{
+			SPS: test.FormatH264.SPS,
+			PPS: test.FormatH264.PPS,
+		},
+	}}}
+	require.NoError(t, init.Marshal(&buf))
+	parts := fmp4.Parts{
+		{Tracks: []*fmp4.PartTrack{{
+			ID:       1,
+			BaseTime: 90000,
+			Samples: []*fmp4.Sample{
+				{Duration: 9000, Payload: []byte{0, 0, 0, 1, 0x65}},
+				{Duration: 9000, PTSOffset: 4500, Payload: []byte{0, 0, 0, 1, 0x65}},
+			},
+		}}},
+		{SequenceNumber: 1, Tracks: []*fmp4.PartTrack{{
+			ID:       1,
+			BaseTime: 108000,
+			Samples: []*fmp4.Sample{
+				{Duration: 9000, Payload: []byte{0, 0, 0, 1, 0x65}},
+			},
+		}}},
+	}
+	require.NoError(t, parts.Marshal(&buf))
+	require.NoError(t, os.WriteFile(fpath, buf.Bytes(), 0o644))
+
+	strm := &stream.Stream{
+		AlwaysAvailable:     true,
+		AlwaysAvailableFile: fpath,
+		WriteQueueSize:      512,
+		UDPMaxPayloadSize:   1462,
+		ReplaceNTP:          true,
+		Parent:              test.NilLogger,
+	}
+	err := strm.Initialize()
+	require.NoError(t, err)
+	defer strm.Close()
+
+	require.Len(t, strm.OrigDesc.Medias, 1)
+	require.IsType(t, &format.H264{}, strm.OrigDesc.Medias[0].Formats[0])
+
+	r := &stream.Reader{Parent: test.NilLogger}
+	received := make(chan int64, 3)
+	r.OnData(strm.OrigDesc.Medias[0], strm.OrigDesc.Medias[0].Formats[0], func(u *unit.Unit) error {
+		if !u.NilPayload() {
+			received <- u.PTS
+		}
+		return nil
+	})
+	strm.AddReader(r)
+	defer strm.RemoveReader(r)
+	var pts []int64
+	for len(pts) < 5 {
+		select {
+		case v := <-received:
+			pts = append(pts, v)
+		case <-time.After(3 * time.Second):
+			t.Fatalf("timed out waiting for fMP4 samples, received PTSs: %v", pts)
+		}
+	}
+	for i := 1; i < len(pts); i++ {
+		require.Greater(t, pts[i], pts[i-1])
+	}
 }
 
 func TestStreamAlwaysAvailable(t *testing.T) {
