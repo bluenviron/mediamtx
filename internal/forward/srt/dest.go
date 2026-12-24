@@ -167,6 +167,16 @@ func (d *Dest) runInner(ctx context.Context, address string, srtConf srtlib.Conf
 
 	r := &stream.Reader{Parent: d}
 
+	bw := bufio.NewWriterSize(conn, int(srtConf.PayloadSize))
+
+	err = mpegts.FromStream(d.Stream.OrigDesc, r, bw, conn, time.Duration(d.WriteTimeout))
+	if err != nil {
+		return err
+	}
+
+	d.Stream.AddReader(r)
+	defer d.Stream.RemoveReader(r)
+
 	d.mutex.Lock()
 	d.address = address
 	d.conn = conn
@@ -180,16 +190,6 @@ func (d *Dest) runInner(ctx context.Context, address string, srtConf srtlib.Conf
 		d.reader = nil
 		d.mutex.Unlock()
 	}()
-
-	bw := bufio.NewWriterSize(conn, int(srtConf.PayloadSize))
-
-	err = mpegts.FromStream(d.Stream.OrigDesc, r, bw, conn, time.Duration(d.WriteTimeout))
-	if err != nil {
-		return err
-	}
-
-	d.Stream.AddReader(r)
-	defer d.Stream.RemoveReader(r)
 
 	select {
 	case readErr := <-r.Error():
