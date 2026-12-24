@@ -269,9 +269,10 @@ func (pm *pathManager) doReloadConf(newPaths map[string]*conf.Path) {
 
 		// path now belongs to a different config
 		if newPathConf.Name != pa.confName {
-			// path config can be hot reloaded
+			// path config can be hot reloaded, unless it is a redirect,
+			// whose target depends on the regular expression groups
 			oldPathConf := pm.pathConfs[pa.confName]
-			if pathConfCanBeUpdated(oldPathConf, newPathConf) {
+			if newPathConf.Source != "redirect" && pathConfCanBeUpdated(oldPathConf, newPathConf) {
 				pa.confName = newPathConf.Name
 				go pa.reloadConf(newPathConf)
 				continue

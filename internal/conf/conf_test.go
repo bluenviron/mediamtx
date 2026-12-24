@@ -228,6 +228,24 @@ func TestConfFromFile(t *testing.T) {
 	}
 }
 
+func TestConfSourceRedirectVariables(t *testing.T) {
+	for _, target := range []string{
+		"/$G1/$G2",
+		"/$MTX_QUERY",
+		"rtsp://$G1:$G2/$G3?$MTX_QUERY",
+	} {
+		t.Run(target, func(t *testing.T) {
+			tmpf := createTempFile(t, []byte("paths:\n"+
+				"  '~^(.+)/(.+)/(.+)$':\n"+
+				"    source: redirect\n"+
+				"    sourceRedirect: "+target+"\n"))
+
+			_, _, err := conf.Load(tmpf, nil, nil)
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestAdminAllowOriginsDeprecation(t *testing.T) {
 	for _, name := range []string{"apiAllowOrigins", "metricsAllowOrigins", "pprofAllowOrigins"} {
 		t.Run(name, func(t *testing.T) {
@@ -916,6 +934,14 @@ func TestConfErrors(t *testing.T) {
 				"    source: redirect\n" +
 				"    sourceRedirect: rtsps://user:pass@localhost/other",
 			`'sourceRedirect': RTSP redirect URLs must not contain a username or password`,
+		},
+		{
+			"source redirect with missing regular expression group",
+			"paths:\n" +
+				"  '~^(.+)$':\n" +
+				"    source: redirect\n" +
+				"    sourceRedirect: /$G2",
+			`'sourceRedirect': can contain only alphanumeric characters, underscore, dot, minus, slash`,
 		},
 		{
 			"useless source redirect",

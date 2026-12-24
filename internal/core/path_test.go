@@ -994,6 +994,85 @@ func TestPathResolveSource(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestPathResolveSourceRedirect(t *testing.T) {
+	for _, ca := range []struct {
+		name     string
+		target   string
+		url      string
+		location string
+		err      string
+	}{
+		{
+			name:     "relative",
+			target:   "/new_$G1",
+			url:      "rtsp://localhost:8554/old_a?key=val",
+			location: "rtsp://localhost:8554/new_a",
+		},
+		{
+			name:     "absolute",
+			target:   "rtsp://localhost:8554/new_$G1?$MTX_QUERY",
+			url:      "rtsp://localhost:8554/old_a?key=val",
+			location: "rtsp://localhost:8554/new_a?key=val",
+		},
+		{
+			name:   "invalid path name",
+			target: "/$G1",
+			url:    "rtsp://localhost:8554/old_",
+			err:    "bad status code: 400 (Bad Request)",
+		},
+		{
+			name:   "credentials in query",
+			target: "rtsp://localhost$MTX_QUERY/new_a",
+			url:    "rtsp://localhost:8554/old_a?:pass@localhost:8554",
+			err:    "bad status code: 400 (Bad Request)",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			p, ok := newInstance(t,
+				"paths:\n"+
+					"  '~^old_(.*)$':\n"+
+					"    source: redirect\n"+
+					"    sourceRedirect: "+ca.target+"\n"+
+					"  new_a:\n")
+			require.Equal(t, true, ok)
+			defer p.Close()
+
+			source := gortsplib.Client{}
+			err := source.StartRecording("rtsp://localhost:8554/new_a",
+				&description.Session{Medias: []*description.Media{test.UniqueMediaH264()}})
+			require.NoError(t, err)
+			defer source.Close()
+
+			u, err := base.ParseURL(ca.url)
+			require.NoError(t, err)
+
+			var location string
+
+			reader := gortsplib.Client{
+				Scheme: u.Scheme,
+				Host:   u.Host,
+				OnResponse: func(res *base.Response) {
+					if v := res.Header["Location"]; len(v) == 1 {
+						location = v[0]
+					}
+				},
+			}
+
+			err = reader.Start()
+			require.NoError(t, err)
+			defer reader.Close()
+
+			_, _, err = reader.Describe(u)
+			if ca.err != "" {
+				require.EqualError(t, err, ca.err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, ca.location, location)
+		})
+	}
+}
+
 func TestPathOverridePublisher(t *testing.T) {
 	for _, ca := range []string{
 		"enabled",

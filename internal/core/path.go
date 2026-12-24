@@ -555,9 +555,15 @@ func (pa *path) doSourceStaticSetNotReady(req defs.PathSourceStaticSetNotReadyRe
 
 func (pa *path) doDescribe(req defs.PathDescribeReq) {
 	if _, ok := pa.source.(*sourceRedirect); ok {
-		req.Res <- defs.PathDescribeRes{
-			Redirect: pa.conf.SourceRedirect,
+		redirect := staticsources.ResolveSource(pa.conf.SourceRedirect, pa.matches, req.AccessRequest.Query)
+
+		// check again, since variables are filled by the reader
+		if err := conf.CheckRedirect(redirect); err != nil {
+			req.Res <- defs.PathDescribeRes{Err: fmt.Errorf("invalid redirect of path '%s': %w", pa.name, err)}
+			return
 		}
+
+		req.Res <- defs.PathDescribeRes{Redirect: redirect}
 		return
 	}
 
