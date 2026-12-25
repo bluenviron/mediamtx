@@ -24,6 +24,9 @@ import (
 const (
 	rtpHeaderSize   = 12
 	srtpAuthTagSize = 10
+
+	// offline files up to this size are kept in memory.
+	maxPreloadedFileSize = 16 * 1024 * 1024
 )
 
 func rtspRTPMaxUnencryptedPacketSize(udpMaxPayloadSize int, rtspEncryption conf.Encryption) int {
@@ -312,6 +315,7 @@ type Stream struct {
 	outDesc      *description.Session
 
 	offlineDesc          *description.Session
+	offlineFileBytes     []byte
 	mutex                sync.RWMutex
 	subStream            *SubStream
 	offlineSubStream     *offlineSubStream
@@ -345,6 +349,21 @@ func (s *Stream) Initialize() error {
 		}
 
 		s.OrigDesc = s.offlineDesc
+
+		if s.AlwaysAvailableFile != "" {
+			var info os.FileInfo
+			info, err = os.Stat(s.AlwaysAvailableFile)
+			if err != nil {
+				return err
+			}
+
+			if info.Size() <= maxPreloadedFileSize {
+				s.offlineFileBytes, err = os.ReadFile(s.AlwaysAvailableFile)
+				if err != nil {
+					return err
+				}
+			}
+		}
 	}
 
 	s.rtspRTPMaxUnencryptedPacketSize = rtspRTPMaxUnencryptedPacketSize(s.UDPMaxPayloadSize, s.RTSPEncryption)
