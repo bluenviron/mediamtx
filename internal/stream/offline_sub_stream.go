@@ -24,9 +24,10 @@ type offlineSubStream struct {
 
 func (o *offlineSubStream) initialize() error {
 	o.subStream = &SubStream{
-		Stream:        o.stream,
-		InDesc:        o.stream.offlineDesc,
-		UseRTPPackets: false,
+		Stream:           o.stream,
+		InDesc:           o.stream.offlineDesc,
+		UseRTPPackets:    false,
+		SkipInboundBytes: true,
 	}
 	err := o.subStream.Initialize()
 	if err != nil {
