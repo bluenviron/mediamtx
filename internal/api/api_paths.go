@@ -22,7 +22,7 @@ func (a *API) onPathsList(ctx *gin.Context) {
 		return
 	}
 
-	data, err := a.PathManager.APIPathsList()
+	data, err := a.PathManager.APIPathsList(ctx.Request.Context())
 	if err != nil {
 		a.writeError(ctx, http.StatusInternalServerError, err)
 		return
@@ -78,7 +78,7 @@ func (a *API) onPathsGet(ctx *gin.Context) {
 		return
 	}
 
-	data, err := a.PathManager.APIPathsGet(pathName)
+	data, err := a.PathManager.APIPathsGet(ctx.Request.Context(), pathName)
 	if err != nil {
 		// fall back to a recording
 		if errors.Is(err, conf.ErrPathNotFound) {
