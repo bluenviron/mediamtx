@@ -155,6 +155,10 @@ func (f *formatFMP4) initialize() bool {
 	outDesc := f.ri.stream.OutDescCopy()
 
 	for i, origMedia := range f.ri.stream.OrigDesc.Medias {
+		if !slices.Contains(f.ri.tracks, string(origMedia.Type)) {
+			continue
+		}
+
 		for j, origFormat := range origMedia.Formats {
 			clockRate := origFormat.ClockRate()
 

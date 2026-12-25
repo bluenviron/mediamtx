@@ -332,6 +332,7 @@ type Path struct {
 	RecordMaxPartSize     StringSize   `json:"recordMaxPartSize"`
 	RecordSegmentDuration Duration     `json:"recordSegmentDuration"`
 	RecordDeleteAfter     Duration     `json:"recordDeleteAfter"`
+	RecordTracks          []string     `json:"recordTracks"`
 
 	// Authentication (deprecated)
 	PublishUser *HashableCredential `json:"publishUser,omitempty" deprecated:"true"`
@@ -473,6 +474,7 @@ func (pconf *Path) setDefaults() {
 	pconf.RecordMaxPartSize = 50 * 1024 * 1024
 	pconf.RecordSegmentDuration = 3600 * Duration(time.Second)
 	pconf.RecordDeleteAfter = 24 * 3600 * Duration(time.Second)
+	pconf.RecordTracks = []string{"video", "audio", "application"}
 
 	// Publisher source
 	pconf.OverridePublisher = true
@@ -999,6 +1001,12 @@ func (pconf *Path) validate(
 
 	if pconf.RecordDeleteAfter != 0 && pconf.RecordDeleteAfter < pconf.RecordSegmentDuration {
 		return fmt.Errorf("'recordDeleteAfter' cannot be lower than 'recordSegmentDuration'")
+	}
+
+	for _, track := range pconf.RecordTracks {
+		if track != "video" && track != "audio" && track != "application" {
+			return fmt.Errorf("invalid record track '%s'", track)
+		}
 	}
 
 	// Publisher source
