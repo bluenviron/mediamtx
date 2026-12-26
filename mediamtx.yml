@@ -79,8 +79,14 @@ authInternalUsers:
         # An empty path means any path.
         # Regular expressions can be used by using a tilde as prefix.
         path:
+        # Protocols can be set to further restrict access to a specific protocol.
+        # Only publish and read have a protocol. Other actions never match when it is set.
+        # An empty protocol means any protocol.
+        # Available protocols are: rtsp (includes RTSPS), rtmp (includes RTMPS), hls, webrtc, srt, moq.
+        protocol:
       - action: read
         path:
+        protocol:
       - action: playback
         path:
 

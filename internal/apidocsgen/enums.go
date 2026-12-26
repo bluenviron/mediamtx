@@ -38,6 +38,11 @@ var enums = []struct {
 		File:         filepath.Join("internal", "conf", "auth_method.go"),
 	},
 	{
+		externalName: "AuthProtocol",
+		internalName: "AuthProtocol",
+		File:         filepath.Join("internal", "conf", "auth_protocol.go"),
+	},
+	{
 		externalName: "Encryption",
 		internalName: "Encryption",
 		File:         filepath.Join("internal", "conf", "encryption.go"),
