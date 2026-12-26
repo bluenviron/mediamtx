@@ -172,16 +172,16 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 		return err
 	}
 
-	udpReadBufferSize := s.UDPReadBufferSize
+	udpReadBufferSize := int(s.UDPReadBufferSize)
 	if params.Conf.RTSPUDPReadBufferSize != nil {
-		udpReadBufferSize = *params.Conf.RTSPUDPReadBufferSize
+		udpReadBufferSize = int(*params.Conf.RTSPUDPReadBufferSize)
 	}
 
 	c := &gortsplib.Client{
 		Protocol:           params.Conf.RTSPTransport.Protocol,
 		ReadTimeout:        time.Duration(s.ReadTimeout),
 		WriteTimeout:       time.Duration(s.WriteTimeout),
-		UDPReadBufferSize:  int(udpReadBufferSize),
+		UDPReadBufferSize:  udpReadBufferSize,
 		UDPWriteBufferSize: int(s.UDPWriteBufferSize),
 		WriteQueueSize:     s.WriteQueueSize,
 		MaxPacketSize:      s.UDPMaxPayloadSize,

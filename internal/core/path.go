@@ -1127,7 +1127,7 @@ func (pa *path) addReaderPost(req defs.PathAddReaderReq) {
 		return
 	}
 
-	if pa.conf.MaxReaders != 0 && len(pa.readers) >= pa.conf.MaxReaders {
+	if pa.conf.MaxReaders != 0 && int64(len(pa.readers)) >= pa.conf.MaxReaders {
 		req.Res <- defs.PathAddReaderRes{Err: fmt.Errorf("maximum reader count reached")}
 		return
 	}

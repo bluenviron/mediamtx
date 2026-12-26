@@ -2,6 +2,8 @@ package conf_test
 
 import (
 	"fmt"
+	"math"
+	"strings"
 	"testing"
 
 	"github.com/bluenviron/gortsplib/v5"
@@ -161,7 +163,7 @@ func TestPathDeprecatedAliasesApplyRegardlessOfSource(t *testing.T) {
 	require.False(t, pconf.OverridePublisher)
 	require.Equal(t, new("high"), pconf.RPICameraHardwareH264Profile)
 	require.Equal(t, new("4.2"), pconf.RPICameraHardwareH264Level)
-	require.Equal(t, uint(75), pconf.RPICameraMJPEGQuality)
+	require.Equal(t, uint64(75), pconf.RPICameraMJPEGQuality)
 }
 
 func TestPathDeprecationWarnings(t *testing.T) {
@@ -241,4 +243,83 @@ func TestPathDeprecationWarnings(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestConfFixedWidthPathOverrides(t *testing.T) {
+	for _, ca := range []struct {
+		env   string
+		value string
+		err   string
+	}{
+		{"RTSPUDPSOURCEPORTRANGE", "", "'rtspUDPSourcePortRange' must contain exactly two ports"},
+		{"RTSPUDPSOURCEPORTRANGE", "32768,4294967296", "'rtspUDPSourcePortRange' ports must be between 1 and 65535"},
+		{"RTSPUDPREADBUFFERSIZE", "2147483648", "'rtspUDPReadBufferSize' must be at most 2147483647"},
+		{"MPEGTSUDPREADBUFFERSIZE", "2147483648", "'mpegtsUDPReadBufferSize' must be at most 2147483647"},
+		{"RTPUDPREADBUFFERSIZE", "2147483648", "'rtpUDPReadBufferSize' must be at most 2147483647"},
+	} {
+		t.Run(ca.env+"/"+ca.value, func(t *testing.T) {
+			t.Setenv("MTX_PATHS_CAM_"+ca.env, ca.value)
+			_, _, err := conf.Load("", nil, nil)
+			require.ErrorContains(t, err, ca.err)
+		})
+	}
+}
+
+func TestFixedWidthRPICameraIntegerBounds(t *testing.T) {
+	for _, field := range []string{
+		"rpiCameraCamID",
+		"rpiCameraWidth",
+		"rpiCameraHeight",
+		"rpiCameraShutter",
+		"rpiCameraFlickerPeriod",
+		"rpiCameraIDRPeriod",
+		"rpiCameraBitrate",
+	} {
+		t.Run(field, func(t *testing.T) {
+			t.Setenv("MTX_PATHDEFAULTS_"+strings.ToUpper(field), "2147483648")
+			_, _, err := conf.Load("", nil, nil)
+			require.ErrorContains(t, err, "'"+field+"' must not exceed 2147483647")
+		})
+	}
+
+	for _, field := range []string{"rpiCameraMJPEGQuality", "rpiCameraJPEGQuality"} {
+		t.Run(field, func(t *testing.T) {
+			t.Setenv("MTX_PATHDEFAULTS_"+strings.ToUpper(field), "101")
+			_, _, err := conf.Load("", nil, nil)
+			require.ErrorContains(t, err, "'"+field+"' must be between 0 and 100")
+		})
+	}
+
+	t.Run("software bitrate overflow", func(t *testing.T) {
+		t.Setenv("MTX_PATHDEFAULTS_RPICAMERACODEC", "softwareH264")
+		t.Setenv("MTX_PATHDEFAULTS_RPICAMERABITRATE", "1789569636")
+		_, _, err := conf.Load("", nil, nil)
+		require.ErrorContains(t, err, "'rpiCameraBitrate' is too large for the software H264 encoder")
+	})
+}
+
+func TestFixedWidthRPICameraSecondary(t *testing.T) {
+	cfg, _, err := conf.Load(createTempFile(t, []byte(`paths:
+  primary:
+    source: rpiCamera
+  secondary:
+    source: rpiCamera
+    rpiCameraSecondary: true
+    rpiCameraCodec: mjpeg
+    rpiCameraWidth: 2040
+    rpiCameraHeight: 1080
+    rpiCameraIDRPeriod: 2147483647
+    rpiCameraBitrate: 2147483647
+    rpiCameraMJPEGQuality: 60
+    rpiCameraJPEGQuality: 100
+`)), nil, nil)
+	require.NoError(t, err)
+
+	primary := cfg.Paths["primary"]
+	require.Equal(t, uint64(2040), primary.RPICameraSecondaryWidth)
+	require.Equal(t, uint64(1080), primary.RPICameraSecondaryHeight)
+	require.Equal(t, uint64(math.MaxInt32), primary.RPICameraSecondaryIDRPeriod)
+	require.Equal(t, uint64(math.MaxInt32), primary.RPICameraSecondaryBitrate)
+	require.Equal(t, uint64(100), primary.RPICameraSecondaryMJPEGQuality)
+	require.Equal(t, "primary", cfg.Paths["secondary"].RPICameraPrimaryName)
 }

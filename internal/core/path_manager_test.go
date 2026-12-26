@@ -268,7 +268,7 @@ func TestPathManagerRecreateAlwaysRemuxPath(t *testing.T) {
 		}, 3*time.Second, 10*time.Millisecond)
 	}
 	waitForMuxer()
-	for i := 1; i <= 20; i++ {
+	for i := int64(1); i <= 20; i++ {
 		pathConf := p.conf.Paths["test"].Clone()
 		pathConf.MaxReaders = i
 		p.pathManager.ReloadPathConfs(map[string]*conf.Path{"test": pathConf})

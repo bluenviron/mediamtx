@@ -1120,7 +1120,7 @@ func TestStreamAlwaysAvailableMPEG4AudioElements(t *testing.T) {
 	// elements that ISO 14496-3 expects in each channel configuration
 	for _, ca := range []struct {
 		name         string
-		channelCount int
+		channelCount int64
 		elements     []string
 	}{
 		{"1 channel", 1, []string{"SCE"}},

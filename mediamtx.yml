@@ -23,7 +23,7 @@ dumpPackets: false
 readTimeout: 10s
 # Timeout of write operations.
 writeTimeout: 10s
-# Size of the queue of outgoing packets.
+# Size of the queue of outgoing packets. It must be a power of two, up to 1048576.
 # A higher value allows to increase throughput, a lower value allows to save RAM.
 writeQueueSize: 512
 # Maximum size of outgoing UDP payloads.
