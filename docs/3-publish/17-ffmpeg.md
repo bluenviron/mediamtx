@@ -8,10 +8,22 @@ FFmpeg can publish a stream to the server by acting as a [RTSP client](07-rtsp-c
 ffmpeg -re -stream_loop -1 -i file.mp4 -c copy -f rtsp rtsp://localhost:8554/mystream
 ```
 
+If [RTSP Encryption](../2-features/26-rtsp-specific-features.md#encryption) is enabled:
+
+```sh
+ffmpeg -re -stream_loop -1 -i file.mp4 -c copy -f rtsp rtsps://localhost:8322/mystream
+```
+
 ## FFmpeg as a RTMP client
 
 ```sh
 ffmpeg -re -stream_loop -1 -i file.mp4 -c copy -f flv rtmp://localhost:1935/mystream
+```
+
+if [RTMP Encryption](../2-features/27-rtmp-specific-features.md) is enabled:
+
+```sh
+ffmpeg -re -stream_loop -1 -i file.mp4 -c copy -f flv rtmps://localhost:1936/mystream
 ```
 
 ## FFmpeg as a SRT client

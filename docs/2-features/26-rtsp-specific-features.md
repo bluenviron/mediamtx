@@ -72,21 +72,6 @@ Streams can be published and read with the `rtsps` scheme and the `8322` port:
 rtsps://localhost:8322/mystream
 ```
 
-Some clients require additional flags for encryption to work properly.
-
-When reading with GStreamer, set `tls-validation-flags` to `0`:
-
-```sh
-gst-launch-1.0 rtspsrc tls-validation-flags=0 location=rtsps://ip:8322/...
-```
-
-When publishing with GStreamer, set `tls-validation-flags` to `0` and `profiles` to `GST_RTSP_PROFILE_SAVP`:
-
-```sh
-gst-launch-1.0 filesrc location=file.mp4 ! qtdemux name=d \
-d.video_0 ! rtspclientsink location=rtsp://localhost:8554/mystream tls-validation-flags=0 profiles=GST_RTSP_PROFILE_SAVP
-```
-
 ## Tunneling
 
 In environments where HTTP is the only protocol available for exposing services (for instance, when there are mandatory API gateways or strict firewalls), the RTSP protocol can be tunneled inside HTTP. There are two standardized HTTP tunneling variants:
