@@ -10,15 +10,6 @@ unit=mediamtx.service
 if [ "$1" = configure ]; then
     adduser --system --group --no-create-home mediamtx
 
-    # allow accessing the raspberry pi camera
-    case "$DPKG_MAINTSCRIPT_ARCH" in
-        arm64|armhf)
-            if ! id -nG mediamtx | grep -Eq '(^| )video( |$)'; then
-                adduser mediamtx video
-            fi
-            ;;
-    esac
-
     conf=/etc/mediamtx/mediamtx.yml
     if [ -f "$conf" ] && ! dpkg-statoverride --list "$conf" >/dev/null; then
         chmod 0600 "$conf"
