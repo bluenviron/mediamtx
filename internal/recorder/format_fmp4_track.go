@@ -55,6 +55,11 @@ type formatFMP4Track struct {
 	startInitialized bool
 	startDTS         time.Duration
 	startNTP         time.Time
+	startClock       clockReading
+
+	// dtsOffset is subtracted from the DTS of every incoming sample. It changes each time the
+	// recording is re-anchored, so that the recording keeps following absolute time.
+	dtsOffset int64
 }
 
 func (t *formatFMP4Track) initialize() {
@@ -71,6 +76,12 @@ func (t *formatFMP4Track) write(sample *formatFMP4Sample) error {
 		t.f.hasVideo = true
 	}
 
+	sample.dts -= t.dtsOffset
+
+	if t.startInitialized {
+		t.reanchorOnStreamTimeJump(sample, t.nextSample)
+	}
+
 	sample, t.nextSample = t.nextSample, sample
 	if sample == nil {
 		return nil
@@ -81,7 +92,9 @@ func (t *formatFMP4Track) write(sample *formatFMP4Sample) error {
 	if !t.startInitialized {
 		t.startDTS = dts
 		t.startNTP = sample.ntp
+		t.startClock = readClock()
 		t.startInitialized = true
+		t.reanchorOnStreamTimeJump(t.nextSample, sample)
 	} else {
 		drift := sample.ntp.Sub(t.startNTP) - (dts - t.startDTS)
 		if drift < -ntpDriftTolerance || drift > ntpDriftTolerance {
@@ -153,4 +166,63 @@ func (t *formatFMP4Track) write(sample *formatFMP4Sample) error {
 	}
 
 	return nil
+}
+
+// clockReading is a reading of the system clock, which can be changed, together with the monotonic
+// clock, which can't.
+type clockReading struct {
+	system    time.Time
+	monotonic time.Time
+}
+
+var readClock = func() clockReading {
+	now := time.Now()
+	return clockReading{system: now.Round(0), monotonic: now}
+}
+
+// systemClockChange returns how much the system clock was changed between prev and r.
+func (r clockReading) systemClockChange(prev clockReading) time.Duration {
+	return r.system.Sub(prev.system) - r.monotonic.Sub(prev.monotonic)
+}
+
+// reanchorOnStreamTimeJump handles a sample whose stream time jumped away from absolute time while
+// absolute time itself is steady, as when a source (for example an NVR channel) delivers its stream
+// in bursts. Resetting the recording would close the segment and lose the stream until the recorder
+// restarts and the next key frame arrives. Instead, the stream time is moved to absolute time, but
+// never to or before the previous sample, and drift is measured from this sample on.
+//
+// Absolute time is considered steady only when it is estimated from the system clock (ReplaceNTP)
+// and the system clock has not been changed. In any other case the sample is left untouched and
+// the drift check resets the recording as before, so that a change of the system clock, or of the
+// source clock when absolute timestamps are used, still starts a new segment named after the new time.
+func (t *formatFMP4Track) reanchorOnStreamTimeJump(sample *formatFMP4Sample, prev *formatFMP4Sample) {
+	if !t.f.ri.stream.ReplaceNTP {
+		return
+	}
+
+	dts := timestampToDuration(sample.dts, int(t.initTrack.TimeScale))
+	drift := sample.ntp.Sub(t.startNTP) - (dts - t.startDTS)
+	if drift >= -ntpDriftTolerance && drift <= ntpDriftTolerance {
+		return
+	}
+
+	now := readClock()
+	clockChange := now.systemClockChange(t.startClock)
+	if clockChange < -ntpDriftTolerance || clockChange > ntpDriftTolerance {
+		return
+	}
+
+	delta := durationToTimestamp(drift, int(t.initTrack.TimeScale))
+	if prev != nil && sample.dts+delta <= prev.dts {
+		delta = prev.dts + 1 - sample.dts
+	}
+
+	sample.dts += delta
+	t.dtsOffset -= delta
+	t.startDTS = timestampToDuration(sample.dts, int(t.initTrack.TimeScale))
+	t.startNTP = sample.ntp
+	t.startClock = now
+
+	t.f.ri.Log(logger.Warn, "stream time of track %d jumped by %v from absolute time, re-anchoring",
+		t.initTrack.ID, -drift)
 }
