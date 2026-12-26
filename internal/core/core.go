@@ -6,7 +6,6 @@ import (
 	_ "embed"
 	"fmt"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -1110,27 +1109,19 @@ func (p *Core) createResources(initial bool) error {
 			SRTAddress:         p.conf.SRTAddress,
 			Views:              p.conf.UIViews,
 			AuthManager:        p.authManager,
-			Routes: map[string]http.Handler{
-				"api":      p.api.HTTPHandler(),
-				"playback": p.playbackServer.HTTPHandler(),
-				"pprof":    p.pprof.HTTPHandler(),
-			},
-			Parent: p,
+			API:                p.api,
+			Playback:           p.playbackServer,
+			PPROF:              p.pprof,
+			HLS:                p.hlsServer,
+			WebRTC:             p.webRTCServer,
+			MoQ:                p.moqServer,
+			Parent:             p,
 		}
 		if i.RTSPEncryptedOnly {
 			i.RTSPAddress = p.conf.RTSPSAddress
 		}
 		if i.RTMPEncryptedOnly {
 			i.RTMPAddress = p.conf.RTMPSAddress
-		}
-		if p.hlsServer != nil {
-			i.Routes["hls"] = p.hlsServer.HTTPHandler()
-		}
-		if p.webRTCServer != nil {
-			i.Routes["webrtc"] = p.webRTCServer.HTTPHandler()
-		}
-		if p.moqServer != nil {
-			i.MoQ = p.moqServer
 		}
 		err = i.Initialize()
 		if err != nil {

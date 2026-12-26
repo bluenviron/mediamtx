@@ -13,21 +13,22 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bluenviron/mediamtx/internal/api"
 	"github.com/bluenviron/mediamtx/internal/auth"
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/playback"
+	"github.com/bluenviron/mediamtx/internal/pprof"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp3"
+	"github.com/bluenviron/mediamtx/internal/servers/hls"
+	"github.com/bluenviron/mediamtx/internal/servers/moq"
+	"github.com/bluenviron/mediamtx/internal/servers/webrtc"
 )
 
 type serverParent interface {
 	logger.Writer
 	OnFatalError(context.Context, error)
-}
-
-type moqServer interface {
-	HTTPHandlerForWebTransport(*httpp3.Server) http.Handler
-	HTTP3Handler(*httpp3.Server) http.Handler
 }
 
 //go:generate go run ./mtxuidownloader
@@ -141,8 +142,12 @@ type Server struct {
 	SRTAddress         string
 	Views              []conf.UIView
 	AuthManager        *auth.Manager
-	Routes             map[string]http.Handler
-	MoQ                moqServer
+	API                *api.API
+	Playback           *playback.Server
+	PPROF              *pprof.PPROF
+	HLS                *hls.Server
+	WebRTC             *webrtc.Server
+	MoQ                *moq.Server
 	Parent             serverParent
 
 	routes      map[string]http.Handler
@@ -155,9 +160,18 @@ type Server struct {
 
 // Initialize initializes the UI server.
 func (s *Server) Initialize() error {
-	s.routes = make(map[string]http.Handler, len(s.Routes)+1)
-	for name, handler := range s.Routes {
-		s.routes[name] = mount("/"+name, handler)
+	s.routes = map[string]http.Handler{
+		"api":      mount("/api", s.API.HTTPHandler()),
+		"playback": mount("/playback", s.Playback.HTTPHandler()),
+		"pprof":    mount("/pprof", s.PPROF.HTTPHandler()),
+	}
+
+	if s.HLS != nil {
+		s.routes["hls"] = mount("/hls", s.HLS.HTTPHandler())
+	}
+
+	if s.WebRTC != nil {
+		s.routes["webrtc"] = mount("/webrtc", s.WebRTC.HTTPHandler())
 	}
 
 	if s.MoQ != nil {
@@ -174,6 +188,7 @@ func (s *Server) Initialize() error {
 		if err := s.http3Server.Initialize(); err != nil {
 			return err
 		}
+
 		s.routes["moq"] = mount("/moq", s.MoQ.HTTPHandlerForWebTransport(s.http3Server))
 	}
 
