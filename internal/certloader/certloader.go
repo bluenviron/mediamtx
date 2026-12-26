@@ -69,12 +69,18 @@ type CertLoader struct {
 	done      chan struct{}
 }
 
+// IsAuto returns whether the loader is using the auto-generated certificate,
+// as opposed to a certificate explicitly provided by the user.
+func (cl *CertLoader) IsAuto() bool {
+	return cl.AllowAuto && cl.KeyPath == autoKeyName && cl.CertPath == autoCertName
+}
+
 // Initialize initializes a CertLoader.
 func (cl *CertLoader) Initialize() error {
 	cl.terminate = make(chan struct{})
 	cl.done = make(chan struct{})
 
-	if cl.AllowAuto && cl.KeyPath == autoKeyName && cl.CertPath == autoCertName {
+	if cl.IsAuto() {
 		watch, err := cl.initializeAuto()
 		if err != nil {
 			return err

@@ -451,16 +451,18 @@ type Conf struct {
 	SRTLossMaxTTL uint     `json:"srtLossMaxTTL"`
 
 	// MoQ server
-	MoQ               bool       `json:"moq"`
-	MoQHTTP2Address   string     `json:"moqHTTP2Address"`
-	MoQHTTP3Address   string     `json:"moqHTTP3Address"`
-	MoQQUICAddress    string     `json:"moqQUICAddress"`
-	MoQServerKey      string     `json:"moqServerKey"`
-	MoQServerCert     string     `json:"moqServerCert"`
-	MoQAllowOrigins   []string   `json:"moqAllowOrigins"`
-	MoQTrustedProxies IPNetworks `json:"moqTrustedProxies"`
-	MoQHTTPS2Address  *string    `json:"moqHTTPS2Address,omitempty" deprecated:"true"`
-	MoQHTTPS3Address  *string    `json:"moqHTTPS3Address,omitempty" deprecated:"true"`
+	MoQ                bool       `json:"moq"`
+	MoQHTTP2Address    string     `json:"moqHTTP2Address"`
+	MoQHTTP3Address    string     `json:"moqHTTP3Address"`
+	MoQQUICAddress     string     `json:"moqQUICAddress"`
+	MoQServerKey       string     `json:"moqServerKey"`
+	MoQServerCert      string     `json:"moqServerCert"`
+	MoQHTTP3ServerKey  string     `json:"moqHTTP3ServerKey"`
+	MoQHTTP3ServerCert string     `json:"moqHTTP3ServerCert"`
+	MoQAllowOrigins    []string   `json:"moqAllowOrigins"`
+	MoQTrustedProxies  IPNetworks `json:"moqTrustedProxies"`
+	MoQHTTPS2Address   *string    `json:"moqHTTPS2Address,omitempty" deprecated:"true"`
+	MoQHTTPS3Address   *string    `json:"moqHTTPS3Address,omitempty" deprecated:"true"`
 
 	// Record (deprecated)
 	Record                *bool         `json:"record,omitempty" deprecated:"true"`
@@ -594,6 +596,8 @@ func (conf *Conf) setDefaults() {
 	conf.MoQQUICAddress = ":8893"
 	conf.MoQServerKey = "auto.key"
 	conf.MoQServerCert = "auto.crt"
+	conf.MoQHTTP3ServerKey = "auto"
+	conf.MoQHTTP3ServerCert = "auto"
 	conf.MoQAllowOrigins = []string{"*"}
 
 	conf.PathDefaults.setDefaults()
@@ -1093,6 +1097,11 @@ func (conf *Conf) validate(l logger.Writer) error {
 
 	if conf.MoQ && conf.MoQQUICAddress == "" {
 		return fmt.Errorf("'moqQUICAddress' must be set when MoQ is enabled")
+	}
+
+	if (conf.MoQHTTP3ServerKey == "auto") != (conf.MoQHTTP3ServerCert == "auto") {
+		return fmt.Errorf("'moqHTTP3ServerKey' and 'moqHTTP3ServerCert' must both be set to 'auto' " +
+			"or both point to a key/certificate pair")
 	}
 
 	// Web UI live protocol

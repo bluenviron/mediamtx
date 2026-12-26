@@ -3,6 +3,7 @@ package moq
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net/http"
@@ -93,6 +94,8 @@ type Server struct {
 	QUICAddress        string
 	ServerKey          string
 	ServerCert         string
+	HTTP3ServerKey     string
+	HTTP3ServerCert    string
 	AllowOrigins       []string
 	UDPReadBufferSize  uint
 	UDPWriteBufferSize uint
@@ -107,6 +110,7 @@ type Server struct {
 	ctx            context.Context
 	ctxCancel      context.CancelFunc
 	loader         *certloader.CertLoader
+	loaderHTTP3    *certloader.CertLoader
 	httpServer     *httpServer
 	nativeListener *nativeListener
 	sessions       map[*session]struct{}
@@ -147,24 +151,59 @@ func (s *Server) Initialize() error {
 		return err
 	}
 
+	// The HTTP/3 listener does not reuse the HTTP/2 certificate automatically:
+	// WebTransport certificate pinning (serverCertificateHashes) only accepts
+	// ECDSA certificates valid for at most 14 days, so by default ("auto") the
+	// HTTP/3 server generates a short-lived certificate and its fingerprint is
+	// advertised through HTTP/2. Users that need a specific certificate on
+	// HTTP/3 (for instance native clients validating it) can set
+	// HTTP3ServerKey/HTTP3ServerCert to a key/certificate pair.
+	var getCertificateHTTP3 func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	http3KeyAuto := s.HTTP3ServerKey == "" || s.HTTP3ServerKey == "auto"
+	http3CertAuto := s.HTTP3ServerCert == "" || s.HTTP3ServerCert == "auto"
+	if http3KeyAuto != http3CertAuto {
+		s.loader.Close()
+		ctxCancel()
+		return fmt.Errorf("'moqHTTP3ServerKey' and 'moqHTTP3ServerCert' must both be set to 'auto' " +
+			"or both point to a key/certificate pair")
+	}
+	if !http3KeyAuto {
+		s.loaderHTTP3 = &certloader.CertLoader{
+			CertPath: s.HTTP3ServerCert,
+			KeyPath:  s.HTTP3ServerKey,
+			Parent:   s,
+		}
+		err = s.loaderHTTP3.Initialize()
+		if err != nil {
+			s.loader.Close()
+			ctxCancel()
+			return err
+		}
+		getCertificateHTTP3 = s.loaderHTTP3.GetCertificate
+	}
+
 	s.httpServer = &httpServer{
-		http2Address:       s.HTTP2Address,
-		http3Address:       s.HTTP3Address,
-		getCertificate:     s.loader.GetCertificate,
-		allowOrigins:       s.AllowOrigins,
-		trustedProxies:     s.TrustedProxies,
-		udpReadBufferSize:  s.UDPReadBufferSize,
-		udpWriteBufferSize: s.UDPWriteBufferSize,
-		udpMaxPayloadSize:  s.UDPMaxPayloadSize,
-		readTimeout:        s.ReadTimeout,
-		writeTimeout:       s.WriteTimeout,
-		pathManager:        s.PathManager,
-		parent:             s,
+		http2Address:        s.HTTP2Address,
+		http3Address:        s.HTTP3Address,
+		getCertificate:      s.loader.GetCertificate,
+		getCertificateHTTP3: getCertificateHTTP3,
+		allowOrigins:        s.AllowOrigins,
+		trustedProxies:      s.TrustedProxies,
+		udpReadBufferSize:   s.UDPReadBufferSize,
+		udpWriteBufferSize:  s.UDPWriteBufferSize,
+		udpMaxPayloadSize:   s.UDPMaxPayloadSize,
+		readTimeout:         s.ReadTimeout,
+		writeTimeout:        s.WriteTimeout,
+		pathManager:         s.PathManager,
+		parent:              s,
 	}
 	err = s.httpServer.initialize()
 	if err != nil {
 		ctxCancel()
 		s.httpServer.close()
+		if s.loaderHTTP3 != nil {
+			s.loaderHTTP3.Close()
+		}
 		s.loader.Close()
 		return err
 	}
@@ -181,6 +220,9 @@ func (s *Server) Initialize() error {
 	if err != nil {
 		ctxCancel()
 		s.httpServer.close()
+		if s.loaderHTTP3 != nil {
+			s.loaderHTTP3.Close()
+		}
 		s.loader.Close()
 		return err
 	}
@@ -323,6 +365,10 @@ outer:
 	}
 
 	s.httpServer.close()
+
+	if s.loaderHTTP3 != nil {
+		s.loaderHTTP3.Close()
+	}
 
 	if s.loader != nil {
 		s.loader.Close()
