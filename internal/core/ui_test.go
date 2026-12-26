@@ -212,6 +212,10 @@ func TestCoreUI(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.StatusCode)
 	require.Contains(t, string(body), `"availableProtocols":["webrtc"]`)
 
+	res, _ = requestUI(t, hc, http.MethodGet, base+"/webrtc/nested/cam?x=%2F", "")
+	require.Equal(t, http.StatusFound, res.StatusCode)
+	require.Equal(t, "/webrtc/nested/cam/?x=%2F", res.Header.Get("Location"))
+
 	res, _ = requestUI(t, hc, http.MethodPatch, base+"/api/v3/config/global/patch", `{"ui":false}`)
 	require.Equal(t, http.StatusOK, res.StatusCode)
 	require.Eventually(t, func() bool {
