@@ -22,10 +22,6 @@ jobs:
 
       - run: make binaries
 
-      - run: make debs
-
-      - run: cp debs/*.deb binaries/
-
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1
 
       - uses: actions/github-script@v9
@@ -43,8 +39,41 @@ jobs:
               await artifact.uploadArtifact(file, [join('binaries', file)], 'binaries', { skipArchive: true });
             }
 
-  notarize:
+  debs:
     needs: binaries
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mediamtx_*_linux_*.tar.gz
+          path: binaries
+          merge-multiple: true
+          skip-decompress: true
+
+      - run: make debs
+
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1
+
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const { readdir } = require('node:fs/promises');
+            const { join } = require('node:path');
+            const { pathToFileURL } = require('node:url');
+
+            const sdkDir = join(process.cwd(), 'node_modules/@actions/artifact');
+            const { main } = require(join(sdkDir, 'package.json'));
+            const { default: artifact } = await import(pathToFileURL(join(sdkDir, main)).href);
+
+            for (const file of await readdir('debs')) {
+              await artifact.uploadArtifact(file, [join('debs', file)], 'debs', { skipArchive: true });
+            }
+
+  notarize:
+    needs: debs
     runs-on: ubuntu-24.04
 
     steps:
@@ -158,6 +187,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          pattern: mediamtx_*_linux_*.tar.gz
           path: binaries
           merge-multiple: true
           skip-decompress: true
