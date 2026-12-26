@@ -60,6 +60,12 @@ func TestRedactedWordIsReserved(t *testing.T) {
 				"this word is reserved to avoid confusion with redacted values returned by the API",
 		},
 		{
+			"default fallbackSource",
+			"pathDefaults:\n  fallbackSource: rtsp://user:<redacted>@host/stream\n",
+			"pathDefaults: 'fallbackSource' cannot contain \"<redacted>\", " +
+				"this word is reserved to avoid confusion with redacted values returned by the API",
+		},
+		{
 			"hlsCDNSecret",
 			"hlsCDNSecret: <redacted>\n",
 			"'hlsCDNSecret' cannot be \"<redacted>\", " +

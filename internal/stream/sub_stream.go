@@ -81,6 +81,10 @@ func mediasAreCompatible(medias1 []*description.Media, medias2 []*description.Me
 						formatLPCMConfig(format2), formatLPCMConfig(format1))
 				}
 			}
+
+			if rate1, rate2 := medias1[i].Formats[j].ClockRate(), medias2[i].Formats[j].ClockRate(); rate1 != rate2 {
+				return fmt.Errorf("clock rate does not match, is %d, but stream expects %d", rate2, rate1)
+			}
 		}
 	}
 
@@ -113,6 +117,9 @@ type SubStream struct {
 	InDesc        *description.Session
 	UseRTPPackets bool
 
+	// OnActivated is called after a scheduled activation took place.
+	OnActivated func()
+
 	medias map[*description.Media]*subStreamMedia
 
 	firstUnitOnce sync.Once
@@ -120,7 +127,7 @@ type SubStream struct {
 
 // Initialize initializes the SubStream.
 func (ss *SubStream) Initialize() error {
-	if !ss.Stream.AlwaysAvailable {
+	if !ss.Stream.AlwaysAvailable && !ss.Stream.Swappable {
 		if ss.Stream.subStream != nil {
 			panic("should not happen")
 		}
@@ -139,7 +146,7 @@ func (ss *SubStream) Initialize() error {
 		}
 	}
 
-	if !ss.Stream.AlwaysAvailable {
+	if !ss.Stream.AlwaysAvailable && !ss.Stream.Swappable {
 		ss.InDesc = ss.Stream.OrigDesc
 	}
 
@@ -174,6 +181,11 @@ func (ss *SubStream) Initialize() error {
 		}
 	}
 
+	// in swappable streams, sub streams become active through ScheduleActivation.
+	if ss.Stream.Swappable {
+		return nil
+	}
+
 	ss.Stream.mutex.Lock()
 	defer ss.Stream.mutex.Unlock()
 
@@ -184,6 +196,13 @@ func (ss *SubStream) Initialize() error {
 
 // WriteUnit writes a Unit.
 func (ss *SubStream) WriteUnit(inMedia *description.Media, inFormat format.Format, u *unit.Unit) {
+	if p := ss.Stream.pendingActivation.Load(); p != nil && p.subStream == ss {
+		if !p.isReached(inMedia, inFormat, u) {
+			return
+		}
+		ss.activate(p)
+	}
+
 	ss.Stream.mutex.RLock()
 	defer ss.Stream.mutex.RUnlock()
 
@@ -194,15 +213,34 @@ func (ss *SubStream) WriteUnit(inMedia *description.Media, inFormat format.Forma
 	// In always-available streams, offsets are computed when the first unit
 	// is received, in order to take into account the time elapsed since the
 	// previous sub stream. Other writers wait until offsets are ready.
-	if ss.Stream.AlwaysAvailable {
+	if ss.Stream.AlwaysAvailable || ss.Stream.Swappable {
 		ss.firstUnitOnce.Do(func() {
 			lastPTS, lastSystemTime, timeInitialized := lastStreamTime(ss.Stream.medias)
+
+			startPTS := lastPTS + time.Since(lastSystemTime)
+
+			if ss.Stream.Swappable {
+				// with absolute timestamps, the new source is placed on the clock of the previous one,
+				// unless its clock is far ahead of the arrival time.
+				if !ss.Stream.ReplaceNTP && !u.NTP.IsZero() {
+					sf := ss.medias[inMedia].formats[inFormat].streamFormat
+					if v, ok := sf.ntpEstimator.PTSAt(u.NTP); ok {
+						pts := multiplyAndDivide2(time.Duration(v), time.Second, time.Duration(sf.outFormat.ClockRate()))
+						if pts-startPTS <= maxClockLead {
+							startPTS = pts
+						}
+					}
+				}
+
+				// the last frame of the previous sub stream lasts at least one frame duration.
+				startPTS = max(startPTS, lastPTS+lastFrameDuration(ss.Stream.medias))
+			}
 
 			firstPTS := multiplyAndDivide2(time.Duration(u.PTS), time.Second, time.Duration(inFormat.ClockRate()))
 
 			for _, ssm := range ss.medias {
 				for _, ssf := range ssm.formats {
-					ssf.initialize2(timeInitialized, lastPTS, lastSystemTime, firstPTS)
+					ssf.initialize2(timeInitialized, startPTS, firstPTS, u.NTP)
 				}
 			}
 		})

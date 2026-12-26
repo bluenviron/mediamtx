@@ -27,6 +27,20 @@ type Estimator struct {
 
 var zero = time.Time{}
 
+// Set makes the estimator continue from a known NTP.
+func (e *Estimator) Set(pts int64, ntp time.Time) {
+	e.refNTP = ntp
+	e.refPTS = pts
+}
+
+// PTSAt returns the PTS that corresponds to a NTP.
+func (e *Estimator) PTSAt(ntp time.Time) (int64, bool) {
+	if e.refNTP.Equal(zero) {
+		return 0, false
+	}
+	return e.refPTS + int64(multiplyAndDivide(ntp.Sub(e.refNTP), time.Duration(e.ClockRate), time.Second)), true
+}
+
 // Estimate returns estimated NTP.
 func (e *Estimator) Estimate(pts int64) time.Time {
 	now := timeNow()
