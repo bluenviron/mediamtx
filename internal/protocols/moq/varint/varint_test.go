@@ -7,13 +7,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
 
-var cases = []struct {
+type testCase struct {
 	name string
 	enc  []byte
 	dec  varint.Varint
-}{
+}
+
+var cases = []testCase{
 	{
 		name: "1 byte",
 		enc:  []byte{0x00},
@@ -36,18 +39,18 @@ var cases = []struct {
 	},
 	{
 		name: "5 bytes",
-		enc:  []byte{0xf0, 0x10, 0x00, 0x00, 0x00},
-		dec:  268435456,
+		enc:  []byte{0xf7, 0x12, 0x34, 0x56, 0x78},
+		dec:  0x712345678,
 	},
 	{
 		name: "6 bytes",
-		enc:  []byte{0xf8, 0x08, 0x00, 0x00, 0x00, 0x00},
-		dec:  34359738368,
+		enc:  []byte{0xfa, 0xab, 0x89, 0xab, 0xcd, 0xef},
+		dec:  0x2ab89abcdef,
 	},
 	{
 		name: "7 bytes",
-		enc:  []byte{0xfc, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00},
-		dec:  4398046511104,
+		enc:  []byte{0xfd, 0xef, 0xab, 0x10, 0x23, 0x45, 0x67},
+		dec:  0x1efab10234567,
 	},
 	{
 		name: "8 bytes",
@@ -61,34 +64,124 @@ var cases = []struct {
 	},
 }
 
-func TestRead(t *testing.T) {
+var draft17Cases = func() []testCase {
+	ret := make([]testCase, 0, len(cases))
 	for _, ca := range cases {
-		t.Run(ca.name, func(t *testing.T) {
-			var v varint.Varint
-			err := v.Read(bytes.NewReader(ca.enc))
-			require.NoError(t, err)
-			require.Equal(t, ca.dec, v)
-		})
+		if ca.name == "7 bytes" {
+			ca.enc = []byte{0xfe, 0x01, 0xef, 0xab, 0x10, 0x23, 0x45, 0x67}
+		}
+		ret = append(ret, ca)
+	}
+	return ret
+}()
+
+// RFC 9000, appendix A.1.
+var versionCases = []struct {
+	name    string
+	version version.Version
+	cases   []testCase
+}{
+	{"draft-17", version.Draft17, draft17Cases},
+	{"draft-18", version.Draft18, cases},
+	{"draft-19", version.Draft19, cases},
+	{"draft-20", version.Draft20, cases},
+	{"draft-21", version.Draft21, cases},
+	{"draft-22", version.Draft22, cases},
+}
+
+func TestRead(t *testing.T) {
+	for _, vc := range versionCases {
+		for _, ca := range vc.cases {
+			t.Run(vc.name+"/"+ca.name, func(t *testing.T) {
+				var v varint.Varint
+				err := v.Read(bytes.NewReader(ca.enc), vc.version)
+				require.NoError(t, err)
+				require.Equal(t, ca.dec, v)
+			})
+		}
 	}
 }
 
 func TestUnmarshal(t *testing.T) {
-	for _, ca := range cases {
+	for _, vc := range versionCases {
+		for _, ca := range vc.cases {
+			t.Run(vc.name+"/"+ca.name, func(t *testing.T) {
+				var v varint.Varint
+				n, err := v.Unmarshal(ca.enc, vc.version)
+				require.NoError(t, err)
+				require.Equal(t, len(ca.enc), n)
+				require.Equal(t, ca.dec, v)
+			})
+		}
+	}
+}
+
+func TestUnmarshalNonMinimal(t *testing.T) {
+	for _, ca := range []struct {
+		name    string
+		version version.Version
+		enc     []byte
+	}{
+		{"draft-17", version.Draft17, []byte{0x80, 0x25}},
+		{"draft-18", version.Draft18, []byte{0x80, 0x25}},
+		{"draft-22", version.Draft22, []byte{0xc0, 0x00, 0x25}},
+	} {
 		t.Run(ca.name, func(t *testing.T) {
 			var v varint.Varint
-			n, err := v.Unmarshal(ca.enc)
+			n, err := v.Unmarshal(ca.enc, ca.version)
 			require.NoError(t, err)
 			require.Equal(t, len(ca.enc), n)
-			require.Equal(t, ca.dec, v)
+			require.Equal(t, varint.Varint(37), v)
 		})
 	}
 }
 
+func TestUnmarshalDraft17SevenBytePrefix(t *testing.T) {
+	enc := []byte{0xfc, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00}
+
+	var v varint.Varint
+	_, err := v.Unmarshal(enc, version.Draft17)
+	require.EqualError(t, err, "unsupported varint prefix: 0xFC")
+
+	err = v.Read(bytes.NewReader(enc), version.Draft17)
+	require.EqualError(t, err, "unsupported varint prefix: 0xFC")
+}
+
+func TestUnmarshalNotEnoughBytes(t *testing.T) {
+	for _, ver := range version.List {
+		var v varint.Varint
+		_, err := v.Unmarshal(nil, ver)
+		require.EqualError(t, err, "not enough bytes")
+
+		_, err = v.Unmarshal([]byte{0xc0, 0x00}, ver)
+		require.EqualError(t, err, "not enough bytes")
+	}
+}
+
 func TestMarshal(t *testing.T) {
-	for _, ca := range cases {
-		t.Run(ca.name, func(t *testing.T) {
-			require.Equal(t, ca.enc, ca.dec.Marshal())
-		})
+	for _, vc := range versionCases {
+		for _, ca := range vc.cases {
+			if ca.name == "group 255" {
+				continue
+			}
+			t.Run(vc.name+"/"+ca.name, func(t *testing.T) {
+				marshaled1, err := ca.dec.Marshal(vc.version)
+				require.NoError(t, err)
+				require.Equal(t, ca.enc, marshaled1)
+				require.Equal(t, len(ca.enc), ca.dec.MarshalSize(vc.version))
+			})
+		}
+	}
+}
+
+func TestMarshalLargeValues(t *testing.T) {
+	for _, v := range []varint.Varint{1 << 62, 1 << 63, 1<<64 - 1} {
+		for _, ver := range version.List {
+			enc, err := v.Marshal(ver)
+			require.NoError(t, err)
+			require.Equal(t, v, roundTrip(t, v, ver))
+			require.Len(t, enc, v.MarshalSize(ver))
+		}
 	}
 }
 
@@ -97,14 +190,17 @@ func FuzzUnmarshal(f *testing.F) {
 		f.Add(ca.enc)
 	}
 
-	f.Fuzz(func(_ *testing.T, buf []byte) {
-		var v varint.Varint
-		_, err := v.Unmarshal(buf)
-		if err != nil {
-			return
-		}
+	f.Fuzz(func(t *testing.T, buf []byte) {
+		for _, ver := range version.List {
+			var v varint.Varint
+			n, err := v.Unmarshal(buf, ver)
+			if err != nil {
+				continue
+			}
 
-		v.Marshal()
+			require.Equal(t, v, roundTrip(t, v, ver))
+			require.LessOrEqual(t, n, len(buf))
+		}
 	})
 }
 
@@ -113,13 +209,27 @@ func FuzzRead(f *testing.F) {
 		f.Add(ca.enc)
 	}
 
-	f.Fuzz(func(_ *testing.T, buf []byte) {
-		var v varint.Varint
-		err := v.Read(bytes.NewReader(buf))
-		if err != nil {
-			return
-		}
+	f.Fuzz(func(t *testing.T, buf []byte) {
+		for _, ver := range version.List {
+			var v varint.Varint
+			err := v.Read(bytes.NewReader(buf), ver)
+			if err != nil {
+				continue
+			}
 
-		v.Marshal()
+			require.Equal(t, v, roundTrip(t, v, ver))
+		}
 	})
+}
+
+func roundTrip(t *testing.T, v varint.Varint, ver version.Version) varint.Varint {
+	t.Helper()
+
+	enc, err := v.Marshal(ver)
+	require.NoError(t, err)
+
+	var out varint.Varint
+	_, err = out.Unmarshal(enc, ver)
+	require.NoError(t, err)
+	return out
 }

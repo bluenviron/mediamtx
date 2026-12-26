@@ -1,8 +1,12 @@
 package moq
 
 import (
+	"encoding/base64"
 	"fmt"
 	"math"
+	"math/bits"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
@@ -20,38 +24,82 @@ import (
 
 const maxAACSampleRate = 1<<24 - 1
 
-func findTimestamp(props []property.Property) (int64, bool) {
-	for _, pr := range props {
-		if ts, ok := pr.(*property.Timestamp); ok {
-			return int64(*ts), true
+func findProperty[T property.Property](props property.Properties) T {
+	for _, prop := range props {
+		if match, ok := prop.(T); ok {
+			return match
 		}
 	}
-	return 0, false
+	var zero T
+	return zero
 }
 
-// ToStream maps a Media-over-QUIC catalog and published tracks to a MediaMTX stream.
-func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
-	[]*description.Media,
-	map[uint64]func(h subgroup.Header, objs subgroup.Objects) error,
-	error,
-) {
-	var medias []*description.Media
-	writeFuncs := make(map[uint64]func(h subgroup.Header, objs subgroup.Objects) error)
+func findInlineInitDataIndex(entries []catalog.InitData, id string) int {
+	return slices.IndexFunc(entries, func(entry catalog.InitData) bool {
+		return entry.ID == id && entry.Type == "inline"
+	})
+}
 
-	wrap := func(wrapped func(payload []byte, pts int64) error) func(h subgroup.Header, objs subgroup.Objects) error {
-		return func(_ subgroup.Header, objs subgroup.Objects) error {
-			ts, ok := findTimestamp(objs[0].Properties)
-			if !ok {
-				return fmt.Errorf("timestamp property is required")
+func decodePTS(props property.Properties, scale, clockRate uint64) (int64, error) {
+	timestamp := findProperty[*property.Timestamp](props)
+	if timestamp == nil {
+		return 0, fmt.Errorf("timestamp property is required")
+	}
+
+	hi, lo := bits.Mul64(uint64(*timestamp), clockRate)
+	if hi >= scale {
+		return 0, fmt.Errorf("timestamp out of range")
+	}
+	pts, _ := bits.Div64(hi, lo, scale)
+	if pts > math.MaxInt64 {
+		return 0, fmt.Errorf("timestamp out of range")
+	}
+	return int64(pts), nil
+}
+
+// ToStreamWriteObjectsFunc is a function to write objects.
+type ToStreamWriteObjectsFunc func(objs subgroup.Objects) error
+
+// ToStreamSetupTrackFunc is a function to setup an inbound track.
+type ToStreamSetupTrackFunc func(trackProps property.Properties) (ToStreamWriteObjectsFunc, error)
+
+// ToStream maps a Media-over-QUIC catalog and published tracks to a MediaMTX stream.
+func ToStream(
+	cat *catalog.Catalog,
+	subStream **stream.SubStream,
+) ([]*description.Media, map[string]ToStreamSetupTrackFunc, error) {
+	var medias []*description.Media
+	trackFuncs := make(map[string]ToStreamSetupTrackFunc)
+
+	wrap := func(
+		forma format.Format,
+		wrapped func(payload []byte, pts int64) error,
+	) ToStreamSetupTrackFunc {
+		clockRate := uint64(forma.ClockRate())
+
+		return func(trackProps property.Properties) (ToStreamWriteObjectsFunc, error) {
+			timescale := findProperty[*property.Timescale](trackProps)
+			if timescale == nil {
+				return nil, fmt.Errorf("timescale track property is required")
 			}
 
-			return wrapped(objs[0].Payload, ts)
+			scale := uint64(*timescale)
+			if scale == 0 {
+				return nil, fmt.Errorf("timescale must be positive")
+			}
+
+			return func(objs subgroup.Objects) error {
+				pts, err := decodePTS(objs[0].Properties, scale, clockRate)
+				if err != nil {
+					return err
+				}
+
+				return wrapped(objs[0].Payload, pts)
+			}, nil
 		}
 	}
 
-	for i, track := range cat.Tracks {
-		trackAlias := uint64(i + 1)
-
+	for _, track := range cat.Tracks {
 		switch {
 		case strings.HasPrefix(track.Codec, "av01"):
 			forma := &format.AV1{
@@ -63,7 +111,7 @@ func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
 			}
 			medias = append(medias, media)
 
-			writeFuncs[trackAlias] = wrap(func(payload []byte, pts int64) error {
+			trackFuncs[track.Name] = wrap(forma, func(payload []byte, pts int64) error {
 				var bs av1.Bitstream
 				err := bs.Unmarshal(payload)
 				if err != nil {
@@ -84,7 +132,7 @@ func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
 			}
 			medias = append(medias, media)
 
-			writeFuncs[trackAlias] = wrap(func(payload []byte, pts int64) error {
+			trackFuncs[track.Name] = wrap(forma, func(payload []byte, pts int64) error {
 				(*subStream).WriteUnit(media, forma, &unit.Unit{PTS: pts, Payload: unit.PayloadVP9(payload)})
 				return nil
 			})
@@ -99,7 +147,7 @@ func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
 			}
 			medias = append(medias, media)
 
-			writeFuncs[trackAlias] = wrap(func(payload []byte, pts int64) error {
+			trackFuncs[track.Name] = wrap(forma, func(payload []byte, pts int64) error {
 				(*subStream).WriteUnit(media, forma, &unit.Unit{PTS: pts, Payload: unit.PayloadVP8(payload)})
 				return nil
 			})
@@ -114,7 +162,7 @@ func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
 			}
 			medias = append(medias, media)
 
-			writeFuncs[trackAlias] = wrap(func(payload []byte, pts int64) error {
+			trackFuncs[track.Name] = wrap(forma, func(payload []byte, pts int64) error {
 				var nalus h264.AVCC
 				err := nalus.Unmarshal(payload)
 				if err != nil {
@@ -135,7 +183,7 @@ func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
 			}
 			medias = append(medias, media)
 
-			writeFuncs[trackAlias] = wrap(func(payload []byte, pts int64) error {
+			trackFuncs[track.Name] = wrap(forma, func(payload []byte, pts int64) error {
 				var nalus h264.AVCC
 				err := nalus.Unmarshal(payload)
 				if err != nil {
@@ -147,13 +195,9 @@ func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
 			})
 
 		case track.Codec == "opus":
-			if track.Channels < 0 {
-				return nil, nil, fmt.Errorf("invalid Opus channel count: %d", track.Channels)
-			}
-
-			channels := track.Channels
-			if channels == 0 {
-				channels = 2
+			channels, err := strconv.Atoi(track.ChannelConfig)
+			if err != nil || channels <= 0 {
+				return nil, nil, fmt.Errorf("invalid Opus channel count: %q", track.ChannelConfig)
 			}
 			forma := &format.Opus{
 				PayloadTyp:   96,
@@ -165,7 +209,7 @@ func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
 			}
 			medias = append(medias, media)
 
-			writeFuncs[trackAlias] = wrap(func(payload []byte, pts int64) error {
+			trackFuncs[track.Name] = wrap(forma, func(payload []byte, pts int64) error {
 				(*subStream).WriteUnit(media, forma, &unit.Unit{PTS: pts, Payload: unit.PayloadOpus{payload}})
 				return nil
 			})
@@ -174,26 +218,44 @@ func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
 			if track.Samplerate <= 0 || track.Samplerate > maxAACSampleRate {
 				return nil, nil, fmt.Errorf("invalid AAC sample rate: %d", track.Samplerate)
 			}
-			if track.Channels < 0 || track.Channels > math.MaxUint8 {
-				return nil, nil, fmt.Errorf("invalid AAC channel count: %d", track.Channels)
-			}
 
-			channelConfig := uint8(track.Channels)
+			var config mpeg4audio.AudioSpecificConfig
+			if track.InitRef != "" {
+				index := findInlineInitDataIndex(cat.InitDataList, track.InitRef)
+				if index < 0 {
+					return nil, nil, fmt.Errorf("unsupported AAC initialization reference: %q", track.InitRef)
+				}
 
-			// channel configuration 7 stands for 8 channels
-			if track.Channels == 8 {
-				channelConfig = 7
-			}
+				data, err := base64.StdEncoding.DecodeString(cat.InitDataList[index].Data)
+				if err != nil {
+					return nil, nil, fmt.Errorf("invalid AAC initialization data: %w", err)
+				}
 
-			config := &mpeg4audio.AudioSpecificConfig{
-				Type:          mpeg4audio.ObjectTypeAACLC,
-				SampleRate:    track.Samplerate,
-				ChannelConfig: channelConfig,
+				if err = config.Unmarshal(data); err != nil {
+					return nil, nil, fmt.Errorf("invalid AAC initialization data: %w", err)
+				}
+			} else {
+				channels, err := strconv.ParseUint(track.ChannelConfig, 10, 8)
+				if err != nil {
+					return nil, nil, fmt.Errorf("invalid AAC channel count: %q", track.ChannelConfig)
+				}
+
+				channelConfig := uint8(channels)
+
+				if channels == 8 {
+					channelConfig = 7
+				}
+
+				config = mpeg4audio.AudioSpecificConfig{
+					Type:          mpeg4audio.ObjectTypeAACLC,
+					SampleRate:    track.Samplerate,
+					ChannelConfig: channelConfig,
+				}
 			}
 
 			forma := &format.MPEG4Audio{
 				PayloadTyp:       96,
-				Config:           config,
+				Config:           &config,
 				SizeLength:       13,
 				IndexLength:      3,
 				IndexDeltaLength: 3,
@@ -204,7 +266,7 @@ func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
 			}
 			medias = append(medias, media)
 
-			writeFuncs[trackAlias] = wrap(func(payload []byte, pts int64) error {
+			trackFuncs[track.Name] = wrap(forma, func(payload []byte, pts int64) error {
 				(*subStream).WriteUnit(media, forma, &unit.Unit{PTS: pts, Payload: unit.PayloadMPEG4Audio{payload}})
 				return nil
 			})
@@ -214,5 +276,5 @@ func ToStream(cat *catalog.Catalog, subStream **stream.SubStream) (
 		}
 	}
 
-	return medias, writeFuncs, nil
+	return medias, trackFuncs, nil
 }

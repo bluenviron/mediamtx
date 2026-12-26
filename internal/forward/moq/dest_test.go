@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -50,6 +49,7 @@ type testMoqServer struct {
 	address            string
 	expectedRequestURI string
 	expectedAuth       string
+	rejectMedia        bool
 	fingerprint        string
 	transport          conf.MoQTransport
 
@@ -64,6 +64,7 @@ func newTestMoqServer(
 	transport conf.MoQTransport,
 	expectedRequestURI string,
 	expectedAuth string,
+	rejectMedia bool,
 ) *testMoqServer {
 	t.Helper()
 
@@ -72,6 +73,7 @@ func newTestMoqServer(
 		address:            "",
 		expectedRequestURI: expectedRequestURI,
 		expectedAuth:       expectedAuth,
+		rejectMedia:        rejectMedia,
 		fingerprint:        "",
 		transport:          transport,
 		ctx:                ctx,
@@ -219,15 +221,18 @@ func (s *testMoqServer) handleBidiStream(bidi *conn.ControlStream) error {
 		return err
 	}
 
-	if m, ok := msg.(*controlmessage.Publish); ok {
+	if m, isPublish := msg.(*controlmessage.Publish); isPublish {
 		switch m.TrackAlias {
 		case 0:
-			if m.TrackName != "catalog" {
-				return fmt.Errorf("unexpected catalog track name: %s", m.TrackName)
+			if m.TrackName != "catalog" || len(m.TrackProperties) != 0 {
+				return fmt.Errorf("unexpected catalog PUBLISH name or properties")
 			}
 		case 1:
-			if m.TrackName != "0" {
-				return fmt.Errorf("unexpected media track name: %s", m.TrackName)
+			if m.TrackName != "0" || len(m.TrackProperties) != 1 {
+				return fmt.Errorf("unexpected media PUBLISH name or properties")
+			}
+			if timescale, ok := m.TrackProperties[0].(*property.Timescale); !ok || *timescale != 90000 {
+				return fmt.Errorf("expected 90000 Hz Timescale on media track")
 			}
 		default:
 			return fmt.Errorf("unexpected track alias: %d", m.TrackAlias)
@@ -236,6 +241,13 @@ func (s *testMoqServer) handleBidiStream(bidi *conn.ControlStream) error {
 		err = s.checkAuthorization(m.Parameters)
 		if err != nil {
 			return err
+		}
+
+		if s.rejectMedia && m.TrackAlias != 0 {
+			return bidi.WriteMessage(&controlmessage.RequestError{
+				Code:   controlmessage.RequestErrorCodeNotSupported,
+				Reason: "media track rejected",
+			})
 		}
 
 		err = bidi.WriteMessage(&controlmessage.RequestOk{})
@@ -275,6 +287,9 @@ func (s *testMoqServer) handleUniStream(uni *conn.IncomingUniStream) error {
 		hasTS := false
 		var ptsValue int64
 		for _, pr := range objs[0].Properties {
+			if _, ok := pr.(*property.Timescale); ok {
+				return fmt.Errorf("unexpected Timescale on object")
+			}
 			if ts, ok := pr.(*property.Timestamp); ok {
 				hasTS = true
 				ptsValue = int64(*ts)
@@ -385,7 +400,7 @@ func TestDest(t *testing.T) {
 				expectedAuth = basicAuthToken("myuser", "mypass")
 			}
 
-			server := newTestMoqServer(t, ca.transport, expectedRequestURI, expectedAuth)
+			server := newTestMoqServer(t, ca.transport, expectedRequestURI, expectedAuth, false)
 			defer server.Close()
 
 			desc := &description.Session{Medias: []*description.Media{{
@@ -444,8 +459,10 @@ func TestDest(t *testing.T) {
 					switch rec.alias {
 					case 0:
 						var cat catalog.Catalog
-						require.NoError(t, json.Unmarshal(rec.payload, &cat))
+						require.NoError(t, cat.Unmarshal(rec.payload))
+						require.Equal(t, "draft-02", cat.Version)
 						require.Len(t, cat.Tracks, 1)
+						require.Equal(t, 200_000_000, cat.Tracks[0].Bitrate)
 						gotCatalog = true
 					case 1:
 						expected, err := mediacommonh264.AVCC{test.FormatH264.SPS, test.FormatH264.PPS, {5, 1}}.Marshal()
@@ -482,4 +499,63 @@ func TestDest(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDestReuseAfterSetupFailure(t *testing.T) {
+	rejectingServer := newTestMoqServer(t, conf.MoQTransportQUIC, "/teststream", "", true)
+	defer rejectingServer.Close()
+
+	server := newTestMoqServer(t, conf.MoQTransportQUIC, "/teststream", "", false)
+	defer server.Close()
+
+	strm := &stream.Stream{
+		OrigDesc: &description.Session{Medias: []*description.Media{{
+			Type:    description.MediaTypeVideo,
+			Formats: []format.Format{test.FormatH264},
+		}}},
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1462,
+		Parent:            test.NilLogger,
+	}
+	require.NoError(t, strm.Initialize())
+	defer strm.Close()
+
+	dest := &forwardmoq.Dest{
+		Stream:          strm,
+		Dest:            "moqt://" + rejectingServer.address + "/teststream",
+		DestFingerprint: rejectingServer.fingerprint,
+		Parent:          test.NilLogger,
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	require.EqualError(t, dest.Run(ctx), "publish failed: media track rejected")
+
+	dest.Dest = "moqt://" + server.address + "/teststream"
+	dest.DestFingerprint = server.fingerprint
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		dest.Run(ctx) //nolint:errcheck
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	var rec receivedTrack
+	select {
+	case rec = <-server.received:
+	case <-done:
+		t.Fatal("MoQ destination stopped before sending its catalog")
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for the MoQ catalog")
+	}
+	require.Equal(t, uint64(0), rec.alias)
+	require.Eventually(t, func() bool {
+		return dest.Info().TypeSpecific != nil
+	}, 5*time.Second, 10*time.Millisecond)
+	require.Equal(t, uint64(len(rec.payload)), dest.Info().OutboundBytes)
 }

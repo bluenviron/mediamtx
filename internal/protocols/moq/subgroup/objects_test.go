@@ -8,6 +8,7 @@ import (
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/subgroup"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
 
 var objectsCases = []struct {
@@ -37,7 +38,7 @@ var objectsCases = []struct {
 		enc: []byte{
 			0x00,       // object IDDelta = 0
 			0x03,       // properties length = 3
-			0x06,       // property type delta = 6 (Timestamp)
+			0x10,       // property type delta = 0x10 (Timestamp)
 			0x83, 0xe8, // Timestamp value = 1000
 			0x05,                         // payload length = 5
 			0x68, 0x65, 0x6c, 0x6c, 0x6f, // payload = "hello"
@@ -59,7 +60,7 @@ func TestObjectsRead(t *testing.T) {
 	for _, ca := range objectsCases {
 		t.Run(ca.name, func(t *testing.T) {
 			var objs subgroup.Objects
-			err := objs.Read(bytes.NewReader(ca.enc), &ca.header)
+			err := objs.Read(bytes.NewReader(ca.enc), &ca.header, version.Draft22)
 			require.NoError(t, err)
 			require.Equal(t, ca.dec, objs)
 		})
@@ -82,7 +83,7 @@ func TestObjectsReadErrors(t *testing.T) {
 	} {
 		t.Run(ca.name, func(t *testing.T) {
 			var objs subgroup.Objects
-			err := objs.Read(bytes.NewReader(ca.enc), &subgroup.Header{TrackAlias: 1})
+			err := objs.Read(bytes.NewReader(ca.enc), &subgroup.Header{TrackAlias: 1}, version.Draft22)
 			require.Error(t, err)
 		})
 	}
@@ -91,7 +92,9 @@ func TestObjectsReadErrors(t *testing.T) {
 func TestObjectsMarshal(t *testing.T) {
 	for _, ca := range objectsCases {
 		t.Run(ca.name, func(t *testing.T) {
-			require.Equal(t, ca.enc, ca.dec.Marshal(&ca.header))
+			marshaled1, err := ca.dec.Marshal(&ca.header, version.Draft22)
+			require.NoError(t, err)
+			require.Equal(t, ca.enc, marshaled1)
 		})
 	}
 }
@@ -105,7 +108,7 @@ func FuzzObjectsRead(f *testing.F) {
 		h := subgroup.Header{HasProperties: hasProperties, TrackAlias: 1}
 
 		var objs subgroup.Objects
-		err := objs.Read(bytes.NewReader(buf), &h)
+		err := objs.Read(bytes.NewReader(buf), &h, version.Draft22)
 		if err != nil {
 			return
 		}
@@ -116,6 +119,7 @@ func FuzzObjectsRead(f *testing.F) {
 			require.NotEmpty(t, obj.Payload)
 		}
 
-		objs.Marshal(&h)
+		_, err = objs.Marshal(&h, version.Draft22)
+		require.NoError(t, err)
 	})
 }

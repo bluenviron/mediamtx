@@ -34,7 +34,7 @@
 class MediaMTXMoQPublisher {
   static #RETRY_PAUSE = 2000;
 
-  static #MOQT_VERSION = "moqt-22";
+  static #MOQT_VERSION = "moqt-23";
 
   static #SETUP_TYPE = 0x2f00n;
   static #MSG_PUBLISH = 0x1dn;
@@ -233,17 +233,19 @@ class MediaMTXMoQPublisher {
     const tx = await this.#wt.createUnidirectionalStream();
     const w = tx.getWriter();
     await w.write(
-      MediaMTXMoQPublisher.#encodeVarint(MediaMTXMoQPublisher.#SETUP_TYPE),
+      MediaMTXMoQPublisher.#encodeControlMessage(
+        MediaMTXMoQPublisher.#SETUP_TYPE,
+        new Uint8Array(0),
+      ),
     );
-    await w.write(new Uint8Array([0x00, 0x00]));
     w.releaseLock();
 
     const rx = new MediaMTXMoQPublisher.#StreamReader(await this.#nextUni());
-    const t = await rx.readVarint();
-    if (t !== MediaMTXMoQPublisher.#SETUP_TYPE) {
-      throw new Error("unexpected setup type 0x" + t.toString(16));
+    const { type } = await rx.readControlMessage();
+    if (type !== MediaMTXMoQPublisher.#SETUP_TYPE) {
+      throw new Error("unexpected setup type 0x" + type.toString(16));
     }
-    await rx.readBytes(await rx.readU16());
+
     console.log("setup ok");
   }
 
@@ -257,8 +259,12 @@ class MediaMTXMoQPublisher {
         name: String(trackIdx),
         packaging: "loc",
         isLive: true,
+        role: "video",
         codec: this.#conf.videoCodec,
-        clockrate: 90000,
+        bitrate: Math.round(this.#conf.videoBitrate * 1000),
+        framerate: this.#conf.videoFramerate,
+        width: this.#conf.videoWidth,
+        height: this.#conf.videoHeight,
       });
       trackIdx++;
     }
@@ -270,14 +276,15 @@ class MediaMTXMoQPublisher {
         name: String(trackIdx),
         packaging: "loc",
         isLive: true,
+        role: "audio",
         codec: this.#conf.audioCodec,
-        clockrate: audioSettings.sampleRate || 48000,
+        bitrate: Math.round((this.#conf.audioBitrate || 128) * 1000),
         samplerate: audioSettings.sampleRate || 48000,
-        channels: audioSettings.channelCount || 1,
+        channelConfig: String(audioSettings.channelCount || 1),
       });
     }
 
-    return { version: 1, tracks };
+    return { version: "draft-02", tracks };
   }
 
   async #publishAllTracks() {
@@ -292,7 +299,12 @@ class MediaMTXMoQPublisher {
 
     await Promise.all(
       catalog.tracks.map((track, idx) =>
-        this.#publish(BigInt((idx + 1) * 2), track.name, BigInt(idx + 1)),
+        this.#publish(
+          BigInt((idx + 1) * 2),
+          track.name,
+          BigInt(idx + 1),
+          track.samplerate ?? 90000,
+        ),
       ),
     );
 
@@ -300,31 +312,31 @@ class MediaMTXMoQPublisher {
       this.#conf.onConnected();
     }
 
-    const promises = [];
-    let alias = 1n;
+    await Promise.all(
+      catalog.tracks.map((track, idx) => {
+        const trackAlias = BigInt(idx + 1);
+        let prom;
 
-    const videoTracks = this.#conf.stream.getVideoTracks();
-    if (videoTracks.length > 0) {
-      promises.push(this.#encodeVideo(videoTracks[0], alias));
-      alias++;
-    }
+        if (track.role === "video") {
+          const [videoTrack] = this.#conf.stream.getVideoTracks();
+          prom = this.#encodeVideo(videoTrack, trackAlias, track);
+        } else {
+          const [audioTrack] = this.#conf.stream.getAudioTracks();
+          prom = this.#encodeAudio(audioTrack, trackAlias, track);
+        }
 
-    const audioTracks = this.#conf.stream.getAudioTracks();
-    if (audioTracks.length > 0) {
-      promises.push(this.#encodeAudio(audioTracks[0], alias));
-      alias++;
-    }
-
-    await Promise.all(promises);
+        return prom;
+      }),
+    );
   }
 
-  async #publish(requestId, trackName, trackAlias) {
+  async #publish(requestId, trackName, trackAlias, timescale) {
     const bidi = await this.#wt.createBidirectionalStream();
     const w = bidi.writable.getWriter();
     const r = new MediaMTXMoQPublisher.#StreamReader(bidi.readable);
 
     await w.write(
-      MediaMTXMoQPublisher.#encodeMsg(
+      MediaMTXMoQPublisher.#encodeControlMessage(
         MediaMTXMoQPublisher.#MSG_PUBLISH,
         MediaMTXMoQPublisher.#concat(
           MediaMTXMoQPublisher.#encodeVarint(requestId),
@@ -334,13 +346,18 @@ class MediaMTXMoQPublisher {
           MediaMTXMoQPublisher.#encodeString(trackName),
           MediaMTXMoQPublisher.#encodeVarint(trackAlias),
           this.#encodeAuthParams(),
+          timescale === undefined
+            ? new Uint8Array(0)
+            : MediaMTXMoQPublisher.#concat(
+                MediaMTXMoQPublisher.#encodeVarint(0x08n), // Timescale
+                MediaMTXMoQPublisher.#encodeVarint(timescale),
+              ),
         ),
       ),
     );
     w.releaseLock();
 
-    const t = await r.readVarint();
-    const payload = await r.readBytes(await r.readU16());
+    const { type: t, payload } = await r.readControlMessage();
     switch (t) {
       case MediaMTXMoQPublisher.#MSG_REQUEST_ERROR:
         throw new Error(MediaMTXMoQPublisher.#requestErrorReason(payload));
@@ -349,12 +366,13 @@ class MediaMTXMoQPublisher {
       default:
         throw new Error("expected REQUEST_OK (0x7), got 0x" + t.toString(16));
     }
+
     console.log("REQUEST_OK for track", trackName);
   }
 
-  async #encodeVideo(mediaTrack, trackAlias) {
-    const isAvc = this.#conf.videoCodec.startsWith("avc3");
-    const isHvc = this.#conf.videoCodec.startsWith("hev1");
+  async #encodeVideo(mediaTrack, trackAlias, track) {
+    const isAvc = track.codec.startsWith("avc3");
+    const isHvc = track.codec.startsWith("hev1");
     const processor = new MediaStreamTrackProcessor({ track: mediaTrack });
     const frameReader = processor.readable.getReader();
 
@@ -418,15 +436,14 @@ class MediaMTXMoQPublisher {
       error: (err) => console.error(err.message),
     });
 
-    const videoConfig = {
-      codec: this.#conf.videoCodec,
-      bitrate: this.#conf.videoBitrate * 1000,
-      framerate: this.#conf.videoFramerate,
-      width: this.#conf.videoWidth,
-      height: this.#conf.videoHeight,
+    this.#videoEncoder.configure({
+      codec: track.codec,
+      bitrate: track.bitrate,
+      framerate: track.framerate,
+      width: track.width,
+      height: track.height,
       latencyMode: "realtime",
-    };
-    this.#videoEncoder.configure(videoConfig);
+    });
 
     let frameCount = 0n;
 
@@ -445,12 +462,10 @@ class MediaMTXMoQPublisher {
     }
   }
 
-  async #encodeAudio(mediaTrack, trackAlias) {
+  async #encodeAudio(mediaTrack, trackAlias, track) {
     const processor = new MediaStreamTrackProcessor({ track: mediaTrack });
     const frameReader = processor.readable.getReader();
-    const audioSettings = mediaTrack.getSettings();
-    const sampleRate = audioSettings.sampleRate || 48000;
-    const channelCount = audioSettings.channelCount || 1;
+    const { samplerate: sampleRate, channelConfig } = track;
 
     let groupId = 0n;
 
@@ -470,10 +485,10 @@ class MediaMTXMoQPublisher {
     });
 
     this.#audioEncoder.configure({
-      codec: this.#conf.audioCodec,
-      sampleRate: sampleRate,
-      numberOfChannels: channelCount,
-      bitrate: (this.#conf.audioBitrate || 128) * 1000,
+      codec: track.codec,
+      sampleRate,
+      numberOfChannels: Number(channelConfig),
+      bitrate: track.bitrate,
     });
 
     for (;;) {
@@ -508,11 +523,12 @@ class MediaMTXMoQPublisher {
   }
 
   async #writeData(trackAlias, groupId, timestamp, clockrate, payload) {
-    const tsType = MediaMTXMoQPublisher.#encodeVarint(0x06n);
-    const tsValue = MediaMTXMoQPublisher.#encodeVarint(
-      BigInt(Math.round((timestamp * clockrate) / 1000000)),
+    const kv = MediaMTXMoQPublisher.#concat(
+      MediaMTXMoQPublisher.#encodeVarint(0x10n), // Timestamp
+      MediaMTXMoQPublisher.#encodeVarint(
+        BigInt(Math.round((timestamp * clockrate) / 1000000)),
+      ),
     );
-    const kv = MediaMTXMoQPublisher.#concat(tsType, tsValue);
     const propsBlock = MediaMTXMoQPublisher.#concat(
       MediaMTXMoQPublisher.#encodeVarint(kv.length),
       kv,
@@ -537,29 +553,24 @@ class MediaMTXMoQPublisher {
     await w.close();
   }
 
+  static #varintSize(firstByte) {
+    let size = 1;
+    for (let mask = 0x80; (firstByte & mask) !== 0; mask >>= 1) {
+      size++;
+    }
+    return size;
+  }
+
   static #readVarintFromBytes(bytes, offset) {
-    const b = bytes[offset];
-    if ((b & 0x80) === 0) return { value: BigInt(b), size: 1 };
-    if ((b & 0xc0) === 0x80)
-      return { value: BigInt(((b & 0x3f) << 8) | bytes[offset + 1]), size: 2 };
-    if ((b & 0xe0) === 0xc0)
-      return {
-        value: BigInt(
-          ((b & 0x1f) << 16) | (bytes[offset + 1] << 8) | bytes[offset + 2],
-        ),
-        size: 3,
-      };
-    if ((b & 0xf0) === 0xe0)
-      return {
-        value: BigInt(
-          ((b & 0x0f) << 24) |
-            (bytes[offset + 1] << 16) |
-            (bytes[offset + 2] << 8) |
-            bytes[offset + 3],
-        ),
-        size: 4,
-      };
-    throw new Error("varint too long");
+    const size = MediaMTXMoQPublisher.#varintSize(bytes[offset]);
+    if (size > bytes.length - offset) {
+      throw new Error("truncated varint");
+    }
+    let value = BigInt(bytes[offset] & (0xff >> size));
+    for (let i = 1; i < size; i++) {
+      value = (value << 8n) | BigInt(bytes[offset + i]);
+    }
+    return { value, size };
   }
 
   static #requestErrorReason(payload) {
@@ -735,10 +746,10 @@ class MediaMTXMoQPublisher {
     return b;
   }
 
-  static #encodeMsg(type, payload) {
+  static #encodeControlMessage(type, payload) {
     return MediaMTXMoQPublisher.#concat(
       MediaMTXMoQPublisher.#encodeVarint(type),
-      new Uint8Array([(payload.length >> 8) & 0xff, payload.length & 0xff]),
+      MediaMTXMoQPublisher.#encodeVarint(payload.length),
       payload,
     );
   }
@@ -774,47 +785,15 @@ class MediaMTXMoQPublisher {
 
     async readVarint() {
       while (this.#buf.length < 1) await this.#fill();
-      const b = this.#buf[0];
-      let size;
-      if ((b & 0x80) === 0) {
-        size = 1;
-      } else if ((b & 0xc0) === 0x80) {
-        size = 2;
-      } else if ((b & 0xe0) === 0xc0) {
-        size = 3;
-      } else if ((b & 0xf0) === 0xe0) {
-        size = 4;
-      } else if ((b & 0xf8) === 0xf0) {
-        size = 5;
-      } else {
-        throw new Error("unsupported varint: 0x" + b.toString(16));
-      }
-      const d = await this.readBytes(size);
-      switch (size) {
-        case 1:
-          return BigInt(d[0]);
-        case 2:
-          return BigInt(((d[0] & 0x3f) << 8) | d[1]);
-        case 3:
-          return BigInt(((d[0] & 0x1f) << 16) | (d[1] << 8) | d[2]);
-        case 4:
-          return BigInt(
-            ((d[0] & 0x0f) << 24) | (d[1] << 16) | (d[2] << 8) | d[3],
-          );
-        case 5:
-          return (
-            (BigInt(d[0] & 0x07) << 32n) |
-            (BigInt(d[1]) << 24n) |
-            (BigInt(d[2]) << 16n) |
-            (BigInt(d[3]) << 8n) |
-            BigInt(d[4])
-          );
-      }
+      const size = MediaMTXMoQPublisher.#varintSize(this.#buf[0]);
+      const bytes = await this.readBytes(size);
+      return MediaMTXMoQPublisher.#readVarintFromBytes(bytes, 0).value;
     }
 
-    async readU16() {
-      const d = await this.readBytes(2);
-      return (d[0] << 8) | d[1];
+    async readControlMessage() {
+      const type = await this.readVarint();
+      const length = await this.readVarint();
+      return { type, payload: await this.readBytes(Number(length)) };
     }
   };
 }

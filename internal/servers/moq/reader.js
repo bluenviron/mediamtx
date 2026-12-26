@@ -33,7 +33,7 @@
 class MediaMTXMoQReader {
   static #RETRY_PAUSE = 2000;
 
-  static #MOQT_VERSION = "moqt-22";
+  static #MOQT_VERSION = "moqt-23";
 
   static #SETUP_TYPE = 0x2f00n;
   static #MSG_SUBSCRIBE = 0x03n;
@@ -46,8 +46,6 @@ class MediaMTXMoQReader {
   static #USE_VALUE = 3n;
 
   static #NAMESPACE = "stream";
-  static #VIDEO_REQUEST_ID = BigInt(10);
-  static #AUDIO_REQUEST_ID = BigInt(12);
 
   static #MAX_VIDEO_REORDERED_SUBGROUPS = 30;
   static #MAX_VIDEO_FRAMES_IN_DECODER = 10;
@@ -63,14 +61,17 @@ class MediaMTXMoQReader {
   #wt = null;
   #fingerprint = null;
   #catalog = null;
+  #trackTimescales = new Map();
   #uniStreamsQueue = [];
   #uniStreamsListeners = [];
   #videoTrack = null;
+  #videoTrackAlias = null;
   #videoParams = null;
   #videoCanvas = null;
   #videoDecoder = null;
   #videoReorderer = null;
   #audioTrack = null;
+  #audioTrackAlias = null;
   #audioCtx = null;
   #audioDecoder = null;
   #audioReorderer = null;
@@ -146,10 +147,13 @@ class MediaMTXMoQReader {
         w.reject(new Error("restarting"));
       }
       this.#uniStreamsListeners = [];
+      this.#trackTimescales.clear();
       this.#videoTrack = null;
+      this.#videoTrackAlias = null;
       this.#videoParams = null;
       this.#videoReorderer = null;
       this.#audioTrack = null;
+      this.#audioTrackAlias = null;
       this.#audioReorderer = null;
 
       this.#restartTimeout = window.setTimeout(
@@ -266,17 +270,19 @@ class MediaMTXMoQReader {
     const tx = await this.#wt.createUnidirectionalStream();
     const w = tx.getWriter();
     await w.write(
-      MediaMTXMoQReader.#encodeVarint(MediaMTXMoQReader.#SETUP_TYPE),
+      MediaMTXMoQReader.#encodeControlMessage(
+        MediaMTXMoQReader.#SETUP_TYPE,
+        new Uint8Array(0),
+      ),
     );
-    await w.write(new Uint8Array([0x00, 0x00]));
     w.releaseLock();
 
     const rx = new MediaMTXMoQReader.#StreamReader(await this.#nextUni());
-    const t = await rx.readVarint();
-    if (t !== MediaMTXMoQReader.#SETUP_TYPE) {
-      throw new Error("unexpected setup type 0x" + t.toString(16));
+    const { type } = await rx.readControlMessage();
+    if (type !== MediaMTXMoQReader.#SETUP_TYPE) {
+      throw new Error("unexpected setup type 0x" + type.toString(16));
     }
-    await rx.readBytes(await rx.readU16());
+
     console.log("setup ok");
   }
 
@@ -286,7 +292,7 @@ class MediaMTXMoQReader {
     const r = new MediaMTXMoQReader.#StreamReader(bidi.readable);
 
     await w.write(
-      MediaMTXMoQReader.#encodeMsg(
+      MediaMTXMoQReader.#encodeControlMessage(
         MediaMTXMoQReader.#MSG_SUBSCRIBE,
         MediaMTXMoQReader.#concat(
           MediaMTXMoQReader.#encodeVarint(0),
@@ -296,23 +302,33 @@ class MediaMTXMoQReader {
         ),
       ),
     );
-    w.releaseLock();
 
-    const t = await r.readVarint();
+    const { type: t, payload } = await r.readControlMessage();
     switch (t) {
-      case MediaMTXMoQReader.#MSG_REQUEST_ERROR: {
-        const errPayload = await r.readBytes(await r.readU16());
-        throw new Error(MediaMTXMoQReader.#requestErrorReason(errPayload));
-      }
+      case MediaMTXMoQReader.#MSG_REQUEST_ERROR:
+        throw new Error(MediaMTXMoQReader.#requestErrorReason(payload));
       case MediaMTXMoQReader.#MSG_SUBSCRIBE_OK:
         break;
       default:
         throw new Error("expected SUBSCRIBE_OK, got 0x" + t.toString(16));
     }
-    await r.readBytes(await r.readU16());
 
     const { data } = await this.#readSubGroup(await this.#nextUni());
-    this.#catalog = JSON.parse(new TextDecoder().decode(data));
+    const catalog = JSON.parse(new TextDecoder().decode(data));
+
+    if (catalog?.version !== "draft-02") {
+      throw new Error("unsupported catalog version: " + catalog?.version);
+    }
+
+    if (!Array.isArray(catalog.tracks)) {
+      throw new Error("catalog tracks are required");
+    }
+
+    this.#catalog = catalog;
+
+    await w.close();
+    w.releaseLock();
+    await r.drain();
 
     console.log("catalog:", this.#catalog);
   }
@@ -409,6 +425,71 @@ class MediaMTXMoQReader {
     return new TextDecoder().decode(payload.slice(off, off + Number(v.value)));
   }
 
+  static #readProperties(bytes, offset = 0) {
+    const properties = new Map();
+    let type = 0n;
+    while (offset < bytes.length) {
+      const delta = MediaMTXMoQReader.#readVarintFromBytes(bytes, offset);
+      offset += delta.size;
+      type += delta.value;
+      const value = MediaMTXMoQReader.#readVarintFromBytes(bytes, offset);
+      offset += value.size;
+      if ((type & 1n) === 0n) {
+        properties.set(type, value.value);
+      } else {
+        offset += Number(value.value);
+      }
+      if (offset > bytes.length) {
+        throw new Error("truncated property");
+      }
+    }
+    return properties;
+  }
+
+  static #parseSubscribeOk(payload) {
+    let offset = 0;
+    const read = () => {
+      const { value, size } = MediaMTXMoQReader.#readVarintFromBytes(
+        payload,
+        offset,
+      );
+      offset += size;
+      if (offset > payload.length) {
+        throw new Error("truncated SUBSCRIBE_OK");
+      }
+      return value;
+    };
+
+    const trackAlias = read();
+    const parameterCount = read();
+    let type = 0n;
+    for (let i = 0n; i < parameterCount; i++) {
+      type += read();
+      switch (type) {
+        case 0x08n: // Expires
+          read();
+          break;
+        case 0x09n: // Largest Object
+          read();
+          read();
+          break;
+        default:
+          throw new Error("unexpected SUBSCRIBE_OK parameter");
+      }
+    }
+
+    const trackProperties = MediaMTXMoQReader.#readProperties(payload, offset);
+    const timescale = trackProperties.get(0x08n);
+    if (timescale === undefined) {
+      throw new Error("timescale track property is required");
+    }
+    if (timescale === 0n) {
+      throw new Error("timescale must be positive");
+    }
+
+    return { trackAlias, timescale };
+  }
+
   async #readSubGroup(readable) {
     const r = new MediaMTXMoQReader.#StreamReader(readable);
     const streamType = await r.readVarint();
@@ -425,9 +506,13 @@ class MediaMTXMoQReader {
     const groupId = await r.readVarint();
 
     await r.readVarint(); // idDelta
+    let timestamp = null;
     if (withProps) {
       const propsLen = await r.readVarint();
-      if (propsLen > 0n) await r.readBytes(Number(propsLen));
+      const properties = MediaMTXMoQReader.#readProperties(
+        await r.readBytes(Number(propsLen)),
+      );
+      timestamp = properties.get(0x10n) ?? null;
     }
     const len = await r.readVarint();
     if (len === 0n) {
@@ -445,11 +530,12 @@ class MediaMTXMoQReader {
       throw new Error("end chunk has non-zero length");
     }
 
-    return { data, trackAlias, groupId };
+    return { data, trackAlias, groupId, timestamp };
   }
 
   async #subscribeAllTracks() {
     const promises = [];
+    let requestId = 2n;
 
     for (let i = 0; i < this.#catalog.tracks.length; i++) {
       const track = this.#catalog.tracks[i];
@@ -457,16 +543,14 @@ class MediaMTXMoQReader {
       if (/^(avc1|hev1|av01|vp09|vp8)/.test(track.codec)) {
         if (this.#videoTrack === null) {
           this.#videoTrack = track;
-          promises.push(
-            this.#subscribeTrack(MediaMTXMoQReader.#VIDEO_REQUEST_ID, track),
-          );
+          promises.push(this.#subscribeTrack(requestId, track));
+          requestId += 2n;
         }
       } else if (/^(opus|mp4a|flac|pcm)/.test(track.codec)) {
         if (this.#audioTrack === null) {
           this.#audioTrack = track;
-          promises.push(
-            this.#subscribeTrack(MediaMTXMoQReader.#AUDIO_REQUEST_ID, track),
-          );
+          promises.push(this.#subscribeTrack(requestId, track));
+          requestId += 2n;
         }
       } else {
         throw new Error("unsupported codec: " + track.codec);
@@ -480,13 +564,26 @@ class MediaMTXMoQReader {
     }
   }
 
+  #setDecoderDescription(config, track) {
+    if (track.initRef === undefined) {
+      return;
+    }
+    const entry = this.#catalog.initDataList?.find(
+      (item) => item.id === track.initRef,
+    );
+    if (entry === undefined || entry.type !== "inline") {
+      throw new Error("unsupported initialization reference: " + track.initRef);
+    }
+    config.description = MediaMTXMoQReader.#base64ToBuffer(entry.data);
+  }
+
   async #subscribeTrack(requestId, track) {
     const bidi = await this.#wt.createBidirectionalStream();
     const w = bidi.writable.getWriter();
     const r = new MediaMTXMoQReader.#StreamReader(bidi.readable);
 
     await w.write(
-      MediaMTXMoQReader.#encodeMsg(
+      MediaMTXMoQReader.#encodeControlMessage(
         MediaMTXMoQReader.#MSG_SUBSCRIBE,
         MediaMTXMoQReader.#concat(
           MediaMTXMoQReader.#encodeVarint(requestId),
@@ -498,13 +595,17 @@ class MediaMTXMoQReader {
     );
     w.releaseLock();
 
-    const t = await r.readVarint();
+    const { type: t, payload } = await r.readControlMessage();
     if (t !== MediaMTXMoQReader.#MSG_SUBSCRIBE_OK) {
       throw new Error("expected SUBSCRIBE_OK, got 0x" + t.toString(16));
     }
-    await r.readBytes(await r.readU16());
+    const { trackAlias, timescale } =
+      MediaMTXMoQReader.#parseSubscribeOk(payload);
 
-    if (requestId === MediaMTXMoQReader.#VIDEO_REQUEST_ID) {
+    this.#trackTimescales.set(trackAlias, timescale);
+
+    if (track === this.#videoTrack) {
+      this.#videoTrackAlias = trackAlias;
       this.#videoCanvas = document.createElement("canvas");
       this.#conf.videoElement.appendChild(this.#videoCanvas);
 
@@ -632,6 +733,7 @@ class MediaMTXMoQReader {
         codec: track.codec,
         optimizeForLatency: true,
       };
+      this.#setDecoderDescription(config, track);
 
       const supported = await VideoDecoder.isConfigSupported(config);
       if (!supported.supported) {
@@ -647,6 +749,7 @@ class MediaMTXMoQReader {
         MediaMTXMoQReader.#MAX_VIDEO_REORDERED_SUBGROUPS,
       );
     } else {
+      this.#audioTrackAlias = trackAlias;
       this.#audioCtx = new AudioContext();
 
       if (
@@ -711,14 +814,23 @@ class MediaMTXMoQReader {
         error: (err) => console.error(err.message),
       });
 
+      const channelCount = Number(track.channelConfig);
+      if (
+        typeof track.channelConfig !== "string" ||
+        !/^\d+$/.test(track.channelConfig) ||
+        !Number.isSafeInteger(channelCount) ||
+        channelCount < 1
+      ) {
+        throw new Error(
+          "unsupported audio channel configuration: " + track.channelConfig,
+        );
+      }
       const config = {
         codec: track.codec,
         sampleRate: track.samplerate,
-        numberOfChannels: track.channels,
+        numberOfChannels: channelCount,
       };
-      if (track.initData) {
-        config.description = MediaMTXMoQReader.#base64ToBuffer(track.initData);
-      }
+      this.#setDecoderDescription(config, track);
 
       this.#audioDecoder.configure(config);
 
@@ -738,27 +850,33 @@ class MediaMTXMoQReader {
   }
 
   async #onDataTrack(readable) {
-    const { data, trackAlias, groupId } = await this.#readSubGroup(readable);
-    if (data.length === 0) {
+    const { data, trackAlias, groupId, timestamp } =
+      await this.#readSubGroup(readable);
+    const timescale = this.#trackTimescales.get(trackAlias);
+    if (timescale === undefined) {
       return;
     }
+    if (timestamp === null) {
+      throw new Error("timestamp property is required");
+    }
+    const timestampUs = Number((timestamp * 1000000n) / timescale);
+    if (!Number.isSafeInteger(timestampUs)) {
+      throw new Error("timestamp out of range");
+    }
+    const subgroup = { data, groupId, timestamp: timestampUs };
 
-    if (trackAlias === MediaMTXMoQReader.#VIDEO_REQUEST_ID) {
-      const sgs = this.#videoReorderer.push(data, groupId);
-
-      for (const sg of sgs) {
-        this.#decodeVideo(sg.data);
+    if (trackAlias === this.#videoTrackAlias) {
+      for (const sg of this.#videoReorderer.push(subgroup)) {
+        this.#decodeVideo(sg.data, sg.timestamp);
       }
-    } else {
-      const sgs = this.#audioReorderer.push(data, groupId);
-
-      for (const sg of sgs) {
-        this.#decodeAudio(sg.data, sg.groupId);
+    } else if (trackAlias === this.#audioTrackAlias) {
+      for (const sg of this.#audioReorderer.push(subgroup)) {
+        this.#decodeAudio(sg.data, sg.timestamp);
       }
     }
   }
 
-  #decodeVideo(data) {
+  #decodeVideo(data, timestamp) {
     // this happens when the screen is off
     if (
       this.#videoDecoder.decodeQueueSize >=
@@ -829,13 +947,12 @@ class MediaMTXMoQReader {
       }
     }
 
-    const timestamp = performance.now() * 1000;
     this.#videoDecoder.decode(
       new EncodedVideoChunk({ type: "key", timestamp, data }),
     );
   }
 
-  #decodeAudio(data, groupId) {
+  #decodeAudio(data, timestamp) {
     // this happens when the screen is off
     if (
       this.#audioDecoder.decodeQueueSize >=
@@ -845,7 +962,6 @@ class MediaMTXMoQReader {
       return;
     }
 
-    const timestamp = Number(groupId);
     this.#audioDecoder.decode(
       new EncodedAudioChunk({ type: "key", timestamp, data }),
     );
@@ -1027,10 +1143,10 @@ class MediaMTXMoQReader {
     return b;
   }
 
-  static #encodeMsg(type, payload) {
+  static #encodeControlMessage(type, payload) {
     return MediaMTXMoQReader.#concat(
       MediaMTXMoQReader.#encodeVarint(type),
-      new Uint8Array([(payload.length >> 8) & 0xff, payload.length & 0xff]),
+      MediaMTXMoQReader.#encodeVarint(payload.length),
       payload,
     );
   }
@@ -1080,10 +1196,11 @@ class MediaMTXMoQReader {
       this.#maxReorderered = maxReorderered;
     }
 
-    push(data, groupId) {
+    push(subgroup) {
+      const { groupId } = subgroup;
       if (this.#curGroupId === null) {
         this.#curGroupId = groupId;
-        return [{ data, groupId }];
+        return [subgroup];
       } else if (groupId <= this.#curGroupId) {
         console.log("skipping out-of-order subgroup");
       } else if (
@@ -1091,9 +1208,9 @@ class MediaMTXMoQReader {
         this.#pending.size === 0
       ) {
         this.#curGroupId = groupId;
-        return [{ data, groupId }];
+        return [subgroup];
       } else {
-        this.#pending.set(groupId, data);
+        this.#pending.set(groupId, subgroup);
 
         const diff = groupId - this.#curGroupId;
 
@@ -1122,7 +1239,7 @@ class MediaMTXMoQReader {
       for (let i = this.#curGroupId + 1n; i <= maxGroupId; i++) {
         const d = this.#pending.get(i);
         if (d !== undefined) {
-          out.push({ data: d, groupId: i });
+          out.push(d);
           this.#pending.delete(i);
         }
       }
@@ -1131,7 +1248,7 @@ class MediaMTXMoQReader {
         const next = this.#pending.get(this.#curGroupId + 1n);
         if (next === undefined) break;
         this.#curGroupId += 1n;
-        out.push({ data: next, groupId: this.#curGroupId });
+        out.push(next);
         this.#pending.delete(this.#curGroupId);
       }
       return out;
@@ -1253,9 +1370,21 @@ class MediaMTXMoQReader {
       }
     }
 
-    async readU16() {
-      const d = await this.readBytes(2);
-      return (d[0] << 8) | d[1];
+    async readControlMessage() {
+      const type = await this.readVarint();
+      const length = await this.readVarint();
+      return { type, payload: await this.readBytes(Number(length)) };
+    }
+
+    async drain() {
+      this.#buf = new Uint8Array(0);
+      for (;;) {
+        const { done } = await this.#reader.read();
+        if (done) {
+          this.#reader.releaseLock();
+          return;
+        }
+      }
     }
   };
 }

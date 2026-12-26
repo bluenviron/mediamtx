@@ -3,6 +3,7 @@ package rtmp
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"net/url"
 	"sync"
@@ -23,7 +24,9 @@ import (
 )
 
 func fourCCToString(c message.FourCC) string {
-	return string([]byte{byte(c >> 24), byte(c >> 16), byte(c >> 8), byte(c)})
+	var buf [4]byte
+	binary.BigEndian.PutUint32(buf[:], uint32(c))
+	return string(buf[:])
 }
 
 func fourCCList(desc *description.Session) amf0.StrictArray {
@@ -142,16 +145,6 @@ func (d *Dest) Run(ctx context.Context) error {
 }
 
 func (d *Dest) runInner(conn *gortmplib.Client, terminate <-chan struct{}) error {
-	d.mutex.Lock()
-	d.client = conn
-	d.mutex.Unlock()
-
-	defer func() {
-		d.mutex.Lock()
-		d.client = nil
-		d.mutex.Unlock()
-	}()
-
 	r := &stream.Reader{Parent: d}
 	outDesc := d.Stream.OutDescCopy()
 
@@ -171,6 +164,16 @@ func (d *Dest) runInner(conn *gortmplib.Client, terminate <-chan struct{}) error
 
 	d.Stream.AddReader(r)
 	defer d.Stream.RemoveReader(r)
+
+	d.mutex.Lock()
+	d.client = conn
+	d.mutex.Unlock()
+
+	defer func() {
+		d.mutex.Lock()
+		d.client = nil
+		d.mutex.Unlock()
+	}()
 
 	writerErr := make(chan error, 1)
 	go func() {

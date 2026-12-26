@@ -1,7 +1,6 @@
 package moq_test
 
 import (
-	"math"
 	"testing"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
@@ -11,27 +10,32 @@ import (
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/catalog"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
 )
 
 func TestToStream(t *testing.T) {
 	cat := &catalog.Catalog{
 		Tracks: []catalog.Track{
-			{Codec: "av01.0.04M.08"},
-			{Codec: "vp09.00.10.08"},
-			{Codec: "vp8"},
-			{Codec: "hev1.1.6.L93.B0"},
-			{Codec: "hvc1.1.6.L93.B0"},
-			{Codec: "avc3.640028"},
-			{Codec: "avc1.640028"},
-			{Codec: "opus"},
-			{Codec: "mp4a.40.2", Samplerate: 44100, Channels: 2},
-			{Codec: "mp4a.40.2", Samplerate: 48000, Channels: 8},
-			{Codec: "mp4a.40.2", Samplerate: 48000, Channels: 7},
+			{Name: "av1", Codec: "av01.0.04M.08"},
+			{Name: "vp9", Codec: "vp09.00.10.08"},
+			{Name: "vp8", Codec: "vp8"},
+			{Name: "hev1", Codec: "hev1.1.6.L93.B0"},
+			{Name: "hvc1", Codec: "hvc1.1.6.L93.B0"},
+			{Name: "avc3", Codec: "avc3.640028"},
+			{Name: "avc1", Codec: "avc1.640028"},
+			{Name: "opus", Codec: "opus", ChannelConfig: "2"},
+			{Name: "aac-stereo", Codec: "mp4a.40.2", Samplerate: 44100, ChannelConfig: "2"},
+			{Name: "aac-8", Codec: "mp4a.40.2", Samplerate: 48000, ChannelConfig: "8"},
+			{Name: "aac-7", Codec: "mp4a.40.2", Samplerate: 48000, ChannelConfig: "7"},
 		},
 	}
 
-	medias, _, err := moq.ToStream(cat, nil)
+	medias, trackFuncs, err := moq.ToStream(cat, nil)
 	require.NoError(t, err)
+	require.Len(t, trackFuncs, len(cat.Tracks))
+	for _, track := range cat.Tracks {
+		require.NotNil(t, trackFuncs[track.Name])
+	}
 
 	require.Equal(t, []*description.Media{
 		{
@@ -110,19 +114,22 @@ func TestToStream(t *testing.T) {
 		},
 	}, medias)
 
+	medias[9].Formats[0].(*format.MPEG4Audio).Config.FrameLengthFlag = true
 	cat, _, err = moq.FromStream(&description.Session{Medias: medias[9:10]})
 	require.NoError(t, err)
-	require.Equal(t, 8, cat.Tracks[0].Channels)
+	require.Equal(t, "8", cat.Tracks[0].ChannelConfig)
 
 	medias, _, err = moq.ToStream(cat, nil)
 	require.NoError(t, err)
-	require.Equal(t, uint8(7), medias[0].Formats[0].(*format.MPEG4Audio).Config.ChannelConfig)
+	config := medias[0].Formats[0].(*format.MPEG4Audio).Config
+	require.Equal(t, uint8(7), config.ChannelConfig)
+	require.True(t, config.FrameLengthFlag)
 }
 
 func TestToStreamRejectsInvalidAACSampleRate(t *testing.T) {
 	for _, rate := range []int{-1, 0, 1 << 24} {
 		cat := &catalog.Catalog{
-			Tracks: []catalog.Track{{Codec: "mp4a.40.2", Samplerate: rate, Channels: 2}},
+			Tracks: []catalog.Track{{Codec: "mp4a.40.2", Samplerate: rate, ChannelConfig: "2"}},
 		}
 		medias, writeFuncs, err := moq.ToStream(cat, nil)
 		require.ErrorContains(t, err, "invalid AAC sample rate")
@@ -136,13 +143,29 @@ func TestToStreamRejectsOutOfRangeChannelCount(t *testing.T) {
 		name  string
 		track catalog.Track
 	}{
-		{"opus negative", catalog.Track{Codec: "opus", Channels: -1}},
-		{"aac negative", catalog.Track{Codec: "mp4a.40.2", Samplerate: 48000, Channels: -1}},
-		{"aac overflow", catalog.Track{Codec: "mp4a.40.2", Samplerate: 48000, Channels: math.MaxUint8 + 1}},
+		{"opus negative", catalog.Track{Codec: "opus", ChannelConfig: "-1"}},
+		{"aac negative", catalog.Track{Codec: "mp4a.40.2", Samplerate: 48000, ChannelConfig: "-1"}},
+		{"aac overflow", catalog.Track{Codec: "mp4a.40.2", Samplerate: 48000, ChannelConfig: "256"}},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
 			_, _, err := moq.ToStream(&catalog.Catalog{Tracks: []catalog.Track{ca.track}}, nil)
 			require.ErrorContains(t, err, "channel count")
 		})
 	}
+}
+
+func TestBindSubGroupWriterRequiresPositiveTimescale(t *testing.T) {
+	cat := &catalog.Catalog{
+		Tracks: []catalog.Track{{Name: "audio", Codec: "opus", ChannelConfig: "1"}},
+	}
+	_, bindWriters, err := moq.ToStream(cat, nil)
+	require.NoError(t, err)
+
+	writer, err := bindWriters["audio"](nil)
+	require.ErrorContains(t, err, "timescale track property is required")
+	require.Nil(t, writer)
+
+	writer, err = bindWriters["audio"](property.Properties{new(property.Timescale(0))})
+	require.ErrorContains(t, err, "timescale must be positive")
+	require.Nil(t, writer)
 }

@@ -2,49 +2,60 @@
 
 There are several installation methods available:
 
-- [Standalone binary](#standalone-binary): use this if you are running Windows, macOS or you just want to try out _MediaMTX_.
-- [Docker container](#docker-container): use this to run _MediaMTX_ in an isolated and deterministic way. This is recommended for Linux and most production environments.
+- [Docker container](#docker-container): use this to run _MediaMTX_ in an isolated and deterministic way. This is recommended for most environments.
+- [Ubuntu/Debian package](#ubuntudebian-package): use this if you are running Ubuntu or Debian and you want to install _MediaMTX_ uncontainerized.
+- [Standalone binary](#standalone-binary): use this if you want a portable and standalone executable or you are running Windows or macOS.
 - [Arch Linux package](#arch-linux-package): use this if you are running Arch Linux and want to run the server outside a container.
 - [FreeBSD package](#freebsd-package): use this if you are running FreeBSD and want to run the server outside a container.
 
-## Standalone binary
-
-Visit the [Releases page](https://github.com/bluenviron/mediamtx/releases) on GitHub, download and extract a standalone binary that corresponds to your operating system and architecture (example: `mediamtx_{version_tag}_linux_amd64.tar.gz`).
-
-Then start the server by double clicking on `mediamtx` (`mediamtx.exe` on Windows) or writing in the terminal:
-
-```sh
-./mediamtx
-```
-
-Standalone binaries are provided for Linux (amd64, arm64, armv7, armv6), Windows (amd64) and macOS / Darwin (amd64, arm64). If you need a binary for a different operating system or architecture, you can [compile the server from source](../7-misc/1-compile.md).
-
 ## Docker container
 
-Download and launch the `bluenviron/mediamtx:1` image with the following environment variables and ports:
+Download the configuration file `mediamtx.yml` and launch the `bluenviron/mediamtx:1` image:
 
 ```sh
+mkdir mediamtx-conf
+wget https://raw.githubusercontent.com/bluenviron/mediamtx/{version_tag}/mediamtx.yml -O mediamtx-conf/mediamtx.yml
 docker run --rm -it \
--e MTX_RTSPTRANSPORTS=tcp \
--e MTX_WEBRTCADDITIONALHOSTS=192.168.x.x \
 -p 8554:8554 \
 -p 1935:1935 \
 -p 8888:8888 \
 -p 8889:8889 \
 -p 8892:8892 \
+-p 8050:8050 \
 -p 8890:8890/udp \
 -p 8189:8189/udp \
 -p 8892:8892/udp \
 -p 8893:8893/udp \
+-p 8050:8050/udp \
+-v ./mediamtx-conf:/etc/mediamtx \
+-w /etc/mediamtx \
 bluenviron/mediamtx:1
 ```
 
-Fill the `MTX_WEBRTCADDITIONALHOSTS` environment variable with the IP that will be used to connect to the server.
+In `mediamtx.yml`, fill `webrtcAdditionalHosts` with the IP that will be used to connect to the server.
 
-The `MTX_RTSPTRANSPORTS=tcp` environment variable is meant to disable the UDP transport protocol of the RTSP server (which requires the real IP address and port of incoming UDP packets, that are sometimes replaced by the Docker network stack). If you want to use it, you need to bypass the Docker network stack through the `--network=host` flag (which is not compatible with Windows, macOS and Kubernetes):
+In `mediamtx.yml` set `rtspTransports` to `[tcp]`. This is meant to disable the UDP transport protocol of the RTSP server (which requires the real IP address and port of incoming UDP packets, that are sometimes replaced by the Docker network stack). If you want to use the UDP transport protocol, you need to bypass the Docker network stack through the `--network=host` flag (which is not compatible with Windows, macOS and Kubernetes):
 
 ```sh
-docker run --rm -it --network=host bluenviron/mediamtx:1
+docker run --rm -it \
+--network=host \
+bluenviron/mediamtx:1
+```
+
+It is strongly advised to replace default users with a secure user/password pair in `mediamtx.yml`:
+
+```yml
+authInternalUsers:
+  - user: <replace-with-a-user>
+    pass: <replace-with-a-pass>
+    permissions:
+      - action: publish
+      - action: read
+      - action: playback
+      - action: ui
+      - action: api
+      - action: metrics
+      - action: pprof
 ```
 
 Docker images are all based on Linux and provided for the amd64, arm64 and armv7 architectures. If you need an image for a different architecture, you can [compile it from source](../7-misc/1-compile.md).
@@ -82,6 +93,56 @@ And then build it:
 
 ```sh
 docker build . -t my-mediamtx
+```
+
+## Ubuntu/Debian package
+
+Visit the [Releases page](https://github.com/bluenviron/mediamtx/releases) on GitHub, download ad install the `.deb` package corresponding to your architecture.
+
+You also need to configure a _MediaMTX_ user/password pair in the configuration file `/etc/mediamtx/mediamtx.yml`:
+
+```yml
+authInternalUsers:
+  - user: <replace-with-a-user>
+    pass: <replace-with-a-pass>
+    permissions:
+      - action: publish
+      - action: read
+      - action: playback
+      - action: ui
+      - action: api
+      - action: metrics
+      - action: pprof
+```
+
+When _MediaMTX_ is installed as a DEB package, it can access to the `/var/lib/mediamtx` folder only. Every file that it needs to read or write, including certificates and recordings, must be in that folder.
+
+## Standalone binary
+
+Visit the [Releases page](https://github.com/bluenviron/mediamtx/releases) on GitHub, download and extract a standalone binary that corresponds to your operating system and architecture (example: `mediamtx_{version_tag}_linux_amd64.tar.gz`).
+
+Then start the server by double clicking on `mediamtx` (`mediamtx.exe` on Windows) or writing in the terminal:
+
+```sh
+./mediamtx
+```
+
+Standalone binaries are provided for Linux (amd64, arm64, armv7, armv6), Windows (amd64) and macOS / Darwin (amd64, arm64). If you need a binary for a different operating system or architecture, you can [compile the server from source](../7-misc/1-compile.md).
+
+It is strongly advised to replace default users with a secure user/password pair in `mediamtx.yml`:
+
+```yml
+authInternalUsers:
+  - user: <replace-with-a-user>
+    pass: <replace-with-a-pass>
+    permissions:
+      - action: publish
+      - action: read
+      - action: playback
+      - action: ui
+      - action: api
+      - action: metrics
+      - action: pprof
 ```
 
 ## Arch Linux package

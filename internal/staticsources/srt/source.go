@@ -21,7 +21,6 @@ import (
 type parent interface {
 	logger.Writer
 	SetReady(req defs.PathSourceStaticSetReadyReq) defs.PathSourceStaticSetReadyRes
-	SetNotReady(req defs.PathSourceStaticSetNotReadyReq)
 }
 
 // Source is a SRT static source.
@@ -207,8 +206,6 @@ func (s *Source) runReader(sconn srt.Conn) error {
 	if res.Err != nil {
 		return res.Err
 	}
-
-	defer s.Parent.SetNotReady(defs.PathSourceStaticSetNotReadyReq{})
 
 	subStream = res.SubStream
 

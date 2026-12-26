@@ -17,6 +17,7 @@ const (
 	AuthActionAPI      AuthAction = "api"
 	AuthActionMetrics  AuthAction = "metrics"
 	AuthActionPprof    AuthAction = "pprof"
+	AuthActionUI       AuthAction = "ui"
 )
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -32,7 +33,8 @@ func (d *AuthAction) UnmarshalJSON(b []byte) error {
 		string(AuthActionPlayback),
 		string(AuthActionAPI),
 		string(AuthActionMetrics),
-		string(AuthActionPprof):
+		string(AuthActionPprof),
+		string(AuthActionUI):
 		*d = AuthAction(in)
 
 	default:

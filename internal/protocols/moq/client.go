@@ -106,6 +106,8 @@ func dialQUIC(
 
 	version, ok := version.Parse(qconn.ConnectionState().TLS.NegotiatedProtocol)
 	if !ok {
+		// client cannot reliably sent out close codes due to a race condition
+		// in the underlying QUIC/WebTransport library. send always 0 out for the momemnt.
 		qconn.CloseWithError(0, "") //nolint:errcheck
 		return nil, 0, fmt.Errorf("unsupported MoQ version: %s", qconn.ConnectionState().TLS.NegotiatedProtocol)
 	}
@@ -165,9 +167,13 @@ func dialWebTransport(
 	return session, transport, res.Body, version, nil
 }
 
+// OnSubGroupFunc is called for each incoming subgroup.
+type OnSubGroupFunc func(ctx context.Context, h subgroup.Header, objs subgroup.Objects) error
+
+// OnSubscribeOkFunc is called after SubscribeOk is received.
+type OnSubscribeOkFunc func(trackProps property.Properties) (OnSubGroupFunc, error)
+
 // Client is a MoQ client.
-//
-// Subscribe, Publish and Close must not be called concurrently.
 type Client struct {
 	URL               *url.URL
 	Transport         conf.MoQTransport
@@ -178,16 +184,16 @@ type Client struct {
 	UDPMaxPayloadSize int
 	Log               logger.Writer
 
-	conn            *conn.Conn
-	nextRequestID   uint64
-	acceptorStarted bool
-	ctx             context.Context
-	ctxCancel       context.CancelFunc
-	errGroup        *errgroup.Group
-	errGroupCtx     context.Context
+	conn          *conn.Conn
+	nextRequestID uint64
+	ctx           context.Context
+	ctxCancel     context.CancelFunc
+	errGroup      *errgroup.Group
+	errGroupCtx   context.Context
 
-	tracksMutex sync.RWMutex
-	tracks      map[uint64]func(ctx context.Context, h subgroup.Header, objs subgroup.Objects) error
+	tracksMutex     sync.RWMutex
+	onSubGroups     map[uint64]OnSubGroupFunc
+	acceptorStarted bool
 }
 
 // RemoteAddr returns the remote address of the connection.
@@ -249,102 +255,86 @@ func (c *Client) Initialize(ctx context.Context) error {
 	c.ctx, c.ctxCancel = context.WithCancel(context.Background())
 	c.errGroup, c.errGroupCtx = errgroup.WithContext(c.ctx)
 
-	err := c.performSetup(ctx, expectedSetupPath(transport, c.URL))
-	if err != nil {
-		c.ctxCancel()
-		c.conn.CloseWithError(0, "")
-		c.conn = nil
-		return err
-	}
-
-	// clients use even request IDs, starting at 0.
-	c.nextRequestID = 0
-	c.tracks = make(map[uint64]func(ctx context.Context, h subgroup.Header, objs subgroup.Objects) error)
-
 	c.errGroup.Go(func() error {
 		<-c.errGroupCtx.Done()
 		c.conn.CloseWithError(0, "")
 		return errors.New("terminated")
 	})
 
+	err := c.writeReadSetup(ctx, expectedSetupPath(transport, c.URL))
+	if err != nil {
+		c.ctxCancel()
+		c.errGroup.Wait() //nolint:errcheck
+		c.conn = nil
+		return err
+	}
+
+	c.nextRequestID = 0
+	c.onSubGroups = make(map[uint64]OnSubGroupFunc)
+
 	return nil
 }
 
 // Close closes the Client and waits for it to return.
 // This can be called only after Initialize() succeeds.
+// Subscribe, Publish and Close can not not be called concurrently.
 func (c *Client) Close() {
 	c.ctxCancel()
 	c.Wait() //nolint:errcheck
 }
 
-func (c *Client) performSetup(ctx context.Context, path string) error {
-	if c.conn.Version == version.Draft16 {
-		bidiStream, err := c.conn.OpenStreamSync(ctx)
-		if err != nil {
-			return err
-		}
-
-		bidiStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
-		err = bidiStream.WriteMessage(&controlmessage.ClientSetup{Path: path})
-		if err != nil {
-			return err
-		}
-
-		bidiStream.SetReadDeadline(time.Now().Add(c.ReadTimeout)) //nolint:errcheck
-		msg, err := bidiStream.ReadMessage()
-		if err != nil {
-			return err
-		}
-
-		if _, ok := msg.(*controlmessage.ServerSetup); !ok {
-			return fmt.Errorf("unexpected setup response: %T", msg)
-		}
-
-		// keep the SETUP stream open
-		c.errGroup.Go(func() error {
-			bidiStream.SetReadDeadline(time.Time{}) //nolint:errcheck
-			bidiStream.Drain()                      //nolint:errcheck
-			return fmt.Errorf("SETUP stream closed")
-		})
-
-		return nil
-	}
-
-	clientStream, err := c.conn.OpenUniStreamSync(ctx)
+func (c *Client) writeReadSetup(ctx context.Context, path string) error {
+	openCtx, cancel := context.WithTimeout(ctx, c.WriteTimeout)
+	outboundStream, err := c.conn.OpenUniStreamSync(openCtx)
+	cancel()
 	if err != nil {
 		return err
 	}
 
-	payload := controlmessage.Setup{}
-	if path != "" {
-		payload.Path = path
+	payload := controlmessage.Setup{Path: path}
+	if c.conn.IsQUIC() {
+		payload.Authority = c.URL.Host
 	}
 
-	clientStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
-	err = clientStream.WriteMessage(&payload)
+	outboundStream.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
+	err = outboundStream.WriteMessage(&payload)
 	if err != nil {
 		return err
 	}
 
-	serverStream, err := c.conn.AcceptUniStream(ctx)
+	c.errGroup.Go(func() error {
+		select {
+		case <-outboundStream.Context().Done():
+			return fmt.Errorf("outbound SETUP stream closed")
+		case <-c.errGroupCtx.Done():
+			return fmt.Errorf("terminated")
+		}
+	})
+
+	inboundStream, err := c.conn.AcceptUniStream(ctx)
 	if err != nil {
 		return err
 	}
 
-	serverStream.SetReadDeadline(time.Now().Add(c.ReadTimeout)) //nolint:errcheck
-	msg, err := serverStream.ReadMessage()
+	inboundStream.SetReadDeadline(time.Now().Add(c.ReadTimeout)) //nolint:errcheck
+	msg, err := inboundStream.ReadMessage()
 	if err != nil {
 		return err
 	}
-	if _, ok := msg.(*controlmessage.Setup); !ok {
+
+	setup, ok := msg.(*controlmessage.Setup)
+	if !ok {
 		return fmt.Errorf("unexpected setup response: %T", msg)
 	}
 
-	// keep the SETUP stream open
+	if setup.Path != "" || setup.Authority != "" {
+		return fmt.Errorf("server sent PATH or AUTHORITY in SETUP")
+	}
+
 	c.errGroup.Go(func() error {
-		serverStream.SetReadDeadline(time.Time{}) //nolint:errcheck
-		serverStream.Drain()                      //nolint:errcheck
-		return fmt.Errorf("SETUP stream closed")
+		inboundStream.SetReadDeadline(time.Time{}) //nolint:errcheck
+		inboundStream.Drain()                      //nolint:errcheck
+		return fmt.Errorf("inbound SETUP stream closed")
 	})
 
 	return nil
@@ -376,7 +366,7 @@ func (c *Client) handleUniStream(uni *conn.IncomingUniStream) error {
 	}
 
 	c.tracksMutex.RLock()
-	onSubGroup := c.tracks[h.TrackAlias]
+	onSubGroup := c.onSubGroups[h.TrackAlias]
 	c.tracksMutex.RUnlock()
 
 	if onSubGroup == nil {
@@ -397,10 +387,11 @@ func (c *Client) handleUniStream(uni *conn.IncomingUniStream) error {
 }
 
 // Subscribe sends a SUBSCRIBE request.
+// Subscribe, Publish and Close can not not be called concurrently.
 func (c *Client) Subscribe(
 	ctx context.Context,
 	trackName string,
-	onSubGroup func(ctx context.Context, h subgroup.Header, objs subgroup.Objects) error,
+	onSubscribeOk OnSubscribeOkFunc,
 ) error {
 	requestID := c.nextRequestID
 	c.nextRequestID += 2
@@ -439,7 +430,14 @@ func (c *Client) Subscribe(
 
 	switch msg := msg.(type) {
 	case *controlmessage.SubscribeOk:
-		c.tracks[msg.TrackAlias] = onSubGroup
+		onSubGroup, err2 := onSubscribeOk(msg.TrackProperties)
+		if err2 != nil {
+			bidi.Close() //nolint:errcheck
+			return err2
+		}
+
+		c.onSubGroups[msg.TrackAlias] = onSubGroup
+
 		if !c.acceptorStarted {
 			c.acceptorStarted = true
 
@@ -459,6 +457,12 @@ func (c *Client) Subscribe(
 
 	case *controlmessage.RequestError:
 		bidi.Close() //nolint:errcheck
+		if msg.Code == controlmessage.RequestErrorCodeUnsupportedExtension {
+			if msg.Reason == "" {
+				return errors.New("subscribe failed: unsupported track properties")
+			}
+			return fmt.Errorf("subscribe failed: unsupported track properties: %s", msg.Reason)
+		}
 		return fmt.Errorf("subscribe failed: %s", msg.Reason)
 
 	default:
@@ -468,11 +472,12 @@ func (c *Client) Subscribe(
 }
 
 // Publish sends a PUBLISH request.
+// Subscribe, Publish and Close can not not be called concurrently.
 func (c *Client) Publish(
 	ctx context.Context,
 	trackName string,
 	trackAlias uint64,
-	trackProperties property.Properties,
+	timescale *int,
 ) error {
 	bidi, err := c.conn.OpenStreamSync(ctx)
 	if err != nil {
@@ -488,14 +493,19 @@ func (c *Client) Publish(
 	requestID := c.nextRequestID
 	c.nextRequestID += 2
 
+	publish := &controlmessage.Publish{
+		RequestID:  requestID,
+		TrackName:  trackName,
+		TrackAlias: trackAlias,
+		Parameters: params,
+	}
+
+	if timescale != nil {
+		publish.TrackProperties = property.Properties{new(property.Timescale(*timescale))}
+	}
+
 	bidi.SetWriteDeadline(time.Now().Add(c.WriteTimeout)) //nolint:errcheck
-	err = bidi.WriteMessage(&controlmessage.Publish{
-		RequestID:       requestID,
-		TrackName:       trackName,
-		TrackAlias:      trackAlias,
-		Parameters:      params,
-		TrackProperties: trackProperties,
-	})
+	err = bidi.WriteMessage(publish)
 	if err != nil {
 		bidi.Close() //nolint:errcheck
 		return err
@@ -521,6 +531,12 @@ func (c *Client) Publish(
 
 	case *controlmessage.RequestError:
 		bidi.Close() //nolint:errcheck
+		if msg.Code == controlmessage.RequestErrorCodeUnsupportedExtension {
+			if msg.Reason == "" {
+				return errors.New("publish failed: unsupported track properties")
+			}
+			return fmt.Errorf("publish failed: unsupported track properties: %s", msg.Reason)
+		}
 		return fmt.Errorf("publish failed: %s", msg.Reason)
 
 	default:

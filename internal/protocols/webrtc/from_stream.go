@@ -2,6 +2,7 @@ package webrtc
 
 import (
 	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"slices"
@@ -32,7 +33,7 @@ const (
 	webrtcMinPayloadMaxSize     = 100
 	rtpHeaderSize               = 12
 	srtpAuthTagSize             = 16 // AEAD_AES_128_GCM; AES128_CM_HMAC_SHA1_80 uses 10
-	rtpHeaderExtensionsSize     = 8  // TWCC extension: 4 (profile + length) + 4 (id/len + sequence number + padding)
+	rtpHeaderExtensionsSize     = 20 // 4 (profile + length) + 4 (TWCC) + 10 (abs-capture-time) + 2 (padding)
 	audioPTSDriftTolerance      = 500 * time.Millisecond
 	seiUserDataUnregistered     = 5
 )
@@ -63,7 +64,7 @@ func randUint32() (uint32, error) {
 	if err != nil {
 		return 0, err
 	}
-	return uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3]), nil
+	return binary.BigEndian.Uint32(b[:]), nil
 }
 
 func multiplyAndDivide2(v, m, d time.Duration) time.Duration {

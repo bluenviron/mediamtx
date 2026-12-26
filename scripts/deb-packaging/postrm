@@ -1,0 +1,33 @@
+#!/bin/sh -eu
+
+if [ -x /usr/bin/deb-systemd-helper ]; then
+    case "$1" in
+        remove)
+            deb-systemd-helper mask mediamtx.service >/dev/null || true
+            ;;
+        purge)
+            deb-systemd-helper purge mediamtx.service >/dev/null || true
+            deb-systemd-helper unmask mediamtx.service >/dev/null || true
+            ;;
+    esac
+fi
+
+if [ "$1" = purge ] && command -v userdel >/dev/null && command -v groupdel >/dev/null; then
+    uid=$(getent -s files passwd mediamtx | cut -d: -f3)
+    if [ -n "$uid" ]; then
+        state=/var/lib/mediamtx
+        if [ -d "$state" ] && [ ! -L "$state" ] && [ "$(stat -c %u "$state")" = "$uid" ]; then
+            chmod 0700 "$state"
+            chown root:root "$state"
+        fi
+        userdel mediamtx
+    fi
+
+    if getent -s files group mediamtx >/dev/null; then
+        groupdel mediamtx
+    fi
+fi
+
+if [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload >/dev/null || true
+fi

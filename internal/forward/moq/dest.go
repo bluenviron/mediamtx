@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -34,19 +35,12 @@ type Dest struct {
 	mutex         sync.RWMutex
 	client        *protomoq.Client
 	transport     string
-	outboundBytes uint64
+	outboundBytes *atomic.Uint64
 }
 
 // Log implements logger.Writer.
 func (d *Dest) Log(level logger.Level, format string, args ...any) {
 	d.Parent.Log(level, format, args...)
-}
-
-func (d *Dest) addOutboundBytes(n int) {
-	d.mutex.Lock()
-	defer d.mutex.Unlock()
-
-	d.outboundBytes += uint64(n)
 }
 
 // Info returns runtime information.
@@ -58,12 +52,14 @@ func (d *Dest) Info() defs.ForwardDestInfo {
 		return defs.ForwardDestInfo{}
 	}
 
+	outboundBytes := d.outboundBytes.Load()
+
 	info := defs.ForwardDestInfo{
-		OutboundBytes: d.outboundBytes,
+		OutboundBytes: outboundBytes,
 		TypeSpecific: &defs.APIForwardDestTypeSpecificMoQ{
 			RemoteAddr:    d.client.RemoteAddr().String(),
 			Transport:     d.transport,
-			OutboundBytes: d.outboundBytes,
+			OutboundBytes: outboundBytes,
 		},
 	}
 
@@ -97,19 +93,6 @@ func (d *Dest) Run(ctx context.Context) error {
 	}
 	defer client.Close() //nolint:errcheck
 
-	d.mutex.Lock()
-	d.client = client
-	d.transport = string(transport)
-	d.mutex.Unlock()
-
-	defer func() {
-		d.mutex.Lock()
-		d.client = nil
-		d.transport = ""
-		d.outboundBytes = 0
-		d.mutex.Unlock()
-	}()
-
 	r := &stream.Reader{Parent: d}
 
 	cat, setupTracks, err := protomoq.FromStream(d.Stream.OrigDesc)
@@ -123,13 +106,21 @@ func (d *Dest) Run(ctx context.Context) error {
 		return client.Publish(egCtx, "catalog", 0, nil)
 	})
 
+	var outboundBytes atomic.Uint64
+
 	eg.Go(func() error {
 		enc, err2 := json.Marshal(cat)
 		if err2 != nil {
 			return err2
 		}
 
-		return d.writeSubGroup(egCtx, client, 0, 0, false, nil, enc)
+		err2 = client.WriteSubGroup(egCtx, 0, 0, nil, enc)
+		if err2 != nil {
+			return err2
+		}
+
+		outboundBytes.Add(uint64(len(enc)))
+		return nil
 	})
 
 	err = eg.Wait()
@@ -143,24 +134,45 @@ func (d *Dest) Run(ctx context.Context) error {
 		trackAlias := uint64(i + 1)
 		trackName := cat.Tracks[i].Name
 
-		err2 := client.Publish(ctx, trackName, trackAlias, nil)
-		if err2 != nil {
-			return err2
-		}
-
-		setupTrack(r, func(payload []byte, pts int64) error {
-			ts := property.Timestamp(pts)
-			err3 := d.writeSubGroup(ctx, client, trackAlias, groupIDs[i], true, property.Properties{&ts}, payload)
-			if err3 != nil {
-				return err3
+		clockRate := setupTrack(r, func(payload []byte, pts int64) error {
+			err2 := client.WriteSubGroup(
+				ctx,
+				trackAlias,
+				groupIDs[i],
+				property.Properties{new(property.Timestamp(pts))},
+				payload)
+			if err2 != nil {
+				return err2
 			}
+
+			outboundBytes.Add(uint64(len(payload)))
+
 			groupIDs[i]++
 			return nil
 		})
+
+		err = client.Publish(ctx, trackName, trackAlias, &clockRate)
+		if err != nil {
+			return err
+		}
 	}
 
 	d.Stream.AddReader(r)
 	defer d.Stream.RemoveReader(r)
+
+	d.mutex.Lock()
+	d.client = client
+	d.transport = string(transport)
+	d.outboundBytes = &outboundBytes
+	d.mutex.Unlock()
+
+	defer func() {
+		d.mutex.Lock()
+		d.client = nil
+		d.transport = ""
+		d.outboundBytes = nil
+		d.mutex.Unlock()
+	}()
 
 	select {
 	case err = <-r.Error():
@@ -169,22 +181,4 @@ func (d *Dest) Run(ctx context.Context) error {
 	case <-ctx.Done():
 		return fmt.Errorf("terminated")
 	}
-}
-
-func (d *Dest) writeSubGroup(
-	ctx context.Context,
-	client *protomoq.Client,
-	trackAlias uint64,
-	groupID uint64,
-	_ bool,
-	props property.Properties,
-	payload []byte,
-) error {
-	err := client.WriteSubGroup(ctx, trackAlias, groupID, props, payload)
-	if err != nil {
-		return err
-	}
-
-	d.addOutboundBytes(len(payload))
-	return nil
 }

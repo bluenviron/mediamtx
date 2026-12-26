@@ -3,7 +3,6 @@ package moq
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"sync"
@@ -16,6 +15,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/logger"
 	protomoq "github.com/bluenviron/mediamtx/internal/protocols/moq"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/catalog"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/reorderer"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/subgroup"
 	ptls "github.com/bluenviron/mediamtx/internal/protocols/tls"
@@ -25,7 +25,6 @@ import (
 type parent interface {
 	logger.Writer
 	SetReady(req defs.PathSourceStaticSetReadyReq) defs.PathSourceStaticSetReadyRes
-	SetNotReady(req defs.PathSourceStaticSetNotReadyReq)
 }
 
 // Source is a MoQ static source.
@@ -123,15 +122,17 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 	catalogObjs := make(chan subgroup.Objects, 1)
 	err = client.Subscribe(
 		params.Context, "catalog",
-		func(ctx context.Context, _ subgroup.Header, objs subgroup.Objects) error {
-			s.addInboundBytes(objs)
+		func(_ property.Properties) (protomoq.OnSubGroupFunc, error) {
+			return func(ctx context.Context, _ subgroup.Header, objs subgroup.Objects) error {
+				s.addInboundBytes(objs)
 
-			select {
-			case catalogObjs <- objs:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
+				select {
+				case catalogObjs <- objs:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}, nil
 		})
 	if err != nil {
 		return err
@@ -151,13 +152,13 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 	}
 
 	var cat catalog.Catalog
-	err = json.Unmarshal(objs[0].Payload, &cat)
+	err = cat.Unmarshal(objs[0].Payload)
 	if err != nil {
-		return fmt.Errorf("failed to parse catalog JSON: %w", err)
+		return err
 	}
 
 	var subStream *stream.SubStream
-	medias, writeFuncs, err := protomoq.ToStream(&cat, &subStream)
+	medias, setupTracks, err := protomoq.ToStream(&cat, &subStream)
 	if err != nil {
 		return err
 	}
@@ -170,23 +171,31 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 	if res.Err != nil {
 		return res.Err
 	}
-	defer s.Parent.SetNotReady(defs.PathSourceStaticSetNotReadyReq{})
-
 	subStream = res.SubStream
 
 	orchestrator := &reorderer.Orchestrator{Parent: s}
 	orchestrator.Initialize()
 
-	for i, track := range cat.Tracks {
-		writer := writeFuncs[uint64(i+1)]
-		if writer == nil {
-			return fmt.Errorf("missing writer for track %s", track.Name)
-		}
+	for _, track := range cat.Tracks {
+		setupTrack := setupTracks[track.Name]
 
-		tr := &inboundTrack{onSubGroup: writer, orchestrator: orchestrator, addInboundBytes: s.addInboundBytes}
-		tr.initialize()
+		err = client.Subscribe(
+			params.Context, track.Name,
+			func(trackProps property.Properties) (protomoq.OnSubGroupFunc, error) {
+				writer, err2 := setupTrack(trackProps)
+				if err2 != nil {
+					return nil, err2
+				}
 
-		err = client.Subscribe(params.Context, track.Name, tr.push)
+				track := &inboundTrack{
+					onSubGroup:      writer,
+					orchestrator:    orchestrator,
+					addInboundBytes: s.addInboundBytes,
+				}
+				track.initialize()
+
+				return track.push, nil
+			})
 		if err != nil {
 			return err
 		}

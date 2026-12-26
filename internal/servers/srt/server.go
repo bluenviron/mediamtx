@@ -11,8 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bluenviron/gortsplib/v5/pkg/readbuffer"
-	"github.com/bluenviron/gortsplib/v5/pkg/writebuffer"
+	"github.com/bluenviron/gortsplib/v5/pkg/udpbufsize"
 	srt "github.com/datarhei/gosrt"
 	"github.com/google/uuid"
 
@@ -80,6 +79,7 @@ type serverParent interface {
 type Server struct {
 	Address             string
 	MinLatency          conf.Duration
+	LossMaxTTL          uint
 	RTSPAddress         string
 	ReadTimeout         conf.Duration
 	WriteTimeout        conf.Duration
@@ -118,17 +118,18 @@ func (s *Server) Initialize() error {
 	conf.PayloadSize = uint32(srtMaxPayloadSize(s.UDPMaxPayloadSize))
 	conf.PeerLatency = time.Duration(s.MinLatency)
 	conf.ReceiverLatency = time.Duration(s.MinLatency)
+	conf.LossMaxTTL = uint32(s.LossMaxTTL)
 
 	if s.UDPReadBufferSize != 0 || s.UDPWriteBufferSize != 0 {
 		conf.ListenerControl = func(_, _ string, rawConn syscall.RawConn) error {
 			if s.UDPReadBufferSize != 0 {
-				err := readbuffer.SetReadBufferRaw(rawConn, int(s.UDPReadBufferSize))
+				err := udpbufsize.SetReadSizeRaw(rawConn, int(s.UDPReadBufferSize))
 				if err != nil {
 					return err
 				}
 			}
 			if s.UDPWriteBufferSize != 0 {
-				return writebuffer.SetWriteBufferRaw(rawConn, int(s.UDPWriteBufferSize))
+				return udpbufsize.SetWriteSizeRaw(rawConn, int(s.UDPWriteBufferSize))
 			}
 			return nil
 		}

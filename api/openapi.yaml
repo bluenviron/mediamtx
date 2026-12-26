@@ -117,6 +117,7 @@ components:
         - api
         - metrics
         - pprof
+        - ui
 
     AuthMethod:
       type: string
@@ -142,13 +143,13 @@ components:
     MoQVersion:
       type: string
       enum:
-        - moqt-16
         - moqt-17
         - moqt-18
         - moqt-19
         - moqt-20
         - moqt-21
         - moqt-22
+        - moqt-23
 
     OKStatus:
       type: string
@@ -722,6 +723,9 @@ components:
           description: SRT server
         srtAddress:
           type: string
+        srtLossMaxTTL:
+          type: integer
+          format: uint64
         srtMinLatency:
           type: string
         srtcpAddress:
@@ -739,6 +743,29 @@ components:
         udpWriteBufferSize:
           type: integer
           format: uint64
+        ui:
+          type: boolean
+          description: Web UI
+        uiAddress:
+          type: string
+        uiAllStreamsCols:
+          type: integer
+          format: int64
+        uiAllStreamsRows:
+          type: integer
+          format: int64
+        uiHost:
+          type: string
+        uiLiveProtocol:
+          type: string
+        uiServerCert:
+          type: string
+        uiServerKey:
+          type: string
+        uiViews:
+          type: array
+          items:
+            $ref: "#/components/schemas/UIView"
         webrtc:
           type: boolean
           description: WebRTC server
@@ -2862,6 +2889,38 @@ components:
         remoteCandidate:
           type: string
 
+    UIView:
+      type: object
+      properties:
+        cols:
+          type: integer
+          format: int64
+          nullable: true
+        name:
+          type: string
+        paths:
+          type: array
+          items:
+            $ref: "#/components/schemas/UIViewPath"
+        rows:
+          type: integer
+          format: int64
+          nullable: true
+
+    UIViewPath:
+      type: object
+      properties:
+        cols:
+          type: integer
+          format: int64
+          nullable: true
+        name:
+          type: string
+        rows:
+          type: integer
+          format: int64
+          nullable: true
+
     WebRTCICEServer:
       type: object
       properties:
@@ -3692,6 +3751,12 @@ paths:
       summary: returns all paths.
       description: ""
       parameters:
+        - name: includeRecordings
+          in: query
+          description: also include paths that have recordings under the current configuration but are not instantiated.
+          schema:
+            type: boolean
+            default: false
         - name: page
           in: query
           description: page number.

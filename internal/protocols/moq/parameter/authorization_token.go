@@ -9,45 +9,36 @@ import (
 
 const typeAuthorizationToken = 0x03
 
-// AuthorizationTokenAliasType is a value of Alias Type.
+// AuthorizationTokenAliasType specifies how the token uses aliases.
 // spec:
-// - draft-16, section 9.2.2.1
 // - draft-17, section 9.3.2
 // - draft-18/19/20, section 10.2.2
-// - draft-21/22, section 8.9
+// - draft-21/22/23, section 8.9
 type AuthorizationTokenAliasType uint64
 
-// spec:
-// - draft-16, section 9.2.2.1
-// - draft-17, section 9.3.2
-// - draft-18/19/20, section 10.2.2
-// - draft-21/22, section 8.9
-const (
-	AuthorizationTokenAliasTypeUseValue AuthorizationTokenAliasType = 0x03
-)
+// AuthorizationTokenAliasTypeUseValue carries a token type and value without an alias.
+const AuthorizationTokenAliasTypeUseValue AuthorizationTokenAliasType = 0x03
 
 // AuthorizationToken is the AUTHORIZATION_TOKEN parameter.
 // spec:
-// - draft-16, section 9.2.2.1
 // - draft-17, section 9.3.2
 // - draft-18/19/20, section 10.2.2
 // - draft-21, section 9.20.3
 // - draft-22, section 9.20.2
+// - draft-23, section 9.19.2
 type AuthorizationToken struct {
 	AliasType  AuthorizationTokenAliasType
 	TokenType  uint64
 	TokenValue []byte
 }
 
-func (*AuthorizationToken) isParameter() {}
-
 func (*AuthorizationToken) paramType() uint64 {
 	return typeAuthorizationToken
 }
 
-func (t *AuthorizationToken) unmarshal(buf []byte, _ version.Version) (int, error) {
+func (t *AuthorizationToken) unmarshal(buf []byte, ver version.Version) (int, error) {
 	var le varint.Varint
-	n1, err := le.Unmarshal(buf)
+	n1, err := le.Unmarshal(buf, ver)
 	if err != nil {
 		return 0, err
 	}
@@ -60,7 +51,7 @@ func (t *AuthorizationToken) unmarshal(buf []byte, _ version.Version) (int, erro
 	buf = buf[:le]
 
 	var aliasType varint.Varint
-	n, err := aliasType.Unmarshal(buf)
+	n, err := aliasType.Unmarshal(buf, ver)
 	if err != nil {
 		return 0, err
 	}
@@ -73,7 +64,7 @@ func (t *AuthorizationToken) unmarshal(buf []byte, _ version.Version) (int, erro
 	}
 
 	var tokenType varint.Varint
-	n, err = tokenType.Unmarshal(buf)
+	n, err = tokenType.Unmarshal(buf, ver)
 	if err != nil {
 		return 0, err
 	}
@@ -84,21 +75,33 @@ func (t *AuthorizationToken) unmarshal(buf []byte, _ version.Version) (int, erro
 	return n1 + int(le), nil
 }
 
-func (t AuthorizationToken) marshalSize(_ version.Version) int {
-	n := varint.Varint(t.AliasType).MarshalSize() +
-		varint.Varint(t.TokenType).MarshalSize() +
+func (t AuthorizationToken) marshalSize(ver version.Version) int {
+	n := varint.Varint(t.AliasType).MarshalSize(ver) +
+		varint.Varint(t.TokenType).MarshalSize(ver) +
 		len(t.TokenValue)
 
-	return varint.Varint(n).MarshalSize() + n
+	return varint.Varint(n).MarshalSize(ver) + n
 }
 
-func (t AuthorizationToken) marshalTo(buf []byte, _ version.Version) int {
-	innerSize := varint.Varint(t.AliasType).MarshalSize() +
-		varint.Varint(t.TokenType).MarshalSize() +
+func (t AuthorizationToken) marshalTo(buf []byte, ver version.Version) (int, error) {
+	var k int
+	innerSize := varint.Varint(t.AliasType).MarshalSize(ver) +
+		varint.Varint(t.TokenType).MarshalSize(ver) +
 		len(t.TokenValue)
-	n := varint.Varint(innerSize).MarshalTo(buf)
-	n += varint.Varint(t.AliasType).MarshalTo(buf[n:])
-	n += varint.Varint(t.TokenType).MarshalTo(buf[n:])
+	n, err := varint.Varint(innerSize).MarshalTo(buf, ver)
+	if err != nil {
+		return 0, err
+	}
+	k, err = varint.Varint(t.AliasType).MarshalTo(buf[n:], ver)
+	if err != nil {
+		return 0, err
+	}
+	n += k
+	k, err = varint.Varint(t.TokenType).MarshalTo(buf[n:], ver)
+	if err != nil {
+		return 0, err
+	}
+	n += k
 	n += copy(buf[n:], t.TokenValue)
-	return n
+	return n, nil
 }

@@ -11,15 +11,16 @@ Main features:
 - Streams are automatically converted from a protocol to another
 - Serve several streams at once in separate paths
 - Reload the configuration without disconnecting existing clients (hot reloading)
-- [Serve always-available streams](../2-features/07-always-available.md) even when the publisher is offline
 - [Record streams](../2-features/08-record.md) to disk in fMP4 or MPEG-TS format
 - [Playback recorded streams](../2-features/09-playback.md) from disk
 - [Authenticate](../2-features/05-authentication.md) users with internal, HTTP or JWT authentication
 - [Forward streams](../2-features/10-forward.md) to other servers
 - [Proxy requests](../2-features/11-proxy.md) to other servers
-- [Control](../2-features/20-control-api.md) the server through the Control API
-- [Extract metrics](../2-features/21-metrics.md) from the server in a Prometheus-compatible format
-- [Monitor performance](../2-features/22-monitor-performance.md) to investigate CPU and RAM consumption
+- [Use the Web UI](../2-features/20-ui.md) to access streams, recordings, custom views and settings
+- [Serve always-available streams](../2-features/07-always-available.md) even when the publisher is offline
+- [Control](../2-features/21-control-api.md) the server through the Control API
+- [Extract metrics](../2-features/22-metrics.md) from the server in a Prometheus-compatible format
+- [Monitor performance](../2-features/23-monitor-performance.md) to investigate CPU and RAM consumption
 - [Run hooks](../2-features/19-hooks.md) (external commands) when clients connect, disconnect, read or publish streams
 - Compatible with Linux, Windows and macOS, does not require any dependency or interpreter, it's a single executable
 

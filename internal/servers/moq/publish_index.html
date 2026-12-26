@@ -203,10 +203,10 @@
           stream,
           videoCodec: videoForm.codec.value,
           videoBitrate: videoForm.bitrate.value,
-          videoFramerate: videoForm.framerate.value,
+          videoFramerate: Number(videoForm.framerate.value),
           videoKeyframeInterval: videoForm.keyframeInterval.value,
-          videoWidth: videoForm.width.value,
-          videoHeight: videoForm.height.value,
+          videoWidth: Number(videoForm.width.value),
+          videoHeight: Number(videoForm.height.value),
           audioCodec: audioForm.codec.value,
           audioBitrate: audioForm.bitrate.value,
           onError: (err) => {
@@ -257,6 +257,14 @@
             audio: audioOpts,
           });
         } else {
+          const audioOpts = {};
+
+          if (!audioForm.voice.checked) {
+            audioOpts.autoGainControl = false;
+            audioOpts.echoCancellation = false;
+            audioOpts.noiseSuppression = false;
+          }
+
           mediaPromise = navigator.mediaDevices.getDisplayMedia({
             video: {
               width: { ideal: videoForm.width.value },
@@ -264,7 +272,7 @@
               frameRate: { ideal: videoForm.framerate.value },
               cursor: "always",
             },
-            audio: true,
+            audio: audioOpts,
           });
         }
 

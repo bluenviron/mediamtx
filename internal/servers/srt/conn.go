@@ -326,6 +326,7 @@ func (c *conn) runPublish(errGroupCtx context.Context, errGroup *errgroup.Group,
 	c.mutex.Unlock()
 
 	for {
+		sconn.SetReadDeadline(time.Now().Add(time.Duration(c.readTimeout)))
 		err = r.Read()
 		if err != nil {
 			return err

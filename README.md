@@ -11,7 +11,6 @@
 [![Lint](https://github.com/bluenviron/mediamtx/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/bluenviron/mediamtx/actions/workflows/lint.yml?query=branch%3Amain)
 [![CodeCov](https://codecov.io/gh/bluenviron/mediamtx/branch/main/graph/badge.svg)](https://app.codecov.io/gh/bluenviron/mediamtx/tree/main)
 [![Release](https://img.shields.io/github/v/release/bluenviron/mediamtx)](https://github.com/bluenviron/mediamtx/releases)
-[![Docker Hub](https://img.shields.io/badge/docker-bluenviron/mediamtx-blue)](https://hub.docker.com/r/bluenviron/mediamtx)
 
 </h1>
 
@@ -33,12 +32,13 @@ _MediaMTX_ is a ready-to-use and zero-dependency live media server and media pro
 - Streams are automatically converted from a protocol to another
 - Serve several streams at once in separate paths
 - Reload the configuration without disconnecting existing clients (hot reloading)
-- [Serve always-available streams](https://mediamtx.org/docs/features/always-available) even when the publisher is offline
 - [Record streams](https://mediamtx.org/docs/features/record) to disk in fMP4 or MPEG-TS format
 - [Playback recorded streams](https://mediamtx.org/docs/features/playback) from disk
 - [Authenticate](https://mediamtx.org/docs/features/authentication) users with internal, HTTP or JWT authentication
 - [Forward streams](https://mediamtx.org/docs/features/forward) to other servers
 - [Proxy requests](https://mediamtx.org/docs/features/proxy) to other servers
+- [Use the Web UI](https://mediamtx.org/docs/features/ui) to access streams, recordings, custom views and settings
+- [Serve always-available streams](https://mediamtx.org/docs/features/always-available) even when the publisher is offline
 - [Control](https://mediamtx.org/docs/features/control-api) the server through the Control API
 - [Extract metrics](https://mediamtx.org/docs/features/metrics) from the server in a Prometheus-compatible format
 - [Monitor performance](https://mediamtx.org/docs/features/monitor-performance) to investigate CPU and RAM consumption

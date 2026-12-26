@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -644,6 +645,16 @@ func TestConfErrors(t *testing.T) {
 			"invalid srtMinLatency",
 			"srtMinLatency: 70s\n",
 			"'srtMinLatency' must be between 0 and 65535ms",
+		},
+		{
+			"invalid srtLossMaxTTL",
+			"srtLossMaxTTL: 4294967296\n",
+			func() string {
+				if strconv.IntSize == 32 {
+					return "json: cannot unmarshal number 4294967296 into Go value of type uint"
+				}
+				return "'srtLossMaxTTL' must be between 0 and 4294967295"
+			}(),
 		},
 		{
 			"invalid ICE server",
@@ -1690,6 +1701,155 @@ func TestAlwaysAvailableFileErrorMagicBytes(t *testing.T) {
 
 	_, _, err := conf.Load(tmpConf, nil, nil)
 	require.EqualError(t, err, "invalid 'alwaysAvailableFile': file is not MP4, magic bytes are [69 70 71 72]")
+}
+
+func TestUIDependencies(t *testing.T) {
+	for _, ca := range []struct {
+		name   string
+		config string
+		valid  bool
+	}{
+		{"UI disabled", "ui: false\n", true},
+		{"all missing", "ui: true\n", false},
+		{"API missing", "ui: true\npprof: true\nplayback: true\n", false},
+		{"PPROF missing", "ui: true\napi: true\nplayback: true\n", false},
+		{"playback missing", "ui: true\napi: true\npprof: true\n", false},
+		{"all enabled", "ui: true\napi: true\npprof: true\nplayback: true\n", true},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			_, _, err := conf.Load(createTempFile(t, []byte(ca.config)), nil, nil)
+			if ca.valid {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, "'ui' requires 'api', 'pprof' and 'playback' to be enabled")
+			}
+		})
+	}
+}
+
+func TestUILiveProtocol(t *testing.T) {
+	const uiEnabled = "ui: true\napi: true\npprof: true\nplayback: true\n"
+
+	for _, ca := range []struct {
+		name             string
+		config           string
+		disabledProtocol string
+	}{
+		{"default WebRTC disabled", uiEnabled + "webrtc: false\n", "webrtc"},
+		{"HLS disabled", uiEnabled + "uiLiveProtocol: hls\nhls: false\n", "hls"},
+		{"MoQ disabled", uiEnabled + "uiLiveProtocol: moq\nmoq: false\n", "moq"},
+		{"WebRTC enabled", uiEnabled + "hls: false\nmoq: false\n", ""},
+		{"HLS enabled", uiEnabled + "uiLiveProtocol: hls\nwebrtc: false\nmoq: false\n", ""},
+		{"MoQ enabled", uiEnabled + "uiLiveProtocol: moq\nhls: false\nwebrtc: false\n", ""},
+		{"HLS disabled by alias", uiEnabled + "uiLiveProtocol: hls\nhlsDisable: true\n", "hls"},
+		{"WebRTC disabled by alias", uiEnabled + "webrtcDisable: true\n", "webrtc"},
+		{"WebRTC enabled by alias", uiEnabled + "webrtc: false\nwebrtcDisable: false\n", ""},
+		{"UI disabled", "ui: false\nwebrtc: false\n", ""},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			_, _, err := conf.Load(createTempFile(t, []byte(ca.config)), nil, nil)
+			if ca.disabledProtocol != "" {
+				require.EqualError(t, err, "'uiLiveProtocol' requires '"+ca.disabledProtocol+"' to be enabled")
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestUIGridDimensions(t *testing.T) {
+	for _, ca := range []struct {
+		name    string
+		config  string
+		wantErr string
+	}{
+		{
+			"maximum dimensions",
+			"uiAllStreamsRows: 6\nuiAllStreamsCols: 6\n" +
+				"uiViews: [{name: Lobby, rows: 6, cols: 6, paths: [{name: cam, rows: 6, cols: 6}]}]",
+			"",
+		},
+		{"all streams rows", "uiAllStreamsRows: 7", "uiAllStreamsRows must be between 1 and 6"},
+		{"all streams columns", "uiAllStreamsCols: 7", "uiAllStreamsCols must be between 1 and 6"},
+		{
+			"view rows",
+			"uiViews: [{name: Lobby, rows: 7, paths: []}]",
+			"uiViews: rows for view 'Lobby' must be between 1 and 6",
+		},
+		{
+			"view columns",
+			"uiViews: [{name: Lobby, cols: 7, paths: []}]",
+			"uiViews: cols for view 'Lobby' must be between 1 and 6",
+		},
+		{
+			"path rows",
+			"uiViews: [{name: Lobby, rows: 6, paths: [{name: cam, rows: 7}]}]",
+			"uiViews: rows for path 'cam' in view 'Lobby' must be between 1 and 6",
+		},
+		{
+			"path columns",
+			"uiViews: [{name: Lobby, cols: 6, paths: [{name: cam, cols: 7}]}]",
+			"uiViews: cols for path 'cam' in view 'Lobby' must be between 1 and 6",
+		},
+		{
+			"path exceeds view",
+			"uiViews: [{name: Lobby, paths: [{name: cam, cols: 3}]}]",
+			"uiViews: cols for path 'cam' in view 'Lobby' must be between 1 and 2",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			_, _, err := conf.Load(createTempFile(t, []byte(ca.config)), nil, nil)
+			if ca.wantErr != "" {
+				require.EqualError(t, err, ca.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestUIViewNames(t *testing.T) {
+	const invalidName = "uiViews: invalid view name"
+
+	for _, ca := range []struct {
+		name     string
+		viewName string
+		wantErr  string
+	}{
+		{"valid", "North Lobby_2-West", ""},
+		{"unicode", "Cafe\u0301 東京", ""},
+		{"empty", "", "uiViews: view name is empty"},
+		{"blank", "  ", "uiViews: view name is empty"},
+		{"reserved", "all", "uiViews: view name 'all' is reserved"},
+		{"dot", ".", invalidName},
+		{"double dot", "..", invalidName},
+		{"embedded dot", "Lobby.2", invalidName},
+		{"fullwidth dot", "Lobby\uFF0E2", invalidName},
+		{"slash", "North/Lobby", invalidName},
+		{"backslash", `North\Lobby`, invalidName},
+		{"percent", "North%20Lobby", invalidName},
+		{"query", "Lobby?view", invalidName},
+		{"fragment", "Lobby#2", invalidName},
+		{"markup", "<Lobby>", invalidName},
+		{"control", "North\nLobby", invalidName},
+		{"bidi control", "North\u202eLobby", invalidName},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			data, err := json.Marshal(map[string][]conf.UIView{
+				"uiViews": {{Name: ca.viewName, Paths: []conf.UIViewPath{}}},
+			})
+			require.NoError(t, err)
+
+			cfg, _, err := conf.Load(createTempFile(t, data), nil, nil)
+			if ca.wantErr != "" {
+				require.ErrorContains(t, err, ca.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, cfg.UIViews, 1)
+			require.Equal(t, ca.viewName, cfg.UIViews[0].Name)
+		})
+	}
 }
 
 func TestDefaultConfFile(t *testing.T) {

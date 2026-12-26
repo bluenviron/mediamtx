@@ -132,19 +132,20 @@ func (d *Dest) Run(ctx context.Context) error {
 	}
 	defer client.Close() //nolint:errcheck
 
+	d.Stream.AddReader(r)
+	defer d.Stream.RemoveReader(r)
+
 	d.mutex.Lock()
 	d.client = client
 	d.reader = r
 	d.mutex.Unlock()
+
 	defer func() {
 		d.mutex.Lock()
 		d.client = nil
 		d.reader = nil
 		d.mutex.Unlock()
 	}()
-
-	d.Stream.AddReader(r)
-	defer d.Stream.RemoveReader(r)
 
 	clientErr := make(chan error, 1)
 	go func() {

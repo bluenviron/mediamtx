@@ -1,15 +1,28 @@
 # Start on boot
 
-## Linux
+## Ubuntu/Debian package
+
+If you installed _MediaMTX_ with the Ubuntu/Debian package, then the server is already started on boot. You can disable start on boot by using:
+
+```sh
+sudo systemctl disable mediamtx
+```
+
+or re-enable it:
+
+```sh
+sudo systemctl enable mediamtx
+```
+
+## Standalone binary, Linux
 
 On most Linux distributions (including Ubuntu and Debian, but not OpenWrt), _systemd_ is in charge of managing services and starting them on boot.
 
 Move the server executable and configuration in global folders:
 
 ```sh
-sudo mkdir -p /usr/local/bin
+sudo mkdir -p /usr/local/bin /usr/local/etc/mediamtx
 sudo mv mediamtx /usr/local/bin/
-sudo mkdir -p /usr/local/etc/mediamtx
 sudo mv mediamtx.yml /usr/local/etc/mediamtx/
 ```
 
@@ -18,20 +31,17 @@ Create a _systemd_ service:
 ```sh
 sudo tee /etc/systemd/system/mediamtx.service >/dev/null << EOF
 [Unit]
-After=network-online.target
-Wants=network-online.target
+After=network.target
+
 [Service]
-WorkingDirectory=/usr/local/etc/mediamtx
-ExecStart=/usr/local/bin/mediamtx
+ExecStart=/usr/local/bin/mediamtx /usr/local/etc/mediamtx/mediamtx.yml
+DynamicUser=yes
+StateDirectory=mediamtx
+WorkingDirectory=/var/lib/mediamtx
+
 [Install]
 WantedBy=multi-user.target
 EOF
-```
-
-Enable a _wait-online_ service to make sure that _MediaMTX_ is started after network has been properly initialized:
-
-```sh
-sudo systemctl enable systemd-networkd-wait-online.service
 ```
 
 If SELinux is enabled (for instance in case of RedHat, Rocky, CentOS++), add correct security context:
@@ -49,7 +59,7 @@ sudo systemctl enable mediamtx
 sudo systemctl start mediamtx
 ```
 
-## OpenWrt
+## Standalone Binary, OpenWrt
 
 Move the server executable and configuration in global folders:
 
@@ -92,7 +102,7 @@ Read the server logs:
 logread
 ```
 
-## Windows
+## Standalone Binary, Windows
 
 Download the [WinSW v2 executable](https://github.com/winsw/winsw/releases) and place it into the same folder of `mediamtx.exe`.
 

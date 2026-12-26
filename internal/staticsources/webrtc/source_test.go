@@ -171,10 +171,6 @@ func (p *unreachableParent) SetReady(
 	return defs.PathSourceStaticSetReadyRes{}
 }
 
-func (p *unreachableParent) SetNotReady(defs.PathSourceStaticSetNotReadyReq) {
-	p.t.Error("should not happen")
-}
-
 func TestSourceInvalidResolvedSource(t *testing.T) {
 	for _, ca := range []struct {
 		name        string

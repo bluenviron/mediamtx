@@ -38,11 +38,13 @@ func (nilWriter) Write(p []byte) (int, error) {
 type Server struct {
 	Address           string
 	AllowOrigins      []string
+	PerRouteOrigins   bool
 	DumpPackets       bool
 	DumpPacketsPrefix string
 	ReadTimeout       time.Duration
 	WriteTimeout      time.Duration
 	Encryption        bool
+	HTTP2Only         bool
 	ServerCert        string
 	ServerKey         string
 	AllowAutoCert     bool
@@ -97,7 +99,10 @@ func (s *Server) Initialize() error {
 
 		tlsConfig = &tls.Config{
 			GetCertificate: getCertificate,
-			NextProtos:     []string{"h2", "http/1.1"},
+			NextProtos:     []string{"h2"},
+		}
+		if !s.HTTP2Only {
+			tlsConfig.NextProtos = append(tlsConfig.NextProtos, "http/1.1")
 		}
 	}
 
@@ -115,8 +120,7 @@ func (s *Server) Initialize() error {
 		os.Remove(address)
 	}
 
-	h := s.Handler
-	h = &handlerOrigin{h, s.AllowOrigins}
+	h := s.HTTPHandler()
 	h = &handlerServerHeader{h}
 	h = &handlerFilterRequests{h}
 	h = &handlerLogger{h, s.Parent}
@@ -128,6 +132,9 @@ func (s *Server) Initialize() error {
 	s.inner = &http.Server{
 		Handler:   h,
 		TLSConfig: tlsConfig,
+		BaseContext: func(_ net.Listener) context.Context {
+			return s.ctx
+		},
 
 		// applied before reading any request
 		ReadTimeout: s.ReadTimeout,
@@ -140,7 +147,7 @@ func (s *Server) Initialize() error {
 
 	if tlsConfig != nil {
 		protocols := new(http.Protocols)
-		protocols.SetHTTP1(true)
+		protocols.SetHTTP1(!s.HTTP2Only)
 		protocols.SetHTTP2(true)
 		s.inner.Protocols = protocols
 	}
@@ -208,6 +215,14 @@ func (s *Server) Initialize() error {
 	go s.run()
 
 	return nil
+}
+
+// HTTPHandler returns the application handler with its origin policy, independent of the listener.
+func (s *Server) HTTPHandler() http.Handler {
+	if s.PerRouteOrigins {
+		return s.Handler
+	}
+	return WithOrigins(s.Handler, s.AllowOrigins)
 }
 
 func (s *Server) run() {

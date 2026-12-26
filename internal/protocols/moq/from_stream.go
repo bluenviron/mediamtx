@@ -23,35 +23,55 @@ import (
 	"github.com/bluenviron/mediamtx/internal/unit"
 )
 
-type writeDataFunc func(payload []byte, pts int64) error
+// Use generous bitrate estimates for compressed formats whose peak rate is unknown.
+// spec: draft-ietf-moq-msf-02, section 5.2.23
+const (
+	videoBitrateEstimate      = 200_000_000
+	lossyAudioBitrateEstimate = 10_000_000
+	flacBitrateEstimate       = 100_000_000
+)
 
-// SetupTrackFunc is a function that sets up a track in a MediaMTX stream.
-type SetupTrackFunc func(r *stream.Reader, writeData writeDataFunc)
+type onDataFunc func(payload []byte, pts int64) error
+
+// FromStreamSetupTrackFunc is a function to setup an outbound track.
+type FromStreamSetupTrackFunc func(r *stream.Reader, writeData onDataFunc) int
 
 // FromStream maps a MediaMTX stream to a Media-over-QUIC catalog and subscribed tracks.
-func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, error) {
+func FromStream(desc *description.Session) (*catalog.Catalog, []FromStreamSetupTrackFunc, error) {
 	cat := &catalog.Catalog{
-		Version: 1,
+		Version: catalog.Version,
+		Tracks:  []catalog.Track{},
 	}
 
-	var setupTracks []SetupTrackFunc
+	addInlineInitData := func(data []byte) string {
+		id := strconv.Itoa(len(cat.InitDataList))
+		cat.InitDataList = append(cat.InitDataList, catalog.InitData{
+			ID:   id,
+			Type: "inline",
+			Data: base64.StdEncoding.EncodeToString(data),
+		})
+		return id
+	}
+
+	var setupTracks []FromStreamSetupTrackFunc
 
 	addTrack := func(
 		media *description.Media,
 		forma format.Format,
 		track catalog.Track,
-		genParsePayload func(writeData writeDataFunc) func(u *unit.Unit) error,
+		genParsePayload func(writeData onDataFunc) func(u *unit.Unit) error,
 	) {
 		track.Name = strconv.Itoa(len(cat.Tracks))
 		track.Packaging = "loc"
 		track.IsLive = true
 
-		setup := func(r *stream.Reader, writeData writeDataFunc) {
+		setup := func(r *stream.Reader, writeData onDataFunc) int {
 			parsePayload := genParsePayload(writeData)
 
 			r.OnData(media, forma, func(u *unit.Unit) error {
 				return parsePayload(u)
 			})
+			return forma.ClockRate()
 		}
 
 		cat.Tracks = append(cat.Tracks, track)
@@ -66,9 +86,10 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 					media,
 					forma,
 					catalog.Track{
-						Codec: "av01.0.04M.08",
+						Codec:   "av01.0.04M.08",
+						Bitrate: videoBitrateEstimate,
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						firstRandomAccess := false
 
 						return func(u *unit.Unit) error {
@@ -96,9 +117,10 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 					media,
 					forma,
 					catalog.Track{
-						Codec: "vp09.00.10.08",
+						Codec:   "vp09.00.10.08",
+						Bitrate: videoBitrateEstimate,
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						firstRandomAccess := false
 
 						return func(u *unit.Unit) error {
@@ -121,9 +143,10 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 					media,
 					forma,
 					catalog.Track{
-						Codec: "vp8",
+						Codec:   "vp8",
+						Bitrate: videoBitrateEstimate,
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						firstRandomAccess := false
 
 						return func(u *unit.Unit) error {
@@ -146,9 +169,10 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 					media,
 					forma,
 					catalog.Track{
-						Codec: "hev1.1.6.L93.B0",
+						Codec:   "hev1.1.6.L93.B0",
+						Bitrate: videoBitrateEstimate,
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						firstRandomAccess := false
 
 						return func(u *unit.Unit) error {
@@ -180,9 +204,10 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 						// use that even though we should be using avc3 (in-band parameters).
 						// in-band parameters seem to be supported anyway by calling #videoDecoder.configure()
 						// when receiving them.
-						Codec: "avc1.640028",
+						Codec:   "avc1.640028",
+						Bitrate: videoBitrateEstimate,
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						firstRandomAccess := false
 
 						return func(u *unit.Unit) error {
@@ -210,11 +235,12 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 					media,
 					forma,
 					catalog.Track{
-						Codec:      "opus",
-						Samplerate: 48000,
-						Channels:   forma.ChannelCount,
+						Codec:         "opus",
+						Bitrate:       lossyAudioBitrateEstimate,
+						Samplerate:    48000,
+						ChannelConfig: strconv.Itoa(forma.ChannelCount),
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						return func(u *unit.Unit) error {
 							if u.NilPayload() {
 								return nil
@@ -248,12 +274,13 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 						media,
 						forma,
 						catalog.Track{
-							Codec:      "flac",
-							Samplerate: int(streamInfo.SampleRate),
-							Channels:   int(streamInfo.ChannelCount),
-							InitData:   base64.StdEncoding.EncodeToString(enc),
+							Codec:         "flac",
+							Bitrate:       flacBitrateEstimate,
+							Samplerate:    int(streamInfo.SampleRate),
+							ChannelConfig: strconv.Itoa(int(streamInfo.ChannelCount)),
+							InitRef:       addInlineInitData(enc),
 						},
-						func(writeData writeDataFunc) func(u *unit.Unit) error {
+						func(writeData onDataFunc) func(u *unit.Unit) error {
 							return func(u *unit.Unit) error {
 								if u.NilPayload() {
 									return nil
@@ -283,12 +310,13 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 						media,
 						forma,
 						catalog.Track{
-							Codec:      "mp4a.40.2",
-							Samplerate: forma.Config.SampleRate,
-							Channels:   channels,
-							InitData:   base64.StdEncoding.EncodeToString(enc),
+							Codec:         "mp4a.40.2",
+							Bitrate:       lossyAudioBitrateEstimate,
+							Samplerate:    forma.Config.SampleRate,
+							ChannelConfig: strconv.Itoa(channels),
+							InitRef:       addInlineInitData(enc),
 						},
-						func(writeData writeDataFunc) func(u *unit.Unit) error {
+						func(writeData onDataFunc) func(u *unit.Unit) error {
 							return func(u *unit.Unit) error {
 								if u.NilPayload() {
 									return nil
@@ -315,11 +343,12 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 					media,
 					forma,
 					catalog.Track{
-						Codec:      "pcm-s16",
-						Samplerate: forma.SampleRate,
-						Channels:   forma.ChannelCount,
+						Codec:         "pcm-s16",
+						Bitrate:       forma.SampleRate * forma.ChannelCount * 16,
+						Samplerate:    forma.SampleRate,
+						ChannelConfig: strconv.Itoa(forma.ChannelCount),
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						return func(u *unit.Unit) error {
 							if u.NilPayload() {
 								return nil
@@ -363,11 +392,12 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []SetupTrackFunc, 
 					media,
 					forma,
 					catalog.Track{
-						Codec:      codec,
-						Samplerate: forma.SampleRate,
-						Channels:   forma.ChannelCount,
+						Codec:         codec,
+						Bitrate:       forma.SampleRate * forma.ChannelCount * forma.BitDepth,
+						Samplerate:    forma.SampleRate,
+						ChannelConfig: strconv.Itoa(forma.ChannelCount),
 					},
-					func(writeData writeDataFunc) func(u *unit.Unit) error {
+					func(writeData onDataFunc) func(u *unit.Unit) error {
 						return func(u *unit.Unit) error {
 							if u.NilPayload() {
 								return nil

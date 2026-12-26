@@ -1,0 +1,19 @@
+[Unit]
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/mediamtx /etc/mediamtx/mediamtx.yml
+User=mediamtx
+Group=mediamtx
+StateDirectory=mediamtx
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/mediamtx
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectSystem=strict
+RemoveIPC=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -3,6 +3,7 @@ package controlmessage
 import (
 	"fmt"
 
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/moqerrors"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/varint"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
@@ -11,148 +12,213 @@ const typeSetup varint.Varint = 0x2F00
 
 // SETUP option types.
 // spec:
-// - draft-16, section 9.3.1
 // - draft-17, section 9.4.1
 // - draft-18/19/20, section 10.3.1
-// - draft-21/22, section 9.1
+// - draft-21/22/23, section 9.1
 const (
-	setupOptionPath      varint.Varint = 0x01
-	setupOptionAuthority varint.Varint = 0x05
+	setupOptionPath                  varint.Varint = 0x01
+	setupOptionAuthority             varint.Varint = 0x05
+	setupOptionMaxControlMessageSize varint.Varint = 0x09
 )
 
 // Setup is the SETUP control message.
 // spec:
-// - draft-16, section 9.3
 // - draft-17, section 9.4
 // - draft-18/19/20, section 10.3
-// - draft-21/22, section 9.1
+// - draft-21/22/23, section 9.1
 type Setup struct {
-	Path      string
-	Authority string
+	Path                  string
+	Authority             string
+	MaxControlMessageSize uint64
 }
-
-func (*Setup) isMessage() {}
 
 func (m Setup) String() string {
 	return fmt.Sprintf("SETUP path=%s authority=%s", m.Path, m.Authority)
 }
 
-func (m *Setup) unmarshal(buf []byte, _ version.Version) error {
+func (m *Setup) unmarshal(buf []byte, ver version.Version) error {
 	var previousType uint64
 	for len(buf) > 0 {
-		var deltaType varint.Varint
-		n, err := deltaType.Unmarshal(buf)
+		n, err := m.unmarshalOption(buf, &previousType, ver)
 		if err != nil {
 			return err
 		}
 		buf = buf[n:]
-
-		currentType := previousType + uint64(deltaType)
-		previousType = currentType
-
-		if currentType%2 == 0 { // even type: single varint value
-			var v varint.Varint
-			n, err = v.Unmarshal(buf)
-			if err != nil {
-				return err
-			}
-			buf = buf[n:]
-			continue
-		}
-
-		// odd type: length-prefixed byte field
-		var l varint.Varint
-		n, err = l.Unmarshal(buf)
-		if err != nil {
-			return err
-		}
-		buf = buf[n:]
-
-		if uint64(len(buf)) < uint64(l) {
-			return fmt.Errorf("not enough bytes for setup option")
-		}
-
-		value := string(buf[:int(l)])
-		buf = buf[int(l):]
-
-		switch varint.Varint(currentType) {
-		case setupOptionPath:
-			m.Path = value
-
-		case setupOptionAuthority:
-			m.Authority = value
-		}
 	}
-
 	return nil
 }
 
-func (m Setup) marshalSize(t varint.Varint) int {
-	payloadSize := 0
-	var previousType varint.Varint
+const maxVarint = 1<<62 - 1
 
-	if m.Path != "" {
-		delta := setupOptionPath - previousType
-		payloadSize += delta.MarshalSize() +
-			varint.Varint(len(m.Path)).MarshalSize() +
-			len(m.Path)
-		previousType = setupOptionPath
+func (m *Setup) unmarshalOption(buf []byte, previousType *uint64, ver version.Version) (int, error) {
+	pos := 0
+
+	var deltaType varint.Varint
+	n, err := deltaType.Unmarshal(buf[pos:], ver)
+	if err != nil {
+		return 0, err
+	}
+	pos += n
+
+	if uint64(deltaType) > maxVarint-*previousType {
+		return 0, fmt.Errorf("setup option type overflow")
 	}
 
-	if m.Authority != "" {
-		delta := setupOptionAuthority - previousType
-		payloadSize += delta.MarshalSize() +
-			varint.Varint(len(m.Authority)).MarshalSize() +
-			len(m.Authority)
+	currentType := *previousType + uint64(deltaType)
+	*previousType = currentType
+
+	if currentType%2 == 0 { // even type: single varint value
+		var v varint.Varint
+		n, err = v.Unmarshal(buf[pos:], ver)
+		if err != nil {
+			return 0, err
+		}
+		return pos + n, nil
 	}
 
-	return marshalTypeAndPayloadSizeSize(t) + payloadSize
+	// odd type: length-prefixed byte field
+	var l varint.Varint
+	n, err = l.Unmarshal(buf[pos:], ver)
+	if err != nil {
+		return 0, err
+	}
+	pos += n
+
+	if ver >= version.Draft23 && l > maxBodySize {
+		return 0, &moqerrors.CodedError{
+			Code: moqerrors.CodeFieldLengthExceeded,
+			Err:  fmt.Errorf("field length exceeded: setup option size %d", l),
+		}
+	}
+
+	if uint64(len(buf)-pos) < uint64(l) {
+		return 0, fmt.Errorf("not enough bytes for setup option")
+	}
+
+	value := buf[pos : pos+int(l)]
+	pos += int(l)
+
+	switch varint.Varint(currentType) {
+	case setupOptionPath:
+		m.Path = string(value)
+
+	case setupOptionAuthority:
+		m.Authority = string(value)
+
+	case setupOptionMaxControlMessageSize:
+		if ver >= version.Draft23 {
+			var limit varint.Varint
+			decoded, decodeErr := limit.Unmarshal(value, ver)
+			if decodeErr != nil || decoded != len(value) || limit < maxBodySize || m.MaxControlMessageSize != 0 {
+				return 0, fmt.Errorf("invalid MAX_CONTROL_MESSAGE_SIZE setup option")
+			}
+			m.MaxControlMessageSize = uint64(limit)
+		}
+	}
+
+	return pos, nil
 }
 
-func (m Setup) marshalTo(buf []byte, t varint.Varint) int {
-	payloadSize := 0
+func (m Setup) payloadSize(ver version.Version) int {
+	size := 0
 	var previousType varint.Varint
 
 	if m.Path != "" {
 		delta := setupOptionPath - previousType
-		payloadSize += delta.MarshalSize() +
-			varint.Varint(len(m.Path)).MarshalSize() +
+		size += delta.MarshalSize(ver) +
+			varint.Varint(len(m.Path)).MarshalSize(ver) +
 			len(m.Path)
 		previousType = setupOptionPath
 	}
 
 	if m.Authority != "" {
 		delta := setupOptionAuthority - previousType
-		payloadSize += delta.MarshalSize() +
-			varint.Varint(len(m.Authority)).MarshalSize() +
+		size += delta.MarshalSize(ver) +
+			varint.Varint(len(m.Authority)).MarshalSize(ver) +
 			len(m.Authority)
+		previousType = setupOptionAuthority
 	}
 
-	n := marshalTypeAndPayloadSize(t, payloadSize, buf)
+	if ver >= version.Draft23 && m.MaxControlMessageSize != 0 {
+		delta := setupOptionMaxControlMessageSize - previousType
+		length := varint.Varint(varint.Varint(m.MaxControlMessageSize).MarshalSize(ver))
+		size += delta.MarshalSize(ver) + length.MarshalSize(ver) + int(length)
+	}
 
-	previousType = 0
+	return size
+}
+
+func (m Setup) marshalTo(buf []byte, payloadSize int, ver version.Version) (int, error) {
+	var k int
+	n, err := marshalTypeAndPayloadSize(typeSetup, payloadSize, buf, ver)
+	if err != nil {
+		return 0, err
+	}
+
+	var previousType varint.Varint
 
 	if m.Path != "" {
 		delta := setupOptionPath - previousType
-		n += delta.MarshalTo(buf[n:])
-		n += varint.Varint(len(m.Path)).MarshalTo(buf[n:])
+		k, err = delta.MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
+		k, err = varint.Varint(len(m.Path)).MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
 		n += copy(buf[n:], m.Path)
 		previousType = setupOptionPath
 	}
 
 	if m.Authority != "" {
 		delta := setupOptionAuthority - previousType
-		n += delta.MarshalTo(buf[n:])
-		n += varint.Varint(len(m.Authority)).MarshalTo(buf[n:])
+		k, err = delta.MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
+		k, err = varint.Varint(len(m.Authority)).MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
 		n += copy(buf[n:], m.Authority)
+		previousType = setupOptionAuthority
 	}
 
-	return n
+	if ver >= version.Draft23 && m.MaxControlMessageSize != 0 {
+		value := varint.Varint(m.MaxControlMessageSize)
+		delta := setupOptionMaxControlMessageSize - previousType
+		k, err = delta.MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
+		k, err = varint.Varint(value.MarshalSize(ver)).MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
+		k, err = value.MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
+	}
+
+	return n, nil
 }
 
 // Marshal implements Message.
-func (m Setup) Marshal(_ version.Version) []byte {
-	buf := make([]byte, m.marshalSize(typeSetup))
-	m.marshalTo(buf, typeSetup)
-	return buf
+func (m Setup) Marshal(ver version.Version) ([]byte, error) {
+	payloadSize := m.payloadSize(ver)
+	buf := make([]byte, marshalTypeAndPayloadSizeSize(typeSetup, payloadSize, ver)+payloadSize)
+	_, err := m.marshalTo(buf, payloadSize, ver)
+	if err != nil {
+		return nil, err
+	}
+	return buf, nil
 }

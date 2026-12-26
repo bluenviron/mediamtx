@@ -2,13 +2,16 @@
 package conf
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -307,6 +310,17 @@ type Conf struct {
 	AuthJWTIssuer             string                        `json:"authJWTIssuer"`
 	AuthJWTAudience           string                        `json:"authJWTAudience"`
 
+	// Web UI
+	UI               bool     `json:"ui"`
+	UIAddress        string   `json:"uiAddress"`
+	UIServerKey      string   `json:"uiServerKey"`
+	UIServerCert     string   `json:"uiServerCert"`
+	UILiveProtocol   string   `json:"uiLiveProtocol"`
+	UIAllStreamsRows int      `json:"uiAllStreamsRows"`
+	UIAllStreamsCols int      `json:"uiAllStreamsCols"`
+	UIHost           string   `json:"uiHost"`
+	UIViews          []UIView `json:"uiViews"`
+
 	// Control API
 	API               bool       `json:"api"`
 	APIAddress        string     `json:"apiAddress"`
@@ -434,6 +448,7 @@ type Conf struct {
 	SRT           bool     `json:"srt"`
 	SRTAddress    string   `json:"srtAddress"`
 	SRTMinLatency Duration `json:"srtMinLatency"`
+	SRTLossMaxTTL uint     `json:"srtLossMaxTTL"`
 
 	// MoQ server
 	MoQ               bool       `json:"moq"`
@@ -481,6 +496,14 @@ func (conf *Conf) setDefaults() {
 	conf.AuthMethod = AuthMethodInternal
 	conf.AuthInternalUsers = deepClone(reflect.ValueOf(defaultAuthInternalUsers)).Interface().([]AuthInternalUser)
 	conf.AuthJWTClaimKey = "mediamtx_permissions"
+
+	// Web UI
+	conf.UIAddress = ":8050"
+	conf.UIServerKey = "auto.key"
+	conf.UIServerCert = "auto.crt"
+	conf.UILiveProtocol = "webrtc"
+	conf.UIAllStreamsRows = 2
+	conf.UIAllStreamsCols = 2
 
 	// Control API
 	conf.APIAddress = ":9997"
@@ -715,6 +738,70 @@ func (conf *Conf) validate(l logger.Writer) error {
 		conf.HasDeprecatedCredentials = true
 	} else {
 		conf.HasDeprecatedCredentials = false
+	}
+
+	// Web UI
+
+	if conf.UI {
+		if !conf.API || !conf.PPROF || !conf.Playback {
+			return fmt.Errorf("'ui' requires 'api', 'pprof' and 'playback' to be enabled")
+		}
+		if conf.UIAddress == "" {
+			return fmt.Errorf("'uiAddress' must be set when UI is enabled")
+		}
+		_, rawPort, err := net.SplitHostPort(conf.UIAddress)
+		port, portErr := strconv.ParseUint(rawPort, 10, 16)
+		if err != nil || portErr != nil || port == 0 {
+			return fmt.Errorf("'uiAddress' must contain a fixed port")
+		}
+	}
+
+	if conf.UIAllStreamsRows < 1 || conf.UIAllStreamsRows > uiMaxGridDimension {
+		return fmt.Errorf("uiAllStreamsRows must be between 1 and %d", uiMaxGridDimension)
+	}
+	if conf.UIAllStreamsCols < 1 || conf.UIAllStreamsCols > uiMaxGridDimension {
+		return fmt.Errorf("uiAllStreamsCols must be between 1 and %d", uiMaxGridDimension)
+	}
+
+	uiViewNames := make(map[string]struct{}, len(conf.UIViews))
+	for _, view := range conf.UIViews {
+		if strings.TrimSpace(view.Name) == "" {
+			return fmt.Errorf("uiViews: view name is empty")
+		}
+		if !reUIViewName.MatchString(view.Name) {
+			return fmt.Errorf("uiViews: invalid view name %q: only letters, combining marks, numbers, "+
+				"spaces, hyphens and underscores are allowed", view.Name)
+		}
+		if view.Name == "all" {
+			return fmt.Errorf("uiViews: view name 'all' is reserved")
+		}
+		if _, ok := uiViewNames[view.Name]; ok {
+			return fmt.Errorf("uiViews: duplicate view name '%s'", view.Name)
+		}
+		rows := *cmp.Or(view.Rows, new(2))
+		cols := *cmp.Or(view.Cols, new(2))
+		if rows < 1 || rows > uiMaxGridDimension {
+			return fmt.Errorf("uiViews: rows for view '%s' must be between 1 and %d", view.Name, uiMaxGridDimension)
+		}
+		if cols < 1 || cols > uiMaxGridDimension {
+			return fmt.Errorf("uiViews: cols for view '%s' must be between 1 and %d", view.Name, uiMaxGridDimension)
+		}
+		for _, path := range view.Paths {
+			if path.Name == "" {
+				return fmt.Errorf("uiViews: path name is empty in view '%s'", view.Name)
+			}
+			tileRows := *cmp.Or(path.Rows, new(1))
+			tileCols := *cmp.Or(path.Cols, new(1))
+			if tileRows < 1 || tileRows > rows {
+				return fmt.Errorf("uiViews: rows for path '%s' in view '%s' must be between 1 and %d",
+					path.Name, view.Name, rows)
+			}
+			if tileCols < 1 || tileCols > cols {
+				return fmt.Errorf("uiViews: cols for path '%s' in view '%s' must be between 1 and %d",
+					path.Name, view.Name, cols)
+			}
+		}
+		uiViewNames[view.Name] = struct{}{}
 	}
 
 	// Control API (deprecated params)
@@ -984,6 +1071,10 @@ func (conf *Conf) validate(l logger.Writer) error {
 		return fmt.Errorf("'srtMinLatency' must be between 0 and 65535ms")
 	}
 
+	if uint64(conf.SRTLossMaxTTL) > math.MaxUint32 {
+		return fmt.Errorf("'srtLossMaxTTL' must be between 0 and 4294967295")
+	}
+
 	// MoQ server (deprecated params)
 
 	if conf.MoQHTTPS2Address != nil {
@@ -1002,6 +1093,23 @@ func (conf *Conf) validate(l logger.Writer) error {
 
 	if conf.MoQ && conf.MoQQUICAddress == "" {
 		return fmt.Errorf("'moqQUICAddress' must be set when MoQ is enabled")
+	}
+
+	// Web UI live protocol
+
+	var uiLiveProtocolEnabled bool
+	switch conf.UILiveProtocol {
+	case "moq":
+		uiLiveProtocolEnabled = conf.MoQ
+	case "hls":
+		uiLiveProtocolEnabled = conf.HLS
+	case "webrtc":
+		uiLiveProtocolEnabled = conf.WebRTC
+	default:
+		return fmt.Errorf("invalid uiLiveProtocol: '%s'", conf.UILiveProtocol)
+	}
+	if conf.UI && !uiLiveProtocolEnabled {
+		return fmt.Errorf("'uiLiveProtocol' requires '%s' to be enabled", conf.UILiveProtocol)
 	}
 
 	// Record (deprecated)

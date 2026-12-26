@@ -73,7 +73,7 @@ authInternalUsers:
     ips: []
     # Permissions.
     permissions:
-      # Available actions are: publish, read, playback, api, metrics, pprof.
+      # Available actions are: publish, read, playback, api, metrics, pprof, ui.
       - action: publish
         # Paths can be set to further restrict access to a specific path.
         # An empty path means any path.
@@ -137,6 +137,42 @@ authJWTClaimKey: mediamtx_permissions
 authJWTIssuer:
 # Expected audience (aud) claim in the JWT. Leave empty to skip validation.
 authJWTAudience:
+
+###############################################
+# Global settings -> Web UI
+
+# Enable the embedded Web UI server. Requires api, pprof and playback to be enabled.
+# HTTPS is always required.
+ui: false
+# Address of the TCP/HTTPS listener, with a fixed port. When MoQ is enabled,
+# the same address is used for the UDP/HTTP3 listener serving WebTransport at /moq.
+uiAddress: :8050
+# Paths to the TLS private key and certificate. With the default pair,
+# a self-signed certificate and key are generated if the files are missing.
+uiServerKey: auto.key
+uiServerCert: auto.crt
+# Protocol used by the UI to show live streams: moq, hls or webrtc.
+uiLiveProtocol: webrtc
+# Number of rows and columns on the "All streams" page.
+uiAllStreamsRows: 2
+uiAllStreamsCols: 2
+# MediaMTX host shown by the UI in RTSP, RTMP and SRT instructions.
+# When empty, the host is the one of the UI.
+uiHost: ""
+# Named views in the Streams menu. The name "all" is reserved.
+# Each view defaults to 2 rows and 2 columns. Each path has a name and
+# optional rows and cols spans, each defaulting to 1.
+# Example:
+# uiViews:
+#   - name: Lobby
+#     rows: 2
+#     cols: 2
+#     paths:
+#       - name: cam1
+#         rows: 1
+#         cols: 2
+#       - name: cam2
+uiViews: []
 
 ###############################################
 # Global settings -> Control API
@@ -429,6 +465,10 @@ srtAddress: :8890
 # Minimum latency of SRT connections, applied to both publishers and readers.
 # The latency of each connection is the greatest between this value and the one requested by the client.
 srtMinLatency: 120ms
+# Reorder tolerance of SRT publishers, in packets (SRTO_LOSSMAXTTL).
+# Loss reports of packets that arrive out of order are delayed by up to this number of packets,
+# avoiding useless retransmissions. Useful with senders that bond multiple links. 0 disables it.
+srtLossMaxTTL: 0
 
 ###############################################
 # MoQ server

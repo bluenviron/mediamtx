@@ -143,7 +143,9 @@ func (s *Source) runPrimary(params defs.StaticSourceRunParams) error {
 
 	var subStream *stream.SubStream
 
-	initializeSubStream := func() {
+	setReadyErr := make(chan error, 1)
+
+	initializeSubStream := func() bool {
 		if subStream == nil {
 			res := s.Parent.SetReady(defs.PathSourceStaticSetReadyReq{
 				Desc:          &description.Session{Medias: medias},
@@ -151,15 +153,23 @@ func (s *Source) runPrimary(params defs.StaticSourceRunParams) error {
 				ReplaceNTP:    false,
 			})
 			if res.Err != nil {
-				panic("should not happen")
+				select {
+				case setReadyErr <- res.Err:
+				default:
+				}
+				return false
 			}
 
 			subStream = res.SubStream
 		}
+
+		return true
 	}
 
 	onData := func(pts int64, ntp time.Time, au []byte) {
-		initializeSubStream()
+		if !initializeSubStream() {
+			return
+		}
 
 		pkts, err2 := encode(au)
 		if err2 != nil {
@@ -217,7 +227,9 @@ func (s *Source) runPrimary(params defs.StaticSourceRunParams) error {
 		}
 
 		onDataSecondary = func(pts int64, ntp time.Time, au []byte) {
-			initializeSubStream()
+			if !initializeSubStream() {
+				return
+			}
 
 			pkts, err2 := encodeSecondary(au)
 			if err2 != nil {
@@ -238,12 +250,6 @@ func (s *Source) runPrimary(params defs.StaticSourceRunParams) error {
 		}
 	}
 
-	defer func() {
-		if subStream != nil {
-			s.Parent.SetNotReady(defs.PathSourceStaticSetNotReadyReq{})
-		}
-	}()
-
 	cam := &camera{
 		params:          p,
 		onData:          onData,
@@ -263,6 +269,9 @@ func (s *Source) runPrimary(params defs.StaticSourceRunParams) error {
 	for {
 		select {
 		case err = <-cameraErr:
+			return err
+
+		case err = <-setReadyErr:
 			return err
 
 		case cnf := <-params.ReloadConf:
