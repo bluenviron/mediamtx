@@ -22,10 +22,6 @@ jobs:
 
       - run: make binaries
 
-      - run: make debs
-
-      - run: cp debs/*.deb binaries/
-
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1
 
       - uses: actions/github-script@v9
@@ -43,8 +39,39 @@ jobs:
               await artifact.uploadArtifact(file, [join('binaries', file)], 'binaries', { skipArchive: true });
             }
 
-  notarize:
+  debs:
     needs: binaries
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mediamtx_*_linux_*.tar.gz
+          path: binaries
+          merge-multiple: true
+          skip-decompress: true
+
+      - run: make debs
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: debs/mediamtx_*_linux_amd64.deb
+          archive: false
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: debs/mediamtx_*_linux_arm64.deb
+          archive: false
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: debs/mediamtx_*_linux_armhf.deb
+          archive: false
+
+  notarize:
+    needs: [binaries, debs]
     runs-on: ubuntu-24.04
 
     steps:
@@ -158,6 +185,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          pattern: mediamtx_*_linux_*.tar.gz
           path: binaries
           merge-multiple: true
           skip-decompress: true
