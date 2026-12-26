@@ -4,10 +4,11 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"golang.org/x/crypto/nacl/secretbox"
 
 	"github.com/bluenviron/mediamtx/internal/conf"
+	"github.com/bluenviron/mediamtx/internal/conf/jsonwrapper"
 	"github.com/bluenviron/mediamtx/internal/logger"
 )
 
@@ -97,7 +99,7 @@ func TestConfFromFile(t *testing.T) {
 			RecordMaxPartSize:          50 * 1024 * 1024,
 			RecordSegmentDuration:      3600000000000,
 			RecordDeleteAfter:          86400000000000,
-			RTSPUDPSourcePortRange:     []uint{32768, 60999},
+			RTSPUDPSourcePortRange:     []uint64{32768, 60999},
 			MoQTransport:               conf.MoQTransportQUIC,
 			WHEPSTUNGatherTimeout:      5 * conf.Duration(time.Second),
 			WHEPHandshakeTimeout:       10 * conf.Duration(time.Second),
@@ -416,7 +418,7 @@ func TestConfAlwaysAvailableTracksFromFileAndEnv(t *testing.T) {
 
 	cfg, _, err := conf.Load(tmpf, nil, nil)
 	require.NoError(t, err)
-	require.Equal(t, 8000, cfg.Paths["mypath"].AlwaysAvailableTracks[0].SampleRate)
+	require.Equal(t, int64(8000), cfg.Paths["mypath"].AlwaysAvailableTracks[0].SampleRate)
 }
 
 func TestConfEncryption(t *testing.T) {
@@ -649,12 +651,7 @@ func TestConfErrors(t *testing.T) {
 		{
 			"invalid srtLossMaxTTL",
 			"srtLossMaxTTL: 4294967296\n",
-			func() string {
-				if strconv.IntSize == 32 {
-					return "json: cannot unmarshal number 4294967296 into Go value of type uint"
-				}
-				return "'srtLossMaxTTL' must be between 0 and 4294967295"
-			}(),
+			"'srtLossMaxTTL' must be between 0 and 4294967295",
 		},
 		{
 			"invalid ICE server",
@@ -1939,4 +1936,75 @@ func TestConfAddDeprecatedCredentialsTwice(t *testing.T) {
 	c3 := c2.Clone()
 	require.NoError(t, c3.PatchPath("test", &patch))
 	require.Equal(t, c2, c3)
+}
+
+func TestConfFixedWidthMaxReaders(t *testing.T) {
+	for _, input := range []string{"file", "env", "patch"} {
+		t.Run(input, func(t *testing.T) {
+			file := ""
+			switch input {
+			case "file":
+				file = createTempFile(t, []byte("pathDefaults:\n  maxReaders: 9223372036854775807\n"))
+			case "env":
+				t.Setenv("MTX_PATHDEFAULTS_MAXREADERS", "9223372036854775807")
+			}
+
+			cfg, _, err := conf.Load(file, nil, nil)
+			require.NoError(t, err)
+			if input == "patch" {
+				var patch conf.OptionalPath
+				require.NoError(t, jsonwrapper.Unmarshal([]byte(`{"maxReaders":9223372036854775807}`), &patch))
+				require.NoError(t, cfg.PatchPathDefaults(&patch))
+			}
+
+			require.Equal(t, int64(math.MaxInt64), cfg.PathDefaults.MaxReaders)
+			encoded, err := json.Marshal(cfg.PathDefaults)
+			require.NoError(t, err)
+			require.Contains(t, string(encoded), `"maxReaders":9223372036854775807`)
+		})
+	}
+}
+
+func TestConfFixedWidthGlobalLimits(t *testing.T) {
+	for _, ca := range []struct {
+		key   string
+		value string
+		err   string
+	}{
+		{"writeQueueSize", "4294967296", "'writeQueueSize' must be at most 1048576"},
+		{"readBufferCount", "4294967296", "'writeQueueSize' must be at most 1048576"},
+		{"udpMaxPayloadSize", "-4294967295", "'udpMaxPayloadSize' must be non-negative"},
+		{"udpReadBufferSize", "2147483648", "'udpReadBufferSize' must be at most 2147483647"},
+		{"udpWriteBufferSize", "2147483648", "'udpWriteBufferSize' must be at most 2147483647"},
+		{"rtspUDPReadBufferSize", "2147483648", "'rtspUDPReadBufferSize' must be at most 2147483647"},
+		{"hlsSegmentCount", "2147483648", "'hlsSegmentCount' must be at most 2147483647"},
+		{"multicastRTPPort", "4294975298", "'multicastRTPPort' must be between 1 and 65535"},
+		{"multicastRTCPPort", "-1", "'multicastRTCPPort' must be between 1 and 65535"},
+		{"multicastRTPPort", "8001", "'multicastRTPPort' must be even"},
+		{"multicastRTCPPort", "8005", "'multicastRTCPPort' must be one greater than 'multicastRTPPort'"},
+		{"srtLossMaxTTL", "4294967296", "'srtLossMaxTTL' must be between 0 and 4294967295"},
+	} {
+		t.Run(ca.key+"/"+ca.value, func(t *testing.T) {
+			file := createTempFile(t, fmt.Appendf(nil, "%s: %s\n", ca.key, ca.value))
+			_, _, err := conf.Load(file, nil, nil)
+			require.EqualError(t, err, ca.err)
+
+			cfg, _, err := conf.Load("", nil, nil)
+			require.NoError(t, err)
+			var patch conf.OptionalGlobal
+			require.NoError(t, jsonwrapper.Unmarshal(fmt.Appendf(nil, `{"%s":%s}`, ca.key, ca.value), &patch))
+			require.EqualError(t, cfg.PatchGlobal(&patch), ca.err)
+		})
+	}
+}
+
+func TestConfFixedWidthEnvOverrides(t *testing.T) {
+	t.Setenv("MTX_SRTLOSSMAXTTL", "4294967295")
+	t.Setenv("RTSP_PATHS_CAM_RTSPUDPSOURCEPORTRANGE", "30000,40000")
+	t.Setenv("MTX_PATHS_CAM_RTSPUDPSOURCEPORTRANGE", "65534,65535")
+
+	cfg, _, err := conf.Load("", nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, uint64(math.MaxUint32), cfg.SRTLossMaxTTL)
+	require.Equal(t, []uint64{65534, 65535}, cfg.Paths["cam"].RTSPUDPSourcePortRange)
 }

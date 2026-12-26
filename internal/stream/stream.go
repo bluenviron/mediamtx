@@ -203,9 +203,9 @@ func mediasFromAlwaysAvailableTracks(alwaysAvailableTracks []conf.AlwaysAvailabl
 					IndexDeltaLength: 3,
 					Config: &mpeg4audio.AudioSpecificConfig{
 						Type:          mpeg4audio.ObjectTypeAACLC,
-						SampleRate:    track.SampleRate,
+						SampleRate:    int(track.SampleRate),
 						ChannelConfig: channelConfig,
-						ChannelCount:  track.ChannelCount, //nolint:staticcheck
+						ChannelCount:  int(track.ChannelCount), //nolint:staticcheck
 					},
 				}},
 			})
@@ -225,8 +225,8 @@ func mediasFromAlwaysAvailableTracks(alwaysAvailableTracks []conf.AlwaysAvailabl
 						}
 					}(),
 					MULaw:        track.MULaw,
-					SampleRate:   track.SampleRate,
-					ChannelCount: track.ChannelCount,
+					SampleRate:   int(track.SampleRate),
+					ChannelCount: int(track.ChannelCount),
 				}},
 			})
 
@@ -236,8 +236,8 @@ func mediasFromAlwaysAvailableTracks(alwaysAvailableTracks []conf.AlwaysAvailabl
 				Formats: []format.Format{&format.LPCM{
 					PayloadTyp:   96,
 					BitDepth:     16,
-					SampleRate:   track.SampleRate,
-					ChannelCount: track.ChannelCount,
+					SampleRate:   int(track.SampleRate),
+					ChannelCount: int(track.ChannelCount),
 				}},
 			})
 		}

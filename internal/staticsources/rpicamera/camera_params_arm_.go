@@ -64,6 +64,7 @@ type cameraParams struct {
 }
 
 func (p *cameraParams) fromConf(logLevel conf.LogLevel, cnf *conf.Path) {
+	// Configuration validation bounds integers to the camera executable's atoi range.
 	p.LogLevel = func() string {
 		switch logLevel {
 		case conf.LogLevel(logger.Debug):

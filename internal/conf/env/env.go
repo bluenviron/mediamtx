@@ -72,12 +72,12 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 		}
 		return nil
 
-	case reflect.TypeOf(int(0)):
+	case reflect.TypeOf(int64(0)):
 		if ev, ok := env[prefix]; ok {
 			if prv.IsNil() {
 				prv.Set(reflect.New(rt))
 			}
-			iv, err := strconv.ParseInt(ev, 10, 32)
+			iv, err := strconv.ParseInt(ev, 10, 64)
 			if err != nil {
 				return fmt.Errorf("%s: %w", prefix, err)
 			}
@@ -85,12 +85,12 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 		}
 		return nil
 
-	case reflect.TypeOf(uint(0)):
+	case reflect.TypeOf(uint64(0)):
 		if ev, ok := env[prefix]; ok {
 			if prv.IsNil() {
 				prv.Set(reflect.New(rt))
 			}
-			iv, err := strconv.ParseUint(ev, 10, 32)
+			iv, err := strconv.ParseUint(ev, 10, 64)
 			if err != nil {
 				return fmt.Errorf("%s: %w", prefix, err)
 			}
@@ -201,24 +201,23 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 			}
 			return nil
 
-		case rt.Elem() == reflect.TypeOf(uint(0)):
+		case rt.Elem() == reflect.TypeOf(uint64(0)):
 			if ev, ok := env[prefix]; ok {
+				if prv.IsNil() {
+					prv.Set(reflect.New(rt))
+				}
 				if ev == "" {
-					prv.Elem().Set(reflect.MakeSlice(prv.Elem().Type(), 0, 0))
+					prv.Elem().Set(reflect.MakeSlice(rt, 0, 0))
 				} else {
-					if prv.IsNil() {
-						prv.Set(reflect.New(rt))
-					}
-
 					raw := strings.Split(ev, ",")
-					vals := make([]uint, len(raw))
+					vals := make([]uint64, len(raw))
 
 					for i, v := range raw {
-						tmp, err := strconv.ParseUint(v, 10, 32)
+						tmp, err := strconv.ParseUint(v, 10, 64)
 						if err != nil {
-							return err
+							return fmt.Errorf("%s[%d]: %w", prefix, i, err)
 						}
-						vals[i] = uint(tmp)
+						vals[i] = tmp
 					}
 
 					prv.Elem().Set(reflect.ValueOf(vals))

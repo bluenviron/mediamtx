@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
+	"github.com/bluenviron/gortsplib/v5"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
@@ -764,10 +765,10 @@ func (p *Core) createResources(initial bool) error {
 			rtspAddress:        p.conf.RTSPAddress,
 			readTimeout:        p.conf.ReadTimeout,
 			writeTimeout:       p.conf.WriteTimeout,
-			writeQueueSize:     p.conf.WriteQueueSize,
-			udpReadBufferSize:  p.conf.UDPReadBufferSize,
-			udpWriteBufferSize: p.conf.UDPWriteBufferSize,
-			udpMaxPayloadSize:  p.conf.UDPMaxPayloadSize,
+			writeQueueSize:     int(p.conf.WriteQueueSize),
+			udpReadBufferSize:  uint(p.conf.UDPReadBufferSize),
+			udpWriteBufferSize: uint(p.conf.UDPWriteBufferSize),
+			udpMaxPayloadSize:  int(p.conf.UDPMaxPayloadSize),
 			rtspEncryption:     p.conf.RTSPEncryption,
 			supportsIPv6:       p.supportsIPv6,
 			pathConfs:          p.conf.Paths,
@@ -778,6 +779,8 @@ func (p *Core) createResources(initial bool) error {
 		}
 		p.pathManager.initialize()
 	}
+
+	_, rtspMulticast := p.conf.RTSPTransports[gortsplib.ProtocolUDPMulticast]
 
 	if p.conf.RTSP &&
 		(p.conf.RTSPEncryption == conf.EncryptionNo ||
@@ -792,18 +795,16 @@ func (p *Core) createResources(initial bool) error {
 			Address:             p.conf.RTSPAddress,
 			AuthMethods:         p.conf.RTSPAuthMethods.ToAuthMethods(),
 			DumpPackets:         p.conf.DumpPackets,
-			UDPReadBufferSize:   udpReadBufferSize,
-			UDPWriteBufferSize:  p.conf.UDPWriteBufferSize,
-			UDPMaxPayloadSize:   p.conf.UDPMaxPayloadSize,
+			UDPReadBufferSize:   uint(udpReadBufferSize),
+			UDPWriteBufferSize:  uint(p.conf.UDPWriteBufferSize),
+			UDPMaxPayloadSize:   int(p.conf.UDPMaxPayloadSize),
 			ReadTimeout:         p.conf.ReadTimeout,
 			WriteTimeout:        p.conf.WriteTimeout,
-			WriteQueueSize:      p.conf.WriteQueueSize,
+			WriteQueueSize:      int(p.conf.WriteQueueSize),
 			RTSPTransports:      p.conf.RTSPTransports,
 			RTPAddress:          p.conf.RTPAddress,
 			RTCPAddress:         p.conf.RTCPAddress,
 			MulticastIPRange:    p.conf.MulticastIPRange,
-			MulticastRTPPort:    p.conf.MulticastRTPPort,
-			MulticastRTCPPort:   p.conf.MulticastRTCPPort,
 			Encryption:          false,
 			ServerCert:          "",
 			ServerKey:           "",
@@ -817,6 +818,10 @@ func (p *Core) createResources(initial bool) error {
 			Metrics:             p.metrics,
 			PathManager:         p.pathManager,
 			Parent:              p,
+		}
+		if rtspMulticast {
+			i.MulticastRTPPort = int(p.conf.MulticastRTPPort)
+			i.MulticastRTCPPort = int(p.conf.MulticastRTCPPort)
 		}
 		err = i.Initialize()
 		if err != nil {
@@ -838,18 +843,16 @@ func (p *Core) createResources(initial bool) error {
 			Address:             p.conf.RTSPSAddress,
 			AuthMethods:         p.conf.RTSPAuthMethods.ToAuthMethods(),
 			DumpPackets:         p.conf.DumpPackets,
-			UDPReadBufferSize:   udpReadBufferSize,
-			UDPWriteBufferSize:  p.conf.UDPWriteBufferSize,
-			UDPMaxPayloadSize:   p.conf.UDPMaxPayloadSize,
+			UDPReadBufferSize:   uint(udpReadBufferSize),
+			UDPWriteBufferSize:  uint(p.conf.UDPWriteBufferSize),
+			UDPMaxPayloadSize:   int(p.conf.UDPMaxPayloadSize),
 			ReadTimeout:         p.conf.ReadTimeout,
 			WriteTimeout:        p.conf.WriteTimeout,
-			WriteQueueSize:      p.conf.WriteQueueSize,
+			WriteQueueSize:      int(p.conf.WriteQueueSize),
 			RTSPTransports:      p.conf.RTSPTransports,
 			RTPAddress:          p.conf.SRTPAddress,
 			RTCPAddress:         p.conf.SRTCPAddress,
 			MulticastIPRange:    p.conf.MulticastIPRange,
-			MulticastRTPPort:    p.conf.MulticastSRTPPort,
-			MulticastRTCPPort:   p.conf.MulticastSRTCPPort,
 			Encryption:          true,
 			ServerCert:          p.conf.RTSPServerCert,
 			ServerKey:           p.conf.RTSPServerKey,
@@ -863,6 +866,10 @@ func (p *Core) createResources(initial bool) error {
 			Metrics:             p.metrics,
 			PathManager:         p.pathManager,
 			Parent:              p,
+		}
+		if rtspMulticast {
+			i.MulticastRTPPort = int(p.conf.MulticastSRTPPort)
+			i.MulticastRTCPPort = int(p.conf.MulticastSRTCPPort)
 		}
 		err = i.Initialize()
 		if err != nil {
@@ -941,7 +948,7 @@ func (p *Core) createResources(initial bool) error {
 			TrustedProxies:  p.conf.HLSTrustedProxies,
 			AlwaysRemux:     p.conf.HLSAlwaysRemux,
 			Variant:         p.conf.HLSVariant,
-			SegmentCount:    p.conf.HLSSegmentCount,
+			SegmentCount:    int(p.conf.HLSSegmentCount),
 			SegmentDuration: p.conf.HLSSegmentDuration,
 			PartDuration:    p.conf.HLSPartDuration,
 			SegmentMaxSize:  p.conf.HLSSegmentMaxSize,
@@ -974,12 +981,12 @@ func (p *Core) createResources(initial bool) error {
 			TrustedProxies:               p.conf.WebRTCTrustedProxies,
 			ReadTimeout:                  p.conf.ReadTimeout,
 			WriteTimeout:                 p.conf.WriteTimeout,
-			UDPReadBufferSize:            p.conf.UDPReadBufferSize,
-			UDPWriteBufferSize:           p.conf.UDPWriteBufferSize,
+			UDPReadBufferSize:            uint(p.conf.UDPReadBufferSize),
+			UDPWriteBufferSize:           uint(p.conf.UDPWriteBufferSize),
 			LocalUDPAddress:              p.conf.WebRTCLocalUDPAddress,
 			LocalTCPAddress:              p.conf.WebRTCLocalTCPAddress,
 			SupportsIPv6:                 p.supportsIPv6,
-			UDPMaxPayloadSize:            p.conf.UDPMaxPayloadSize,
+			UDPMaxPayloadSize:            int(p.conf.UDPMaxPayloadSize),
 			IPsFromInterfaces:            p.conf.WebRTCIPsFromInterfaces,
 			IPsFromInterfacesList:        p.conf.WebRTCIPsFromInterfacesList,
 			IPsFromInterfacesExcludeList: p.conf.WebRTCIPsFromInterfacesExcludeList,
@@ -1005,14 +1012,14 @@ func (p *Core) createResources(initial bool) error {
 		i := &srt.Server{
 			Address:             p.conf.SRTAddress,
 			MinLatency:          p.conf.SRTMinLatency,
-			LossMaxTTL:          p.conf.SRTLossMaxTTL,
+			LossMaxTTL:          uint32(p.conf.SRTLossMaxTTL),
 			RTSPAddress:         p.conf.RTSPAddress,
 			ReadTimeout:         p.conf.ReadTimeout,
 			WriteTimeout:        p.conf.WriteTimeout,
-			UDPMaxPayloadSize:   p.conf.UDPMaxPayloadSize,
+			UDPMaxPayloadSize:   int(p.conf.UDPMaxPayloadSize),
 			DumpPackets:         p.conf.DumpPackets,
-			UDPReadBufferSize:   p.conf.UDPReadBufferSize,
-			UDPWriteBufferSize:  p.conf.UDPWriteBufferSize,
+			UDPReadBufferSize:   uint(p.conf.UDPReadBufferSize),
+			UDPWriteBufferSize:  uint(p.conf.UDPWriteBufferSize),
 			RunOnConnect:        p.conf.RunOnConnect,
 			RunOnConnectRestart: p.conf.RunOnConnectRestart,
 			RunOnDisconnect:     p.conf.RunOnDisconnect,
@@ -1038,9 +1045,9 @@ func (p *Core) createResources(initial bool) error {
 			ServerCert:         p.conf.MoQServerCert,
 			AllowOrigins:       p.conf.MoQAllowOrigins,
 			TrustedProxies:     p.conf.MoQTrustedProxies,
-			UDPReadBufferSize:  p.conf.UDPReadBufferSize,
-			UDPWriteBufferSize: p.conf.UDPWriteBufferSize,
-			UDPMaxPayloadSize:  p.conf.UDPMaxPayloadSize,
+			UDPReadBufferSize:  uint(p.conf.UDPReadBufferSize),
+			UDPWriteBufferSize: uint(p.conf.UDPWriteBufferSize),
+			UDPMaxPayloadSize:  int(p.conf.UDPMaxPayloadSize),
 			ReadTimeout:        p.conf.ReadTimeout,
 			WriteTimeout:       p.conf.WriteTimeout,
 			PathManager:        p.pathManager,
@@ -1094,14 +1101,14 @@ func (p *Core) createResources(initial bool) error {
 			ServerKey:          p.conf.UIServerKey,
 			ReadTimeout:        time.Duration(p.conf.ReadTimeout),
 			WriteTimeout:       time.Duration(p.conf.WriteTimeout),
-			UDPReadBufferSize:  p.conf.UDPReadBufferSize,
-			UDPWriteBufferSize: p.conf.UDPWriteBufferSize,
-			UDPMaxPayloadSize:  p.conf.UDPMaxPayloadSize,
+			UDPReadBufferSize:  uint(p.conf.UDPReadBufferSize),
+			UDPWriteBufferSize: uint(p.conf.UDPWriteBufferSize),
+			UDPMaxPayloadSize:  int(p.conf.UDPMaxPayloadSize),
 			DumpPackets:        p.conf.DumpPackets,
 			LiveProtocol:       p.conf.UILiveProtocol,
 			AvailableProtocols: uiAvailableProtocols(p.conf),
-			AllStreamsRows:     p.conf.UIAllStreamsRows,
-			AllStreamsCols:     p.conf.UIAllStreamsCols,
+			AllStreamsRows:     int(p.conf.UIAllStreamsRows),
+			AllStreamsCols:     int(p.conf.UIAllStreamsCols),
 			Host:               p.conf.UIHost,
 			RTSPAddress:        p.conf.RTSPAddress,
 			RTSPEncryptedOnly:  p.conf.RTSPEncryption == conf.EncryptionStrict,

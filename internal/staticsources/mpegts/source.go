@@ -83,9 +83,9 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 		nc = l
 
 	default:
-		udpReadBufferSize := s.UDPReadBufferSize
+		udpReadBufferSize := int(s.UDPReadBufferSize)
 		if params.Conf.MPEGTSUDPReadBufferSize != nil {
-			udpReadBufferSize = *params.Conf.MPEGTSUDPReadBufferSize
+			udpReadBufferSize = int(*params.Conf.MPEGTSUDPReadBufferSize)
 		}
 
 		params := udp.URLToParams(u)
@@ -94,7 +94,7 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 			Address:           params.Address,
 			Source:            params.Source,
 			IntfName:          params.IntfName,
-			UDPReadBufferSize: int(udpReadBufferSize),
+			UDPReadBufferSize: udpReadBufferSize,
 		}
 
 		l.ListenPacket = func(network, address string) (net.PacketConn, error) {

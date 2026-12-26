@@ -286,11 +286,11 @@ type Conf struct {
 	DumpPackets         bool            `json:"dumpPackets"`
 	ReadTimeout         Duration        `json:"readTimeout"`
 	WriteTimeout        Duration        `json:"writeTimeout"`
-	ReadBufferCount     *int            `json:"readBufferCount,omitempty" deprecated:"true"`
-	WriteQueueSize      int             `json:"writeQueueSize"`
-	UDPMaxPayloadSize   int             `json:"udpMaxPayloadSize"`
-	UDPReadBufferSize   uint            `json:"udpReadBufferSize"`
-	UDPWriteBufferSize  uint            `json:"udpWriteBufferSize"`
+	ReadBufferCount     *int64          `json:"readBufferCount,omitempty" deprecated:"true"`
+	WriteQueueSize      int64           `json:"writeQueueSize"`
+	UDPMaxPayloadSize   int64           `json:"udpMaxPayloadSize"`
+	UDPReadBufferSize   uint64          `json:"udpReadBufferSize"`
+	UDPWriteBufferSize  uint64          `json:"udpWriteBufferSize"`
 	RunOnConnect        string          `json:"runOnConnect"`
 	RunOnConnectRestart bool            `json:"runOnConnectRestart"`
 	RunOnDisconnect     string          `json:"runOnDisconnect"`
@@ -316,8 +316,8 @@ type Conf struct {
 	UIServerKey      string   `json:"uiServerKey"`
 	UIServerCert     string   `json:"uiServerCert"`
 	UILiveProtocol   string   `json:"uiLiveProtocol"`
-	UIAllStreamsRows int      `json:"uiAllStreamsRows"`
-	UIAllStreamsCols int      `json:"uiAllStreamsCols"`
+	UIAllStreamsRows int64    `json:"uiAllStreamsRows"`
+	UIAllStreamsCols int64    `json:"uiAllStreamsCols"`
 	UIHost           string   `json:"uiHost"`
 	UIViews          []UIView `json:"uiViews"`
 
@@ -373,12 +373,12 @@ type Conf struct {
 	RTPAddress            string           `json:"rtpAddress"`
 	RTCPAddress           string           `json:"rtcpAddress"`
 	MulticastIPRange      string           `json:"multicastIPRange"`
-	MulticastRTPPort      int              `json:"multicastRTPPort"`
-	MulticastRTCPPort     int              `json:"multicastRTCPPort"`
+	MulticastRTPPort      int64            `json:"multicastRTPPort"`
+	MulticastRTCPPort     int64            `json:"multicastRTCPPort"`
 	SRTPAddress           string           `json:"srtpAddress"`
 	SRTCPAddress          string           `json:"srtcpAddress"`
-	MulticastSRTPPort     int              `json:"multicastSRTPPort"`
-	MulticastSRTCPPort    int              `json:"multicastSRTCPPort"`
+	MulticastSRTPPort     int64            `json:"multicastSRTPPort"`
+	MulticastSRTCPPort    int64            `json:"multicastSRTCPPort"`
 	ServerKey             *string          `json:"serverKey,omitempty" deprecated:"true"`
 	ServerCert            *string          `json:"serverCert,omitempty" deprecated:"true"`
 	RTSPServerKey         string           `json:"rtspServerKey"`
@@ -386,7 +386,7 @@ type Conf struct {
 	AuthMethods           *RTSPAuthMethods `json:"authMethods,omitempty" deprecated:"true"`
 	RTSPAuthMethods       RTSPAuthMethods  `json:"rtspAuthMethods"`
 	RTSPTrustedProxies    IPNetworks       `json:"rtspTrustedProxies"`
-	RTSPUDPReadBufferSize *uint            `json:"rtspUDPReadBufferSize,omitempty" deprecated:"true"`
+	RTSPUDPReadBufferSize *uint64          `json:"rtspUDPReadBufferSize,omitempty" deprecated:"true"`
 
 	// RTMP server
 	RTMP               bool       `json:"rtmp"`
@@ -410,7 +410,7 @@ type Conf struct {
 	HLSTrustedProxies  IPNetworks `json:"hlsTrustedProxies"`
 	HLSAlwaysRemux     bool       `json:"hlsAlwaysRemux"`
 	HLSVariant         HLSVariant `json:"hlsVariant"`
-	HLSSegmentCount    int        `json:"hlsSegmentCount"`
+	HLSSegmentCount    int64      `json:"hlsSegmentCount"`
 	HLSSegmentDuration Duration   `json:"hlsSegmentDuration"`
 	HLSPartDuration    Duration   `json:"hlsPartDuration"`
 	HLSSegmentMaxSize  StringSize `json:"hlsSegmentMaxSize"`
@@ -448,7 +448,7 @@ type Conf struct {
 	SRT           bool     `json:"srt"`
 	SRTAddress    string   `json:"srtAddress"`
 	SRTMinLatency Duration `json:"srtMinLatency"`
-	SRTLossMaxTTL uint     `json:"srtLossMaxTTL"`
+	SRTLossMaxTTL uint64   `json:"srtLossMaxTTL"`
 
 	// MoQ server
 	MoQ               bool       `json:"moq"`
@@ -709,8 +709,25 @@ func (conf *Conf) validate(l logger.Writer) error {
 		return fmt.Errorf("'writeQueueSize' must be a power of two")
 	}
 
+	if conf.WriteQueueSize > 1<<20 {
+		return fmt.Errorf("'writeQueueSize' must be at most 1048576")
+	}
+
+	if conf.UDPMaxPayloadSize < 0 {
+		return fmt.Errorf("'udpMaxPayloadSize' must be non-negative")
+	}
 	if conf.UDPMaxPayloadSize > 1472 {
 		return fmt.Errorf("'udpMaxPayloadSize' must be less than 1472")
+	}
+
+	if conf.UDPReadBufferSize > math.MaxInt32 {
+		return fmt.Errorf("'udpReadBufferSize' must be at most %d", math.MaxInt32)
+	}
+	if conf.UDPWriteBufferSize > math.MaxInt32 {
+		return fmt.Errorf("'udpWriteBufferSize' must be at most %d", math.MaxInt32)
+	}
+	if conf.RTSPUDPReadBufferSize != nil && *conf.RTSPUDPReadBufferSize > math.MaxInt32 {
+		return fmt.Errorf("'rtspUDPReadBufferSize' must be at most %d", math.MaxInt32)
 	}
 
 	// Authentication (deprecated params)
@@ -778,8 +795,8 @@ func (conf *Conf) validate(l logger.Writer) error {
 		if _, ok := uiViewNames[view.Name]; ok {
 			return fmt.Errorf("uiViews: duplicate view name '%s'", view.Name)
 		}
-		rows := *cmp.Or(view.Rows, new(2))
-		cols := *cmp.Or(view.Cols, new(2))
+		rows := *cmp.Or(view.Rows, new(int64(2)))
+		cols := *cmp.Or(view.Cols, new(int64(2)))
 		if rows < 1 || rows > uiMaxGridDimension {
 			return fmt.Errorf("uiViews: rows for view '%s' must be between 1 and %d", view.Name, uiMaxGridDimension)
 		}
@@ -790,8 +807,8 @@ func (conf *Conf) validate(l logger.Writer) error {
 			if path.Name == "" {
 				return fmt.Errorf("uiViews: path name is empty in view '%s'", view.Name)
 			}
-			tileRows := *cmp.Or(path.Rows, new(1))
-			tileCols := *cmp.Or(path.Cols, new(1))
+			tileRows := *cmp.Or(path.Rows, new(int64(1)))
+			tileCols := *cmp.Or(path.Cols, new(int64(1)))
 			if tileRows < 1 || tileRows > rows {
 				return fmt.Errorf("uiViews: rows for path '%s' in view '%s' must be between 1 and %d",
 					path.Name, view.Name, rows)
@@ -942,6 +959,10 @@ func (conf *Conf) validate(l logger.Writer) error {
 			return fmt.Errorf("'hlsAddress' must be set when HLS is enabled")
 		}
 
+		if conf.HLSSegmentCount > math.MaxInt32 {
+			return fmt.Errorf("'hlsSegmentCount' must be at most %d", math.MaxInt32)
+		}
+
 		// gohlslib enforces these minimums when the muxer is started:
 		// https://github.com/bluenviron/gohlslib/blob/0df41de8f33f2e1f2231e4c4bec9a9331bc6449b/muxer.go#L316-L326
 		switch conf.HLSVariant {
@@ -1071,7 +1092,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 		return fmt.Errorf("'srtMinLatency' must be between 0 and 65535ms")
 	}
 
-	if uint64(conf.SRTLossMaxTTL) > math.MaxUint32 {
+	if conf.SRTLossMaxTTL > math.MaxUint32 {
 		return fmt.Errorf("'srtLossMaxTTL' must be between 0 and 4294967295")
 	}
 
@@ -1282,6 +1303,18 @@ func (conf *Conf) validate(l logger.Writer) error {
 					return fmt.Errorf("'multicastRTCPPort' must be set when UDP multicast is enabled" +
 						" and RTSP encryption is 'no' or 'optional'")
 				}
+				if conf.MulticastRTPPort < 0 || conf.MulticastRTPPort > math.MaxUint16 {
+					return fmt.Errorf("'multicastRTPPort' must be between 1 and %d", math.MaxUint16)
+				}
+				if conf.MulticastRTCPPort < 0 || conf.MulticastRTCPPort > math.MaxUint16 {
+					return fmt.Errorf("'multicastRTCPPort' must be between 1 and %d", math.MaxUint16)
+				}
+				if conf.MulticastRTPPort%2 != 0 {
+					return fmt.Errorf("'multicastRTPPort' must be even")
+				}
+				if conf.MulticastRTCPPort != conf.MulticastRTPPort+1 {
+					return fmt.Errorf("'multicastRTCPPort' must be one greater than 'multicastRTPPort'")
+				}
 			}
 		}
 
@@ -1313,6 +1346,18 @@ func (conf *Conf) validate(l logger.Writer) error {
 				if conf.MulticastSRTCPPort == 0 {
 					return fmt.Errorf("'multicastSRTCPPort' must be set when UDP multicast is enabled" +
 						" and RTSP encryption is 'optional' or 'strict'")
+				}
+				if conf.MulticastSRTPPort < 0 || conf.MulticastSRTPPort > math.MaxUint16 {
+					return fmt.Errorf("'multicastSRTPPort' must be between 1 and %d", math.MaxUint16)
+				}
+				if conf.MulticastSRTCPPort < 0 || conf.MulticastSRTCPPort > math.MaxUint16 {
+					return fmt.Errorf("'multicastSRTCPPort' must be between 1 and %d", math.MaxUint16)
+				}
+				if conf.MulticastSRTPPort%2 != 0 {
+					return fmt.Errorf("'multicastSRTPPort' must be even")
+				}
+				if conf.MulticastSRTCPPort != conf.MulticastSRTPPort+1 {
+					return fmt.Errorf("'multicastSRTCPPort' must be one greater than 'multicastSRTPPort'")
 				}
 			}
 		}
