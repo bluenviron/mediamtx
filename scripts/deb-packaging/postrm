@@ -1,5 +1,9 @@
 #!/bin/sh -eu
 
+case "$1" in
+    abort-install|remove|purge) rm -f /run/mediamtx1-takeover ;;
+esac
+
 if [ -x /usr/bin/deb-systemd-helper ]; then
     case "$1" in
         remove)
