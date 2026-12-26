@@ -26,21 +26,21 @@ jobs:
 
       - run: cp debs/*.deb binaries/
 
-      - run: npm install --no-save --ignore-scripts --no-audit --no-fund @actions/artifact@5.0.3
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1
 
       - uses: actions/github-script@v9
         with:
           script: |
-            const fs = require('fs').promises;
-            const path = require('path');
-            const { DefaultArtifactClient } = require('@actions/artifact');
+            const { readdir } = require('node:fs/promises');
+            const { join } = require('node:path');
+            const { pathToFileURL } = require('node:url');
 
-            const artifact = new DefaultArtifactClient();
-            const files = await fs.readdir('binaries');
+            const sdkDir = join(process.cwd(), 'node_modules/@actions/artifact');
+            const { main } = require(join(sdkDir, 'package.json'));
+            const { default: artifact } = await import(pathToFileURL(join(sdkDir, main)).href);
 
-            for (const file of files) {
-              const filePath = path.join('binaries', file);
-              await artifact.uploadArtifact(file, [filePath], 'binaries');
+            for (const file of await readdir('binaries')) {
+              await artifact.uploadArtifact(file, [join('binaries', file)], 'binaries', { skipArchive: true });
             }
 
   notarize:
@@ -52,6 +52,7 @@ jobs:
         with:
           path: binaries
           merge-multiple: true
+          skip-decompress: true
 
       - run: sha256sum -b * > checksums.sha256
         working-directory: binaries
@@ -62,8 +63,8 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: checksums.sha256
           path: binaries/checksums.sha256
+          archive: false
 
   github_release:
     needs: notarize
@@ -74,6 +75,7 @@ jobs:
         with:
           path: binaries
           merge-multiple: true
+          skip-decompress: true
 
       - uses: actions/github-script@v9
         with:
@@ -158,6 +160,7 @@ jobs:
         with:
           path: binaries
           merge-multiple: true
+          skip-decompress: true
 
       - run: make dockerhub
         env:
