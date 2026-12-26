@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   binaries:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     steps:
       - uses: actions/checkout@v7
@@ -45,7 +45,7 @@ jobs:
 
   notarize:
     needs: binaries
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     steps:
       - uses: actions/download-artifact@v8
@@ -67,7 +67,7 @@ jobs:
 
   github_release:
     needs: notarize
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     steps:
       - uses: actions/download-artifact@v8
@@ -149,7 +149,7 @@ jobs:
 
   dockerhub:
     needs: binaries
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     steps:
       - uses: actions/checkout@v7
