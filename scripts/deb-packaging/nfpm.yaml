@@ -12,8 +12,6 @@ homepage: https://mediamtx.org
 license: MIT
 depends:
   - adduser
-suggests:
-  - ffmpeg
 contents:
   - src: tmp-deb/mediamtx
     dst: /usr/bin/mediamtx
