@@ -38,7 +38,7 @@ type Dest struct {
 	DestFingerprint   string
 	ReadTimeout       conf.Duration
 	BearerToken       string
-	UDPMaxPayloadSize int
+	UDPMaxPayloadSize uint64
 	Parent            logger.Writer
 
 	mutex  sync.RWMutex

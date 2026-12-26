@@ -158,20 +158,16 @@ func h264SEIHasUserDataUnregisteredUUID(nalu []byte, target [16]byte) bool {
 
 // webrtcRTPPayloadMaxSize returns the maximum RTP payload size, given the maximum UDP payload size.
 // It never exceeds the default, since WebRTC must work on arbitrary network paths.
-func webrtcRTPPayloadMaxSize(udpMaxPayloadSize int) int {
-	if udpMaxPayloadSize <= 0 {
+func webrtcRTPPayloadMaxSize(udpMaxPayloadSize uint64) int {
+	if udpMaxPayloadSize == 0 {
 		return webrtcDefaultPayloadMaxSize
 	}
 
-	// RTP header + RTP header extensions + SRTP authentication tag
-	v := udpMaxPayloadSize - rtpHeaderSize - rtpHeaderExtensionsSize - srtpAuthTagSize
-	if v > webrtcDefaultPayloadMaxSize {
-		return webrtcDefaultPayloadMaxSize
-	}
-	if v < webrtcMinPayloadMaxSize {
+	const overhead = rtpHeaderSize + rtpHeaderExtensionsSize + srtpAuthTagSize
+	if udpMaxPayloadSize < webrtcMinPayloadMaxSize+overhead {
 		return webrtcMinPayloadMaxSize
 	}
-	return v
+	return int(min(udpMaxPayloadSize-overhead, webrtcDefaultPayloadMaxSize))
 }
 
 // copyWithoutExtensions returns a copy of the packet, without extensions / CSRCs, that can be edited freely.

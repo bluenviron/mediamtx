@@ -126,14 +126,14 @@ type Server struct {
 	ServerKey          string
 	ReadTimeout        time.Duration
 	WriteTimeout       time.Duration
-	UDPReadBufferSize  uint
-	UDPWriteBufferSize uint
-	UDPMaxPayloadSize  int
+	UDPReadBufferSize  uint64
+	UDPWriteBufferSize uint64
+	UDPMaxPayloadSize  uint64
 	DumpPackets        bool
 	LiveProtocol       string
 	AvailableProtocols []string
-	AllStreamsRows     int
-	AllStreamsCols     int
+	AllStreamsRows     uint64
+	AllStreamsCols     uint64
 	Host               string
 	RTSPAddress        string
 	RTSPEncryptedOnly  bool

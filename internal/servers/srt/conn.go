@@ -90,7 +90,7 @@ type conn struct {
 	rtspAddress         string
 	readTimeout         conf.Duration
 	writeTimeout        conf.Duration
-	udpMaxPayloadSize   int
+	udpMaxPayloadSize   uint64
 	dumpPackets         bool
 	connReq             srt.ConnRequest
 	runOnConnect        string

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -253,6 +254,29 @@ func checkAlwaysAvailableFile(fpath string) error {
 	return nil
 }
 
+func gatherAndSortRegexpPathConfs(pathConfs map[string]*Path) []*Path {
+	var regexpPathConfs []*Path
+
+	for _, pathConf := range pathConfs {
+		if pathConf.Regexp != nil {
+			regexpPathConfs = append(regexpPathConfs, pathConf)
+		}
+	}
+
+	sort.Slice(regexpPathConfs, func(i, j int) bool {
+		// keep all and all_others at the end
+		if regexpPathConfs[i].Name == "all" || regexpPathConfs[i].Name == "all_others" {
+			return false
+		}
+		if regexpPathConfs[j].Name == "all" || regexpPathConfs[j].Name == "all_others" {
+			return true
+		}
+		return regexpPathConfs[i].Name < regexpPathConfs[j].Name
+	})
+
+	return regexpPathConfs
+}
+
 // FindPathConf returns the configuration corresponding to the given path name.
 func FindPathConf(pathConfs map[string]*Path, name string) (*Path, []string, error) {
 	// static path configuration
@@ -267,26 +291,7 @@ func FindPathConf(pathConfs map[string]*Path, name string) (*Path, []string, err
 		return nil, nil, fmt.Errorf("invalid path name: %w (%s)", err, name)
 	}
 
-	// gather and sort all regexp path configs
-	var regexpPathConfs []*Path
-	for _, pathConf := range pathConfs {
-		if pathConf.Regexp != nil {
-			regexpPathConfs = append(regexpPathConfs, pathConf)
-		}
-	}
-	sort.Slice(regexpPathConfs, func(i, j int) bool {
-		// keep all and all_others at the end
-		if regexpPathConfs[i].Name == "all" || regexpPathConfs[i].Name == "all_others" {
-			return false
-		}
-		if regexpPathConfs[j].Name == "all" || regexpPathConfs[j].Name == "all_others" {
-			return true
-		}
-		return regexpPathConfs[i].Name < regexpPathConfs[j].Name
-	})
-
-	// check path against regexp path configs
-	for _, pathConf := range regexpPathConfs {
+	for _, pathConf := range gatherAndSortRegexpPathConfs(pathConfs) {
 		m := pathConf.Regexp.FindStringSubmatch(name)
 		if m != nil {
 			return pathConf, m, nil
@@ -309,7 +314,7 @@ type Path struct {
 	SourceOnDemand             bool     `json:"sourceOnDemand"`
 	SourceOnDemandStartTimeout Duration `json:"sourceOnDemandStartTimeout"`
 	SourceOnDemandCloseAfter   Duration `json:"sourceOnDemandCloseAfter"`
-	MaxReaders                 int      `json:"maxReaders"`
+	MaxReaders                 uint64   `json:"maxReaders"`
 	SRTReadPassphrase          string   `json:"srtReadPassphrase"`
 	Fallback                   *string  `json:"fallback,omitempty" deprecated:"true"`
 	UseAbsoluteTimestamp       bool     `json:"useAbsoluteTimestamp"`
@@ -355,15 +360,15 @@ type Path struct {
 	RTSPRangeType          RTSPRangeType  `json:"rtspRangeType"`
 	RTSPRangeStart         string         `json:"rtspRangeStart"`
 	RTSPScale              string         `json:"rtspScale"`
-	RTSPUDPReadBufferSize  *uint          `json:"rtspUDPReadBufferSize,omitempty" deprecated:"true"`
-	RTSPUDPSourcePortRange []uint         `json:"rtspUDPSourcePortRange"`
+	RTSPUDPReadBufferSize  *uint64        `json:"rtspUDPReadBufferSize,omitempty" deprecated:"true"`
+	RTSPUDPSourcePortRange []uint64       `json:"rtspUDPSourcePortRange"`
 
 	// MPEG-TS source
-	MPEGTSUDPReadBufferSize *uint `json:"mpegtsUDPReadBufferSize,omitempty" deprecated:"true"`
+	MPEGTSUDPReadBufferSize *uint64 `json:"mpegtsUDPReadBufferSize,omitempty" deprecated:"true"`
 
 	// RTP source
-	RTPSDP               string `json:"rtpSDP"`
-	RTPUDPReadBufferSize *uint  `json:"rtpUDPReadBufferSize,omitempty" deprecated:"true"`
+	RTPSDP               string  `json:"rtpSDP"`
+	RTPUDPReadBufferSize *uint64 `json:"rtpUDPReadBufferSize,omitempty" deprecated:"true"`
 
 	// MoQ source
 	MoQTransport MoQTransport `json:"moqTransport"`
@@ -378,10 +383,10 @@ type Path struct {
 	SourceRedirect string `json:"sourceRedirect"`
 
 	// Raspberry Pi Camera source
-	RPICameraCamID                 uint      `json:"rpiCameraCamID"`
+	RPICameraCamID                 uint64    `json:"rpiCameraCamID"`
 	RPICameraSecondary             bool      `json:"rpiCameraSecondary"`
-	RPICameraWidth                 uint      `json:"rpiCameraWidth"`
-	RPICameraHeight                uint      `json:"rpiCameraHeight"`
+	RPICameraWidth                 uint64    `json:"rpiCameraWidth"`
+	RPICameraHeight                uint64    `json:"rpiCameraHeight"`
 	RPICameraHFlip                 bool      `json:"rpiCameraHFlip"`
 	RPICameraVFlip                 bool      `json:"rpiCameraVFlip"`
 	RPICameraBrightness            float64   `json:"rpiCameraBrightness"`
@@ -392,7 +397,7 @@ type Path struct {
 	RPICameraAWB                   string    `json:"rpiCameraAWB"`
 	RPICameraAWBGains              []float64 `json:"rpiCameraAWBGains"`
 	RPICameraDenoise               string    `json:"rpiCameraDenoise"`
-	RPICameraShutter               uint      `json:"rpiCameraShutter"`
+	RPICameraShutter               uint64    `json:"rpiCameraShutter"`
 	RPICameraMetering              string    `json:"rpiCameraMetering"`
 	RPICameraGain                  float64   `json:"rpiCameraGain"`
 	RPICameraEV                    float64   `json:"rpiCameraEV"`
@@ -406,12 +411,12 @@ type Path struct {
 	RPICameraAfSpeed               string    `json:"rpiCameraAfSpeed"`
 	RPICameraLensPosition          float64   `json:"rpiCameraLensPosition"`
 	RPICameraAfWindow              string    `json:"rpiCameraAfWindow"`
-	RPICameraFlickerPeriod         uint      `json:"rpiCameraFlickerPeriod"`
+	RPICameraFlickerPeriod         uint64    `json:"rpiCameraFlickerPeriod"`
 	RPICameraTextOverlayEnable     bool      `json:"rpiCameraTextOverlayEnable"`
 	RPICameraTextOverlay           string    `json:"rpiCameraTextOverlay"`
 	RPICameraCodec                 string    `json:"rpiCameraCodec"`
-	RPICameraIDRPeriod             uint      `json:"rpiCameraIDRPeriod"`
-	RPICameraBitrate               uint      `json:"rpiCameraBitrate"`
+	RPICameraIDRPeriod             uint64    `json:"rpiCameraIDRPeriod"`
+	RPICameraBitrate               uint64    `json:"rpiCameraBitrate"`
 	RPICameraProfile               *string   `json:"rpiCameraProfile,omitempty" deprecated:"true"`
 	RPICameraLevel                 *string   `json:"rpiCameraLevel,omitempty" deprecated:"true"`
 	RPICameraHardwareH264Profile   *string   `json:"rpiCameraHardwareH264Profile,omitempty" deprecated:"true"`
@@ -420,18 +425,18 @@ type Path struct {
 	RPICameraSoftwareH264Level     *string   `json:"rpiCameraSoftwareH264Level,omitempty" deprecated:"true"`
 	RPICameraH264Profile           string    `json:"rpiCameraH264Profile"`
 	RPICameraH264Level             string    `json:"rpiCameraH264Level"`
-	RPICameraJPEGQuality           *uint     `json:"rpiCameraJPEGQuality,omitempty" deprecated:"true"`
-	RPICameraMJPEGQuality          uint      `json:"rpiCameraMJPEGQuality"`
+	RPICameraJPEGQuality           *uint64   `json:"rpiCameraJPEGQuality,omitempty" deprecated:"true"`
+	RPICameraMJPEGQuality          uint64    `json:"rpiCameraMJPEGQuality"`
 	RPICameraPrimaryName           string    `json:"-"` // filled by Validate()
 	RPICameraSecondaryCodec        string    `json:"-"` // filled by Validate()
-	RPICameraSecondaryWidth        uint      `json:"-"` // filled by Validate()
-	RPICameraSecondaryHeight       uint      `json:"-"` // filled by Validate()
+	RPICameraSecondaryWidth        uint64    `json:"-"` // filled by Validate()
+	RPICameraSecondaryHeight       uint64    `json:"-"` // filled by Validate()
 	RPICameraSecondaryFPS          float64   `json:"-"` // filled by Validate()
-	RPICameraSecondaryIDRPeriod    uint      `json:"-"` // filled by Validate()
-	RPICameraSecondaryBitrate      uint      `json:"-"` // filled by Validate()
+	RPICameraSecondaryIDRPeriod    uint64    `json:"-"` // filled by Validate()
+	RPICameraSecondaryBitrate      uint64    `json:"-"` // filled by Validate()
 	RPICameraSecondaryH264Profile  string    `json:"-"` // filled by Validate()
 	RPICameraSecondaryH264Level    string    `json:"-"` // filled by Validate()
-	RPICameraSecondaryMJPEGQuality uint      `json:"-"` // filled by Validate()
+	RPICameraSecondaryMJPEGQuality uint64    `json:"-"` // filled by Validate()
 
 	// Hooks
 	RunOnInit                  string   `json:"runOnInit"`
@@ -478,7 +483,7 @@ func (pconf *Path) setDefaults() {
 	pconf.OverridePublisher = true
 
 	// RTSP source
-	pconf.RTSPUDPSourcePortRange = []uint{32768, 60999}
+	pconf.RTSPUDPSourcePortRange = []uint64{32768, 60999}
 
 	// MoQ source
 	pconf.MoQTransport = MoQTransportQUIC
@@ -685,15 +690,30 @@ func (pconf *Path) validateShared(conf *Conf) error {
 		return fmt.Errorf("invalid 'srtPublishPassphrase': %w", err)
 	}
 
+	for _, buf := range []struct {
+		name string
+		size *uint64
+	}{
+		{"rtspUDPReadBufferSize", pconf.RTSPUDPReadBufferSize},
+		{"mpegtsUDPReadBufferSize", pconf.MPEGTSUDPReadBufferSize},
+		{"rtpUDPReadBufferSize", pconf.RTPUDPReadBufferSize},
+	} {
+		if buf.size != nil && *buf.size > math.MaxInt32 {
+			return fmt.Errorf("'%s' must be at most %d", buf.name, math.MaxInt32)
+		}
+	}
+
 	// RTSP source
 
 	ports := pconf.RTSPUDPSourcePortRange
 	if len(ports) != 2 {
 		return fmt.Errorf("'rtspUDPSourcePortRange' must contain exactly two ports")
 	}
+
 	if ports[0] == 0 || ports[0] > 65535 || ports[1] == 0 || ports[1] > 65535 {
 		return fmt.Errorf("'rtspUDPSourcePortRange' ports must be between 1 and 65535")
 	}
+
 	if ports[0] >= ports[1] {
 		return fmt.Errorf("'rtspUDPSourcePortRange' start port must be less than end port")
 	}
@@ -720,6 +740,32 @@ func (pconf *Path) validateShared(conf *Conf) error {
 
 	if pconf.RPICameraHeight == 0 {
 		return fmt.Errorf("invalid 'rpiCameraHeight' value")
+	}
+
+	// The camera executable parses these fields with atoi, even though it stores them as unsigned.
+	for _, field := range []struct {
+		name  string
+		value uint64
+	}{
+		{"rpiCameraCamID", pconf.RPICameraCamID},
+		{"rpiCameraWidth", pconf.RPICameraWidth},
+		{"rpiCameraHeight", pconf.RPICameraHeight},
+		{"rpiCameraShutter", pconf.RPICameraShutter},
+		{"rpiCameraFlickerPeriod", pconf.RPICameraFlickerPeriod},
+		{"rpiCameraIDRPeriod", pconf.RPICameraIDRPeriod},
+		{"rpiCameraBitrate", pconf.RPICameraBitrate},
+	} {
+		if field.value > math.MaxInt32 {
+			return fmt.Errorf("'%s' must not exceed %d", field.name, math.MaxInt32)
+		}
+	}
+
+	if pconf.RPICameraJPEGQuality != nil {
+		if *pconf.RPICameraJPEGQuality > 100 {
+			return fmt.Errorf("'rpiCameraJPEGQuality' must be between 0 and 100")
+		}
+	} else if pconf.RPICameraMJPEGQuality > 100 {
+		return fmt.Errorf("'rpiCameraMJPEGQuality' must be between 0 and 100")
 	}
 
 	switch pconf.RPICameraExposure {
@@ -772,6 +818,12 @@ func (pconf *Path) validateShared(conf *Conf) error {
 	case "auto", "hardwareH264", "softwareH264", "mjpeg":
 	default:
 		return fmt.Errorf("supported codecs for a RPI Camera stream are auto, hardwareH264, softwareH264, mjpeg")
+	}
+
+	// The software encoder multiplies the bitrate by 1.2f before converting it to a C int.
+	if (pconf.RPICameraCodec == "softwareH264" || (pconf.RPICameraCodec == "auto" && !pconf.RPICameraSecondary)) &&
+		float64(pconf.RPICameraBitrate)*float64(float32(1.2)) >= math.MaxInt32+1 {
+		return fmt.Errorf("'rpiCameraBitrate' is too large for the software H264 encoder")
 	}
 
 	switch pconf.RPICameraH264Profile {

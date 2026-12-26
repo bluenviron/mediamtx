@@ -196,7 +196,7 @@ type PeerConnection struct {
 	AdditionalHosts              []string
 	STUNGatherTimeout            time.Duration
 	SupportsIPv6                 bool
-	UDPMaxPayloadSize            int
+	UDPMaxPayloadSize            uint64
 	Publish                      bool
 	OutboundTracks               []*OutboundTrack
 	OutboundDataChannels         []*OutboundDataChannel

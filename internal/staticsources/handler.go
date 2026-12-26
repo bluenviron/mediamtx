@@ -71,10 +71,10 @@ type Handler struct {
 	DumpPackets        bool
 	ReadTimeout        conf.Duration
 	WriteTimeout       conf.Duration
-	WriteQueueSize     int
-	UDPReadBufferSize  uint
-	UDPWriteBufferSize uint
-	UDPMaxPayloadSize  int
+	WriteQueueSize     uint64
+	UDPReadBufferSize  uint64
+	UDPWriteBufferSize uint64
+	UDPMaxPayloadSize  uint64
 	RTSPEncryption     conf.Encryption
 	SupportsIPv6       bool
 	Matches            []string

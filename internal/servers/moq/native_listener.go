@@ -23,9 +23,9 @@ type nativeListenerParent interface {
 type nativeListener struct {
 	address            string
 	getCertificate     func(*tls.ClientHelloInfo) (*tls.Certificate, error)
-	udpReadBufferSize  uint
-	udpWriteBufferSize uint
-	udpMaxPayloadSize  int
+	udpReadBufferSize  uint64
+	udpWriteBufferSize uint64
+	udpMaxPayloadSize  uint64
 	parent             nativeListenerParent
 
 	ctx          context.Context
