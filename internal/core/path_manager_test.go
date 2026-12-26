@@ -248,6 +248,33 @@ func TestPathManagerConfigHotReload(t *testing.T) {
 	require.Equal(t, "all", pathData.ConfName)
 }
 
+func TestPathManagerReloadSourceRedirect(t *testing.T) {
+	p, ok := newInstance(t, "paths:\n"+
+		"  '~^cam(.)(.)$':\n"+
+		"    source: redirect\n"+
+		"    sourceRedirect: /new_$G1\n")
+	require.Equal(t, true, ok)
+	defer p.Close()
+
+	req := defs.PathDescribeReq{
+		Author:        test.NilLogger,
+		AccessRequest: defs.PathAccessRequest{Name: "cam12", SkipAuth: true},
+	}
+
+	res, err := p.pathManager.Describe(req)
+	require.NoError(t, err)
+	require.Equal(t, "/new_1", res.Redirect)
+
+	pathConf := p.conf.Paths["~^cam(.)(.)$"].Clone()
+	pathConf.Name = "~^cam(..)$"
+	pathConf.Regexp = regexp.MustCompile("^cam(..)$")
+	p.pathManager.ReloadPathConfs(map[string]*conf.Path{pathConf.Name: pathConf})
+
+	res, err = p.pathManager.Describe(req)
+	require.NoError(t, err)
+	require.Equal(t, "/new_12", res.Redirect)
+}
+
 func TestPathManagerRecreateAlwaysRemuxPath(t *testing.T) {
 	p, ok := newInstance(t, "rtsp: no\nrtmp: no\nwebrtc: no\nsrt: no\nmoq: no\n"+
 		"hlsAlwaysRemux: yes\npaths:\n  test:\n    alwaysAvailable: yes\n"+

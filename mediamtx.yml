@@ -699,6 +699,9 @@ pathDefaults:
 
   # Path to which clients will be redirected.
   # It can be a relative path (i.e. /otherstream) or an absolute RTSP URL.
+  # The following variables can be used:
+  # * $MTX_QUERY: query parameters (passed by reader). They can be added only to an absolute RTSP URL.
+  # * $G1, $G2, ...: regular expression groups, if path name is a regular expression.
   sourceRedirect:
 
   ###############################################
