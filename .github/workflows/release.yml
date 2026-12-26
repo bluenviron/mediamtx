@@ -118,7 +118,7 @@ jobs:
               '',
               '## Security of released binaries',
               '',
-              `Binaries are compiled from source code by the [Release workflow](${repoUrl}/actions/workflows/release.yml), which is a fully-visible process that prevents any change or external interference in produced artifacts.`,
+              `Binaries are compiled by the [Release workflow](${repoUrl}/actions/workflows/release.yml), which is a fully-visible process that prevents any change or external interference from source code to artifacts.`,
               '',
               'Checksums of binaries are published in a public blockchain by using [GitHub Attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) and can be verified by running:',
               '',
