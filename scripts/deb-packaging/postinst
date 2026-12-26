@@ -36,9 +36,14 @@ fi
 
 if [ -d /run/systemd/system ]; then
     systemctl --system daemon-reload >/dev/null || true
-    if [ -n "${2:-}" ]; then
+    if [ -n "${2:-}" ] || { [ "$1" = configure ] && [ -f /run/mediamtx1-takeover ] &&
+        systemctl --system --quiet is-active "$unit"; }; then
         deb-systemd-invoke restart "$unit" >/dev/null || true
     else
         deb-systemd-invoke start "$unit" >/dev/null || true
     fi
+fi
+
+if [ "$1" = configure ]; then
+    rm -f /run/mediamtx1-takeover
 fi

@@ -1,4 +1,4 @@
-name: mediamtx
+name: mediamtx1
 arch: ${DEB_ARCH}
 platform: linux
 version: ${DEB_VERSION}
@@ -12,6 +12,8 @@ homepage: https://mediamtx.org
 license: MIT
 depends:
   - adduser
+replaces:
+  - mediamtx
 contents:
   - src: tmp-deb/mediamtx
     dst: /usr/bin/mediamtx
@@ -27,10 +29,16 @@ contents:
     file_info:
       mode: 0644
   - src: tmp-deb/LICENSE
+    dst: /usr/share/doc/mediamtx1/copyright
+    file_info:
+      mode: 0644
+  # Take over the legacy license file so dpkg retires the legacy "mediamtx" package without purging it.
+  - src: tmp-deb/LICENSE
     dst: /usr/share/doc/mediamtx/copyright
     file_info:
       mode: 0644
 scripts:
+  preinstall: scripts/deb-packaging/preinst
   postinstall: scripts/deb-packaging/postinst
   preremove: scripts/deb-packaging/prerm
   postremove: scripts/deb-packaging/postrm

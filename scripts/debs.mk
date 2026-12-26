@@ -38,8 +38,7 @@ build_deb() {
     ' tmp-deb/mediamtx.yml > tmp-deb/mediamtx.yml.new
     mv tmp-deb/mediamtx.yml.new tmp-deb/mediamtx.yml
 
-    nfpm package -p deb -f scripts/deb-packaging/nfpm.yaml \
-        -t "debs/mediamtx_$${VERSION}_linux_$${DEB_ARCH}.deb"
+    nfpm package -p deb -f scripts/deb-packaging/nfpm.yaml -t debs/
 
     rm -rf tmp-deb
 }

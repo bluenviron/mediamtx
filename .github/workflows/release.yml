@@ -116,12 +116,10 @@ jobs:
             const currentRelease = context.ref.slice('refs/tags/'.length);
             const repoUrl = `https://github.com/${owner}/${repo}`;
             const downloadUrl = `${repoUrl}/releases/download/${encodeURIComponent(currentRelease)}`;
-            const downloadLinks = (assets) => assets.map(([label, suffix]) => {
-              const filename = `mediamtx_${currentRelease}_${suffix}`;
-              return `[${label}](${downloadUrl}/${encodeURIComponent(filename)})`;
-            }).join(' | ');
+            const downloadLink = (label, filename) => `[${label}](${downloadUrl}/${encodeURIComponent(filename)})`;
+            const files = await fs.readdir('binaries');
 
-            const standalone = downloadLinks([
+            const standalone = [
               ['Windows', 'windows_amd64.zip'],
               ['Linux amd64', 'linux_amd64.tar.gz'],
               ['Linux arm64', 'linux_arm64.tar.gz'],
@@ -129,12 +127,16 @@ jobs:
               ['Linux armv6', 'linux_armv6.tar.gz'],
               ['macOS amd64', 'darwin_amd64.tar.gz'],
               ['macOS arm64', 'darwin_arm64.tar.gz'],
-            ]);
-            const debs = downloadLinks([
-              ['Deb for Linux amd64', 'linux_amd64.deb'],
-              ['Deb for Linux arm64', 'linux_arm64.deb'],
-              ['Deb for Linux armv7', 'linux_armhf.deb'],
-            ]);
+            ].map(([label, suffix]) => downloadLink(label, `mediamtx_${currentRelease}_${suffix}`)).join(' | ');
+
+            const debs = [
+              ['Deb for Linux amd64', 'amd64'],
+              ['Deb for Linux arm64', 'arm64'],
+              ['Deb for Linux armv7', 'armhf'],
+            ].map(([label, arch]) => {
+              const filename = files.find((name) => name.endsWith(`_${arch}.deb`));
+              return downloadLink(label, filename);
+            }).join(' | ');
 
             const body = [
               '## Quick download links',
@@ -154,7 +156,7 @@ jobs:
               'Checksums of binaries are published in a public blockchain by using [GitHub Attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) and can be verified by running:',
               '',
               '```',
-              `ls mediamtx_* | xargs -L1 gh attestation verify --repo ${owner}/${repo}`,
+              `ls mediamtx* | xargs -L1 gh attestation verify --repo ${owner}/${repo}`,
               '```',
               '',
             ].join('\n');
@@ -168,7 +170,7 @@ jobs:
             });
             const release_id = res.data.id;
 
-            for (const name of await fs.readdir('./binaries/')) {
+            for (const name of files) {
               await github.rest.repos.uploadReleaseAsset({
                 owner,
                 repo,
