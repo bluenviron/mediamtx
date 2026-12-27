@@ -25,18 +25,68 @@
         height: 100%;
         object-fit: contain;
       }
-      #mute {
+      #controls {
         position: absolute;
-        bottom: 40px;
-        right: 40px;
+        bottom: 0;
+        right: 0;
+        display: flex;
+        align-items: flex-end;
+      }
+      #audio {
+        display: flex;
+        flex-direction: column-reverse;
+        align-items: center;
+        border-radius: 4px 4px 0 0;
+      }
+      #fullscreen {
+        border-radius: 4px 0 0;
+      }
+      #audio,
+      #fullscreen {
+        background: rgb(0 0 0 / 80%);
+      }
+      #controls button {
         width: 60px;
         height: 60px;
-        background-image: url("data:image/svg+xml,%3C%3Fxml version='1.0' encoding='UTF-8'%3F%3E%3Csvg id='Layer_1' data-name='Layer 1' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'%3E%3Cdefs%3E%3Cstyle%3E .cls-1 %7B fill: %23fff; %7D .cls-2 %7B fill: %23cdcfd0; %7D %3C/style%3E%3C/defs%3E%3Cline class='cls-1' x1='20.08' y1='20.08' x2='279.92' y2='279.92'/%3E%3Cg%3E%3Cpath class='cls-2' d='M199.86,150.24c0,7.59-1.21,15.03-3.5,22.07l8.33,8.33c3.81-9.55,5.85-19.84,5.85-30.4,0-27.34-13.54-52.81-36.23-68.14l-5.97,8.84c19.74,13.34,31.53,35.51,31.53,59.3Z'/%3E%3Cpath class='cls-2' d='M177.82,201.87c-2.73,2.62-5.67,5.04-8.84,7.22l6.07,8.77c3.69-2.55,7.13-5.39,10.31-8.45l-7.54-7.54Z'/%3E%3C/g%3E%3Crect class='cls-2' x='141.5' y='-33.74' width='17' height='367.48' transform='translate(-62.13 150) rotate(-45)'/%3E%3Cg%3E%3Cpath class='cls-2' d='M231.75,150.24c0,16.38-4.22,31.98-11.88,45.59l7.81,7.81c9.49-15.77,14.75-34.1,14.75-53.39,0-39.5-21.98-74.98-57.35-92.6l-4.76,9.55c31.73,15.81,51.44,47.63,51.44,83.05Z'/%3E%3Cpath class='cls-2' d='M197.89,221.93c-5.34,4.36-11.21,8.19-17.58,11.36l4.76,9.55c7.42-3.7,14.24-8.19,20.4-13.33l-7.58-7.58Z'/%3E%3C/g%3E%3Cg%3E%3Cpath class='cls-2' d='M260.74,150c0,24.2-7.65,46.96-21.11,65.59l7.56,7.56c.91-1.22,1.8-2.46,2.67-3.72,14.1-20.47,21.55-44.48,21.55-69.43s-7.45-48.96-21.55-69.43c-13.77-19.99-32.91-35.32-55.35-44.34l-3.98,9.9c42.65,17.13,70.2,57.9,70.2,103.86Z'/%3E%3Cpath class='cls-2' d='M215.73,239.78c-7.63,5.66-16.06,10.42-25.2,14.09l3.98,9.9c10.38-4.17,20.04-9.7,28.8-16.41l-7.58-7.58Z'/%3E%3C/g%3E%3Cg%3E%3Cpolygon class='cls-2' points='146.6 124.61 146.6 54.28 111.14 89.14 146.6 124.61'/%3E%3Cpolygon class='cls-2' points='80.49 106.57 28.59 106.57 28.59 201.95 85.17 201.95 146.6 254.25 146.6 172.69 80.49 106.57'/%3E%3C/g%3E%3C/svg%3E");
-        background-size: 80%;
-        background-position: center;
-        background-repeat: no-repeat;
+        padding: 8px;
+        border: 0;
         cursor: pointer;
+      }
+      #mute {
+        background: transparent;
+      }
+      #controls button:hover {
+        background: rgb(32 32 32 / 80%);
+      }
+      #controls svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        fill: none;
+        stroke: white;
+        stroke-width: 3;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      [aria-pressed="true"] .inactive,
+      [aria-pressed="false"] .active {
         display: none;
+      }
+      #volume {
+        writing-mode: vertical-lr;
+        direction: rtl;
+        height: min(100px, 100vh - 84px);
+        width: 24px;
+        margin: 12px 0;
+        accent-color: #ddd;
+      }
+      @media (hover: hover) {
+        #audio:not(:hover, :focus-within) #volume {
+          height: 0;
+          margin: 0;
+          opacity: 0;
+          pointer-events: none;
+        }
       }
       #message {
         position: absolute;
@@ -57,18 +107,84 @@
         text-shadow: 0 0 5px black;
       }
     </style>
-    <script defer src="./reader.js"></script>
+    <script defer src="./reader.js?v=2"></script>
   </head>
   <body>
     <div id="video"></div>
-    <div id="mute"></div>
+    <!-- Icons from bluenviron/mediamtx-ui (MIT, Copyright (c) 2026 aler9). -->
+    <div id="controls">
+      <div id="audio">
+        <button id="mute" aria-label="Mute" aria-pressed="false" hidden>
+          <svg viewBox="0 0 50 50" aria-hidden="true">
+            <path d="M8 19h8l11-9v30l-11-9H8z" />
+            <path
+              class="inactive"
+              d="M33 19a9 9 0 0 1 0 12m5-17a16 16 0 0 1 0 22"
+            />
+            <path class="active" d="M34 20l10 10m0-10L34 30" />
+          </svg>
+        </button>
+        <input
+          id="volume"
+          type="range"
+          aria-label="Volume"
+          aria-orientation="vertical"
+          value="100"
+          hidden
+        />
+      </div>
+      <button
+        id="fullscreen"
+        aria-label="Fullscreen"
+        aria-pressed="false"
+        hidden
+      >
+        <svg viewBox="0 0 50 50" aria-hidden="true">
+          <path
+            class="inactive"
+            d="M20 9H9v11m21-11h11v11M9 30v11h11m21-11v11H30"
+          />
+          <path
+            class="active"
+            d="M9 20h11V9m10 0v11h11M9 30h11v11m10 0V30h11"
+          />
+        </svg>
+      </button>
+    </div>
     <div id="message"></div>
 
     <script>
       const message = document.getElementById("message");
       const mute = document.getElementById("mute");
+      const volume = document.getElementById("volume");
+      const fullscreen = document.getElementById("fullscreen");
+
+      // The Web UI has its own fullscreen button and wraps grid previews in links.
+      const frame = window.frameElement;
+      const inWebUI = frame && window.parent.__MEDIAMTX_UI__ !== undefined;
+      const isPreview = inWebUI && frame.closest("a") !== null;
+      if (inWebUI) {
+        document.getElementById("controls").style.right = "60px";
+      }
+      fullscreen.hidden = inWebUI || !document.fullscreenEnabled;
 
       let reader = null;
+      let lastVolume = volume.valueAsNumber;
+      let audioBlocked = false;
+
+      const isMuted = () => audioBlocked || volume.valueAsNumber === 0;
+      const updateMute = () => mute.setAttribute("aria-pressed", isMuted());
+
+      const applyVolume = () => {
+        reader.setVolume(volume.valueAsNumber / 100);
+        updateMute();
+      };
+
+      const resumeAudio = () => {
+        if (audioBlocked && volume.valueAsNumber > 0) {
+          reader.unmute();
+        }
+      };
 
       const setMessage = (str) => {
         message.innerText = str;
@@ -88,15 +204,21 @@
               pass: creds?.pass,
               videoElement: document.getElementById("video"),
               onError: (err) => {
+                mute.hidden = volume.hidden = true;
                 setMessage(err);
               },
               onSubscribed: (hasAudio) => {
+                mute.hidden = volume.hidden = isPreview || !hasAudio;
                 setMessage("");
               },
               onAudioMuted: (muted) => {
-                mute.style.display = muted ? "block" : "none";
+                audioBlocked = muted;
+                updateMute();
               },
             });
+            if (isPreview) {
+              reader.setVolume(0);
+            }
           })
           .catch((err) => {
             setMessage("Failed to fetch credentials: " + err);
@@ -104,9 +226,28 @@
       });
 
       mute.addEventListener("click", () => {
-        if (reader !== null) {
-          reader.unmute();
+        volume.value = isMuted() ? lastVolume : 0;
+        applyVolume();
+        resumeAudio();
+      });
+
+      volume.addEventListener("input", applyVolume);
+      volume.addEventListener("change", () => {
+        if (volume.valueAsNumber > 0) {
+          lastVolume = volume.valueAsNumber;
         }
+        resumeAudio();
+      });
+
+      fullscreen.addEventListener("click", () => {
+        const request = document.fullscreenElement
+          ? document.exitFullscreen()
+          : document.documentElement.requestFullscreen();
+        request.catch((err) => console.error(err));
+      });
+
+      document.addEventListener("fullscreenchange", () => {
+        fullscreen.setAttribute("aria-pressed", !!document.fullscreenElement);
       });
     </script>
   </body>
