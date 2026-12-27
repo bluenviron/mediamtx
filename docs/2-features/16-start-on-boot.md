@@ -28,6 +28,8 @@ sudo mv mediamtx.yml /usr/local/etc/mediamtx/
 
 Create a _systemd_ service:
 
+- Note that `SupplementaryGroups=video` is commented out by default. This parameter can be used to fix a permission issue where the mediamtx service is unable to open the camera device (as evidenced by `journalctl -u mediamtx.service`). Replace `video` with the group that has access to your camera device, if different. You can check this by using `ls -la` against the camera device, for example `ls -la /dev/media0`.
+
 ```sh
 sudo tee /etc/systemd/system/mediamtx.service >/dev/null << EOF
 [Unit]
@@ -38,6 +40,7 @@ ExecStart=/usr/local/bin/mediamtx /usr/local/etc/mediamtx/mediamtx.yml
 DynamicUser=yes
 StateDirectory=mediamtx
 WorkingDirectory=/var/lib/mediamtx
+#SupplementaryGroups=video
 
 [Install]
 WantedBy=multi-user.target
