@@ -30,61 +30,79 @@ func formatLPCMConfig(f *format.LPCM) string {
 		f.BitDepth, f.SampleRate, f.ChannelCount)
 }
 
-func mediasAreCompatible(medias1 []*description.Media, medias2 []*description.Media) error {
+func mediaFormatsHaveSameTypes(media1, media2 *description.Media) bool {
+	if media1.Type != media2.Type || len(media1.Formats) != len(media2.Formats) {
+		return false
+	}
+
+	for i := range media1.Formats {
+		if reflect.TypeOf(media1.Formats[i]) != reflect.TypeOf(media2.Formats[i]) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func mediasAreCompatible(medias1 []*description.Media, medias2 []*description.Media) ([]*description.Media, error) {
 	if len(medias1) != len(medias2) {
-		return fmt.Errorf("wants to publish %v, but stream expects %v",
+		return nil, fmt.Errorf("wants to publish %v, but stream expects %v",
 			formatlabel.MediasToLabels(medias2), formatlabel.MediasToLabels(medias1))
 	}
 
-	for i := range medias1 {
-		if len(medias1[i].Formats) != len(medias2[i].Formats) {
-			return fmt.Errorf("wants to publish %v, but stream expects %v",
-				formatlabel.MediasToLabels(medias2), formatlabel.MediasToLabels(medias1))
+	matchedMedias := make([]*description.Media, len(medias2))
+	used := make([]bool, len(medias1))
+	// Media order is not significant in formats such as MPEG-TS. Match each
+	// incoming media to the first unused media with the same type and formats.
+	for i, media2 := range medias2 {
+		for j, media1 := range medias1 {
+			if !used[j] && mediaFormatsHaveSameTypes(media1, media2) {
+				matchedMedias[i] = media1
+				used[j] = true
+				break
+			}
 		}
 
-		for j := range medias1[i].Formats {
-			if reflect.TypeOf(medias1[i].Formats[j]) != reflect.TypeOf(medias2[i].Formats[j]) {
-				return fmt.Errorf("wants to publish %v, but stream expects %v",
-					formatlabel.MediasToLabels(medias2), formatlabel.MediasToLabels(medias1))
-			}
+		if matchedMedias[i] == nil {
+			return nil, fmt.Errorf("wants to publish %v, but stream expects %v",
+				formatlabel.MediasToLabels(medias2), formatlabel.MediasToLabels(medias1))
 		}
 	}
 
-	for i := range medias1 {
-		for j := range medias1[i].Formats {
-			switch format1 := medias1[i].Formats[j].(type) {
-			case *format.MPEG4Audio:
-				format2 := medias2[i].Formats[j].(*format.MPEG4Audio)
+	for i, media1 := range matchedMedias {
+		media2 := medias2[i]
 
+		for j := range media1.Formats {
+			switch format1 := media1.Formats[j].(type) {
+			case *format.MPEG4Audio:
+				format2 := media2.Formats[j].(*format.MPEG4Audio)
 				if !reflect.DeepEqual(format1.Config, format2.Config) {
-					return fmt.Errorf("MPEG-4 audio configuration does not match, is %s, but stream expects %s",
+					return nil, fmt.Errorf("MPEG-4 audio configuration does not match, is %s, but stream expects %s",
 						formatMPEG4AudioConfig(format2.Config), formatMPEG4AudioConfig(format1.Config))
 				}
 
 			case *format.G711:
-				format2 := medias2[i].Formats[j].(*format.G711)
-
+				format2 := media2.Formats[j].(*format.G711)
 				if format1.MULaw != format2.MULaw ||
 					format1.SampleRate != format2.SampleRate ||
 					format1.ChannelCount != format2.ChannelCount {
-					return fmt.Errorf("G711 configuration does not match, is %s, but stream expects %s",
+					return nil, fmt.Errorf("G711 configuration does not match, is %s, but stream expects %s",
 						formatG711Config(format2), formatG711Config(format1))
 				}
 
 			case *format.LPCM:
-				format2 := medias2[i].Formats[j].(*format.LPCM)
-
+				format2 := media2.Formats[j].(*format.LPCM)
 				if format1.BitDepth != format2.BitDepth ||
 					format1.SampleRate != format2.SampleRate ||
 					format1.ChannelCount != format2.ChannelCount {
-					return fmt.Errorf("LPCM configuration does not match, is %s, but stream expects %s",
+					return nil, fmt.Errorf("LPCM configuration does not match, is %s, but stream expects %s",
 						formatLPCMConfig(format2), formatLPCMConfig(format1))
 				}
 			}
 		}
 	}
 
-	return nil
+	return matchedMedias, nil
 }
 
 func lastStreamTime(medias map[*description.Media]*streamMedia) (time.Duration, time.Time, bool) {
@@ -120,6 +138,8 @@ type SubStream struct {
 
 // Initialize initializes the SubStream.
 func (ss *SubStream) Initialize() error {
+	matchedMedias := ss.Stream.OrigDesc.Medias
+
 	if !ss.Stream.AlwaysAvailable {
 		if ss.Stream.subStream != nil {
 			panic("should not happen")
@@ -133,7 +153,8 @@ func (ss *SubStream) Initialize() error {
 			panic("should not happen")
 		}
 
-		err := mediasAreCompatible(ss.Stream.OrigDesc.Medias, ss.InDesc.Medias)
+		var err error
+		matchedMedias, err = mediasAreCompatible(ss.Stream.OrigDesc.Medias, ss.InDesc.Medias)
 		if err != nil {
 			return err
 		}
@@ -146,11 +167,9 @@ func (ss *SubStream) Initialize() error {
 	ss.medias = make(map[*description.Media]*subStreamMedia)
 
 	for i, inMedia := range ss.InDesc.Medias {
-		origMedia := ss.Stream.OrigDesc.Medias[i]
-
 		ssm := &subStreamMedia{
 			inMedia:       inMedia,
-			streamMedia:   ss.Stream.medias[origMedia],
+			streamMedia:   ss.Stream.medias[matchedMedias[i]],
 			useRTPPackets: ss.UseRTPPackets,
 		}
 		err := ssm.initialize()
@@ -160,18 +179,16 @@ func (ss *SubStream) Initialize() error {
 		ss.medias[inMedia] = ssm
 	}
 
-	if ss.Stream.AlwaysAvailable {
-		if ss.Stream.offlineSubStream != nil {
-			ss.Stream.Parent.Log(logger.Info, "stream is online")
+	if ss.Stream.AlwaysAvailable && ss.Stream.offlineSubStream != nil {
+		ss.Stream.Parent.Log(logger.Info, "stream is online")
 
-			// wait for the entire duration of the last sample of the offline sub stream
-			// to minimize errors in clients.
-			// TODO: it would be better in the future to wait for the last sample
-			// of normal sub streams as well (this is currently impossible because
-			// we don't know the duration of their samples).
-			ss.Stream.offlineSubStream.close(true)
-			ss.Stream.offlineSubStream = nil
-		}
+		// wait for the entire duration of the last sample of the offline sub stream
+		// to minimize errors in clients.
+		// TODO: it would be better in the future to wait for the last sample
+		// of normal sub streams as well (this is currently impossible because
+		// we don't know the duration of their samples).
+		ss.Stream.offlineSubStream.close(true)
+		ss.Stream.offlineSubStream = nil
 	}
 
 	ss.Stream.mutex.Lock()
