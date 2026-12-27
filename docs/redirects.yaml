@@ -1,5 +1,4 @@
 kickoff/installation: kickoff/install
-kickoff/basic-usage: features/basic-usage
 kickoff/architecture: features/architecture
 
 usage/publish: publish/overview
@@ -82,6 +81,7 @@ static-sources/raspberry-pi-cameras: publish/raspberry-pi-cameras
 
 read/overview: features/read
 
+features/basic-usage: kickoff/basic-usage
 features/embed-streams-in-a-website: read/web-browsers
 features/scaling: features/scalability
 features/publish: features/publish-and-read

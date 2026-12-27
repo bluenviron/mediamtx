@@ -52,7 +52,7 @@ We also provide instructions for reading streams with specific software:
 
 There isn't a single answer to this question; it depends on the specific use case. Think about the overall system you want to implement, from the source to the final destination. Usually some protocol is used for the publishing/ingestion operation, and a different one is used by clients to read streams.
 
-Regarding publishing/ingestion, if the source is an IP camera, you probably want to use the protocol offered by the camera (RTSP, RTMP). If the source is broadcasting software, you might want to use its native protocol (RTMP, WebRTC, SRT). If the source is a user connected to your website through a browser, you might want to use a browser-native protocol (Media-over-QUIC, WebRTC).
+Regarding publishing, if the source is an IP camera, you probably want to use the protocol offered by the camera (RTSP, RTMP). If the source is broadcasting software, you might want to use its native protocol (RTMP, WebRTC, SRT). If the source is a user connected to your website through a browser, you might want to use a browser-native protocol (Media-over-QUIC, WebRTC).
 
 Regarding reading, the protocol choice depends on the intended audience. If readers are users connected through a website, you might want to use a browser-native protocol (Media-over-.QUIC, WebRTC). If you need to serve a large number of readers, you might want to consider HLS. On a local network, multicast-capable protocols (RTSP, RTP) allow to save bandwidth since packets are sent once per stream and not per user.
 
