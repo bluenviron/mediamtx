@@ -333,6 +333,22 @@ rtmpServerCert: server.crt
 rtmpTrustedProxies: []
 
 ###############################################
+# Global settings -> HTTP-FLV server
+
+# Serve live streams at http://host:8080/<path>.flv (H264 and/or AAC).
+httpFLV: false
+# Address of the TCP/HTTP listener.
+httpFLVAddress: :8080
+# Enable HTTPS and supply the TLS key and certificate.
+httpFLVEncryption: false
+httpFLVServerKey: server.key
+httpFLVServerCert: server.crt
+# Allowed CORS origins.
+httpFLVAllowOrigins: ["*"]
+# IPs or CIDRs of proxies trusted to forward the client IP.
+httpFLVTrustedProxies: []
+
+###############################################
 # Global settings -> HLS server
 
 # Enable the HLS server, which allows to read streams with the HLS protocol.

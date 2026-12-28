@@ -25,6 +25,63 @@ _MediaMTX_ is a ready-to-use and zero-dependency live media server and media pro
 
 </div>
 
+## HTTP-FLV playback in this fork
+
+Build this fork from source with the Go version specified in [go.mod](go.mod). HTTP-FLV is disabled by default and runs independently of HLS and RTMP.
+
+```sh
+go generate ./...
+go build -o ./tmp/mediamtx .
+MTX_HTTPFLV=true MTX_HTTPFLVADDRESS=127.0.0.1:8080 ./tmp/mediamtx mediamtx.yml
+```
+
+To enable it permanently, edit the existing settings in [mediamtx.yml](mediamtx.yml).
+
+```yaml
+httpFLV: true
+httpFLVAddress: 127.0.0.1:8080
+```
+
+Publish a stream to `live/cam` from a second terminal, or use any existing MediaMTX path.
+
+```sh
+ffmpeg -re -stream_loop -1 -i input.mp4 -c:v libx264 -g 50 -c:a aac -f flv rtmp://127.0.0.1/live/cam
+```
+
+Read it with FFplay or a browser player such as mpegts.js in live FLV mode.
+
+```sh
+ffplay http://127.0.0.1:8080/live/cam.flv
+```
+
+- `GET /<path>.flv` streams the first H.264 track and the first AAC (MPEG4Audio) track without transcoding. Video-only and audio-only streams work. Video playback starts at the next keyframe. Other tracks are skipped. A stream with no compatible tracks returns HTTP 415.
+- The listener uses the existing `read` permission, HTTP Basic or Bearer credentials, and `runOnRead` / `runOnUnread` hooks. External authentication receives protocol `httpflv`. Path readers appear as `httpFlvConn`.
+- For remote access, set `httpFLVAddress` to the desired interface (`:8080` listens on all interfaces). Configure read permissions and HTTPS with `httpFLVEncryption`, `httpFLVServerCert` and `httpFLVServerKey`. Set `httpFLVAllowOrigins` for browser clients and `httpFLVTrustedProxies` for trusted reverse proxies. Disable proxy response buffering for live playback.
+
+### Syncing with upstream MediaMTX
+
+Rebuild this fork after syncing. The built-in `--upgrade` command targets official binaries, which lack this extension.
+
+Start on a clean fork branch with your local changes committed. The [sync script](scripts/sync-upstream.sh) adds the official `bluenviron/mediamtx` remote as `upstream` if missing, fetches its `main` branch without tags, and prepares a local merge for review. It leaves `origin` and the fork's commit history intact and never pushes.
+
+```sh
+git switch main
+git pull --ff-only origin main
+sh scripts/sync-upstream.sh
+```
+
+If already up to date, there is nothing to commit. Otherwise, resolve any conflicts and stage the resolved files with `git add`. Review the staged changes, regenerate assets and run the checks before committing. Use `git merge --abort` to cancel a pending merge.
+
+```sh
+git diff --cached --stat
+go generate ./...
+go test ./internal/servers/httpflv ./internal/conf ./internal/auth
+go test ./internal/core -run '^TestHTTPFLV$'
+go run ./internal/apidocsgen --check
+git commit --no-edit
+git push origin main
+```
+
 <h3>Features</h3>
 
 - [Publish streams](https://mediamtx.org/docs/features/publish-and-read) to the server with Media-over-QUIC, SRT, WebRTC, RTSP, RTMP, HLS, MPEG-TS, RTP, using FFmpeg, GStreamer, OBS Studio, Python , Golang, Unity, Web browsers, Raspberry Pi Cameras and more.

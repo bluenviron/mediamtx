@@ -160,6 +160,7 @@ components:
       type: string
       enum:
         - hlsSession
+        - httpFlvConn
         - rtmpConn
         - rtmpsConn
         - rtspConn
@@ -470,6 +471,25 @@ components:
             type: string
         hlsVariant:
           $ref: "#/components/schemas/HLSVariant"
+        httpFLV:
+          type: boolean
+          description: HTTP-FLV server
+        httpFLVAddress:
+          type: string
+        httpFLVAllowOrigins:
+          type: array
+          items:
+            type: string
+        httpFLVEncryption:
+          type: boolean
+        httpFLVServerCert:
+          type: string
+        httpFLVServerKey:
+          type: string
+        httpFLVTrustedProxies:
+          type: array
+          items:
+            type: string
         logDestinations:
           type: array
           items:

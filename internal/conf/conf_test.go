@@ -1178,6 +1178,11 @@ func TestConfErrors(t *testing.T) {
 			"'rtmpAddress' must be set when RTMP is enabled",
 		},
 		{
+			"missing httpFLVAddress with HTTP-FLV enabled",
+			"httpFLV: true\nhttpFLVAddress: ''\n",
+			"'httpFLVAddress' must be set when HTTP-FLV is enabled",
+		},
+		{
 			"missing hlsAddress with HLS enabled",
 			"hls: yes\n" +
 				"hlsAddress: ''\n",
