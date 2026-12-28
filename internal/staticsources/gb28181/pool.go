@@ -1,0 +1,235 @@
+package gb28181
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/bluenviron/mediamtx/internal/defs"
+	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/protocols/gb28181"
+	"github.com/bluenviron/mediamtx/internal/protocols/udp"
+)
+
+// Pool owns the shared listeners of one path manager. Its zero value is ready to use.
+type Pool struct {
+	mu        sync.Mutex
+	listeners map[gb28181.ListenerKey]*listener
+}
+
+type listener struct {
+	ctx     context.Context
+	cancel  context.CancelFunc
+	socket  io.Closer
+	addr    string
+	timeout time.Duration
+	wg      sync.WaitGroup
+	done    chan struct{}
+	err     error
+
+	mu     sync.Mutex
+	routes map[uint32]*route
+}
+
+type route struct {
+	url     *gb28181.URL
+	packets chan []byte
+	owner   net.Conn
+}
+
+func (p *Pool) subscribe(s *Source, u *gb28181.URL) (*listener, *route, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.listeners == nil {
+		p.listeners = make(map[gb28181.ListenerKey]*listener)
+	}
+	key := u.ListenerKey()
+	l := p.listeners[key]
+	if l == nil {
+		l = &listener{
+			timeout: time.Duration(s.ReadTimeout), done: make(chan struct{}),
+			routes: make(map[uint32]*route),
+		}
+		var run func() error
+		if u.TCP {
+			ln, err := s.tcpListener(u.Address)
+			if err != nil {
+				return nil, nil, err
+			}
+			l.socket, l.addr = ln, ln.Addr().String()
+			run = func() error { return l.runTCP(ln) }
+		} else {
+			ln := s.udpListener(u.Address)
+			if err := ln.Initialize(); err != nil {
+				return nil, nil, err
+			}
+			l.socket, l.addr = ln, ln.LocalAddr().String()
+			run = func() error { return l.runUDP(ln) }
+		}
+		l.ctx, l.cancel = context.WithCancel(context.Background())
+		p.listeners[key] = l
+		l.wg.Go(func() {
+			l.err = run()
+			close(l.done)
+		})
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, ok := l.routes[*u.SSRC]; ok {
+		return nil, nil, fmt.Errorf("SSRC %d already in use on %s", *u.SSRC, l.addr)
+	}
+	r := &route{url: u, packets: make(chan []byte, 256)}
+	l.routes[*u.SSRC] = r
+	return l, r, nil
+}
+
+func (p *Pool) unsubscribe(l *listener, r *route) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	l.mu.Lock()
+	delete(l.routes, *r.url.SSRC)
+	last := len(l.routes) == 0
+	l.mu.Unlock()
+	if last {
+		delete(p.listeners, r.url.ListenerKey())
+		l.cancel()
+		l.socket.Close()
+		l.wg.Wait()
+	}
+}
+
+// Only inspect fixed RTP fields here. Each path validates and decodes its
+// own packets, and a slow consumer cannot block the other SSRCs.
+func (l *listener) dispatch(buf []byte, ip net.IP, conn net.Conn) bool {
+	if len(buf) < 12 || buf[0]>>6 != 2 {
+		return false
+	}
+	ssrc := binary.BigEndian.Uint32(buf[8:])
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	r := l.routes[ssrc]
+	if r == nil || r.url.PayloadType != buf[1]&127 || (r.url.Source != nil && !r.url.Source.Equal(ip)) ||
+		(r.owner != nil && r.owner != conn) {
+		return false
+	}
+	// Reserve a slot for the TCP session boundary.
+	if len(r.packets) < cap(r.packets)-1 {
+		r.owner = conn
+		r.packets <- bytes.Clone(buf)
+	}
+	return true
+}
+
+func (l *listener) runUDP(ln *udp.Listener) error {
+	buf := make([]byte, 65535)
+	for {
+		n, addr, err := ln.ReadFrom(buf)
+		if err != nil {
+			return err
+		}
+		l.dispatch(buf[:n], addr.(*net.UDPAddr).IP, nil)
+	}
+}
+
+func (l *listener) runTCP(ln net.Listener) error {
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			return err
+		}
+		l.wg.Go(func() { l.readTCP(conn) })
+	}
+}
+
+func (l *listener) readTCP(conn net.Conn) {
+	defer conn.Close()
+	stop := context.AfterFunc(l.ctx, func() { conn.Close() })
+	defer stop()
+	defer func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		for _, r := range l.routes {
+			if r.owner == conn {
+				r.owner = nil
+				r.packets <- nil
+			}
+		}
+	}()
+
+	ip := conn.RemoteAddr().(*net.TCPAddr).IP
+	buf := make([]byte, 65535)
+	conn.SetReadDeadline(time.Now().Add(l.timeout))
+	for {
+		n, err := readTCPPacket(conn, buf)
+		if err != nil {
+			return
+		}
+		if l.dispatch(buf[:n], ip, conn) {
+			conn.SetReadDeadline(time.Now().Add(l.timeout))
+		}
+	}
+}
+
+func (s *Source) runShared(ctx context.Context, u *gb28181.URL) error {
+	if s.Pool == nil || u.Active || u.SSRC == nil {
+		return fmt.Errorf("invalid GB28181 multiplex configuration")
+	}
+	l, r, err := s.Pool.subscribe(s, u)
+	if err != nil {
+		return err
+	}
+	defer s.Pool.unsubscribe(l, r)
+
+	transport := "udp"
+	if u.TCP {
+		transport = "tcp-passive"
+	}
+	s.info.Store(&defs.APIStaticSourceTypeSpecificGB28181{
+		LocalAddr: l.addr, Transport: transport, Multiplex: true, SSRC: u.SSRC,
+	})
+	defer s.info.Store(nil)
+	s.Log(logger.Info, "listening on %s (%s, SSRC %d)", l.addr, transport, *u.SSRC)
+
+	timer := time.NewTimer(0)
+	timer.Stop()
+	defer timer.Stop()
+	read := func() ([]byte, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-l.done:
+			return nil, l.err
+		case <-timer.C:
+			// A TCP connection may keep carrying other SSRCs after this one stops.
+			l.mu.Lock()
+			if len(r.packets) == 0 {
+				r.owner = nil
+			}
+			l.mu.Unlock()
+			return nil, os.ErrDeadlineExceeded
+		case buf := <-r.packets:
+			if buf == nil {
+				return nil, io.EOF
+			}
+			return buf, nil
+		}
+	}
+	for {
+		err = s.readSession(ctx, u, read, func(deadline time.Time) error {
+			timer.Reset(time.Until(deadline))
+			return nil
+		})
+		timer.Stop()
+		if !errors.Is(err, io.EOF) && !errors.Is(err, os.ErrDeadlineExceeded) {
+			return err
+		}
+	}
+}

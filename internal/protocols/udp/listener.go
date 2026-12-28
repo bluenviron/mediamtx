@@ -138,6 +138,12 @@ func (l *Listener) Close() error {
 
 // Read implements net.Conn.
 func (l *Listener) Read(p []byte) (int, error) {
+	n, _, err := l.ReadFrom(p)
+	return n, err
+}
+
+// ReadFrom returns the datagram and its sender.
+func (l *Listener) ReadFrom(p []byte) (int, net.Addr, error) {
 	for {
 		n, addr, err := l.pc.ReadFrom(p)
 
@@ -149,7 +155,7 @@ func (l *Listener) Read(p []byte) (int, error) {
 			continue
 		}
 
-		return n, err
+		return n, addr, err
 	}
 }
 
@@ -160,7 +166,7 @@ func (l *Listener) Write(_ []byte) (int, error) {
 
 // LocalAddr implements net.Conn.
 func (l *Listener) LocalAddr() net.Addr {
-	panic("unimplemented")
+	return l.pc.LocalAddr()
 }
 
 // RemoteAddr implements net.Conn.

@@ -581,6 +581,11 @@ pathDefaults:
   # * hlss://user:pass@host:port/stream.m3u8 -> the stream is pulled from another HLS server / camera with HTTPS
   # * udp+mpegts://ip:port -> the stream is pulled from MPEG-TS over UDP, by listening on the specified address
   # * unix+mpegts://socketPath -> the stream is pulled from MPEG-TS over a Unix socket
+  # * udp+gb28181://ip:port -> listen for GB28181 PS over RTP/UDP
+  # * tcp+gb28181://ip:port -> listen for GB28181 PS over RTP/TCP (RFC 4571)
+  # * tcp+gb28181://host:port?mode=active -> connect to a GB28181 media sender
+  #   Optional filters: ?ssrc=0100000001&pt=96&source=192.0.2.10 (source IP is for listeners only).
+  #   Use port 0 on listeners to allocate a port and retrieve it from the Control API.
   # * udp+rtp://ip:port -> the stream is pulled from RTP over UDP, by listening on the specified address
   # * srt://host:port?streamid=streamid -> the stream is pulled from another SRT server / camera
   # * moqt://user:pass@host:port/path -> the stream is pulled from another MoQ server
@@ -733,6 +738,12 @@ pathDefaults:
   rtspScale:
   # Range of ports used as source port in outgoing UDP packets.
   rtspUDPSourcePortRange: [32768, 60999]
+
+  ###############################################
+  # Default path settings -> GB28181 source
+
+  # Share a UDP or passive TCP listener between paths with distinct source URL ssrc values.
+  gb28181Multiplex: false
 
   ###############################################
   # Default path settings -> RTP source (when source is RTP)

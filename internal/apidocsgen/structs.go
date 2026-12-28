@@ -239,6 +239,10 @@ var structs = []struct {
 		typ:          reflect.TypeOf(defs.APIStaticSource{}),
 	},
 	{
+		externalName: "StaticSourceTypeSpecificGB28181",
+		typ:          reflect.TypeOf(defs.APIStaticSourceTypeSpecificGB28181{}),
+	},
+	{
 		externalName: "StaticSourceTypeSpecificRTMP",
 		typ:          reflect.TypeOf(defs.APIStaticSourceTypeSpecificRTMP{}),
 	},

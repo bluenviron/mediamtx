@@ -85,6 +85,7 @@ components:
 
     StaticSourceTypeSpecific:
       oneOf:
+        - $ref: "#/components/schemas/StaticSourceTypeSpecificGB28181"
         - $ref: "#/components/schemas/StaticSourceTypeSpecificRTMP"
         - $ref: "#/components/schemas/StaticSourceTypeSpecificMoQ"
         - $ref: "#/components/schemas/StaticSourceTypeSpecificRTSP"
@@ -177,6 +178,7 @@ components:
     PathSourceType:
       type: string
       enum:
+        - gb28181Source
         - hlsSource
         - redirect
         - rpiCameraSource
@@ -1218,6 +1220,9 @@ components:
           description: Forward
           items:
             $ref: "#/components/schemas/PathConfForwardDest"
+        gb28181Multiplex:
+          type: boolean
+          description: GB28181 source
         maxReaders:
           type: integer
           format: int64
@@ -2637,6 +2642,20 @@ components:
           allOf:
             - $ref: "#/components/schemas/StaticSourceTypeSpecific"
           nullable: true
+
+    StaticSourceTypeSpecificGB28181:
+      type: object
+      properties:
+        localAddr:
+          type: string
+        multiplex:
+          type: boolean
+        ssrc:
+          type: integer
+          format: uint64
+          nullable: true
+        transport:
+          type: string
 
     StaticSourceTypeSpecificRTMP:
       type: object

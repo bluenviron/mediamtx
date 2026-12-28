@@ -26,6 +26,7 @@ type APIPathSourceType string
 
 // source types.
 const (
+	APIPathSourceTypeGB28181Source   APIPathSourceType = "gb28181Source"
 	APIPathSourceTypeHLSSource       APIPathSourceType = "hlsSource"
 	APIPathSourceTypeRedirect        APIPathSourceType = "redirect"
 	APIPathSourceTypeRPICameraSource APIPathSourceType = "rpiCameraSource"

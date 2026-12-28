@@ -18,6 +18,7 @@ import (
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/protocols/gb28181"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 	"github.com/bluenviron/mediamtx/internal/protocols/srt"
 )
@@ -360,6 +361,9 @@ type Path struct {
 
 	// MPEG-TS source
 	MPEGTSUDPReadBufferSize *uint `json:"mpegtsUDPReadBufferSize,omitempty" deprecated:"true"`
+
+	// GB28181 source
+	GB28181Multiplex bool `json:"gb28181Multiplex"`
 
 	// RTP source
 	RTPSDP               string `json:"rtpSDP"`
@@ -864,6 +868,15 @@ func (pconf *Path) validateShared(conf *Conf) error {
 		}
 
 	case strings.HasPrefix(pconf.Source, "unix+mpegts://"):
+
+	case strings.HasPrefix(pconf.Source, "udp+gb28181://"), strings.HasPrefix(pconf.Source, "tcp+gb28181://"):
+		u, err := gb28181.ParseURL(source)
+		if err != nil {
+			return fmt.Errorf("'source': %w", err)
+		}
+		if pconf.GB28181Multiplex && (u.Active || u.SSRC == nil) {
+			return fmt.Errorf("'gb28181Multiplex' requires a UDP or passive TCP source with an explicit SSRC")
+		}
 
 	case strings.HasPrefix(pconf.Source, "udp+rtp://"):
 		u, err := validateURL(source)
