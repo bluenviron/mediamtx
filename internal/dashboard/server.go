@@ -17,10 +17,6 @@ import (
 	"github.com/bluenviron/mediamtx/internal/defs"
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
-	"github.com/bluenviron/mediamtx/internal/servers/hls"
-	"github.com/bluenviron/mediamtx/internal/servers/httpflv"
-	"github.com/bluenviron/mediamtx/internal/servers/webrtc"
-	"github.com/bluenviron/mediamtx/internal/ui"
 )
 
 //go:generate npm --prefix ../../dashboard ci --no-audit --no-fund
@@ -45,14 +41,11 @@ type Server struct {
 	Version     string
 	AuthManager *auth.Manager
 	PathManager pathManager
-	HTTPFLV     *httpflv.Server
-	HLS         *hls.Server
-	WebRTC      *webrtc.Server
+	Media       http.Handler
 	Parent      parent
 
 	inner     *httpp.Server
 	files     http.Handler
-	media     map[string]http.Handler
 	endpoints map[string]string
 	stats     sampler
 }
@@ -62,6 +55,17 @@ func (s *Server) addEndpoint(name, scheme, address string) {
 	if err == nil && port != "0" {
 		s.endpoints[name] = scheme + "://{host}:" + port
 	}
+}
+
+func (s *Server) addLiveEndpoint(name, prefix string, encrypted bool, address string) {
+	if s.Conf.HTTPLive {
+		s.addEndpoint(name, httpScheme(s.Conf.HTTPLiveEncryption), s.Conf.HTTPLiveAddress)
+		if base, ok := s.endpoints[name]; ok {
+			s.endpoints[name] = base + prefix
+		}
+		return
+	}
+	s.addEndpoint(name, httpScheme(encrypted), address)
 }
 
 func httpScheme(encrypted bool) string {
@@ -79,19 +83,18 @@ func (s *Server) Initialize() error {
 		return err
 	}
 	s.files = http.FileServerFS(dist)
-	s.media = make(map[string]http.Handler)
 	s.endpoints = make(map[string]string)
-	if s.HTTPFLV != nil {
-		s.media["flv"] = ui.Mount("/media/flv", s.HTTPFLV.HTTPHandler())
-		s.addEndpoint("HTTP-FLV", httpScheme(c.HTTPFLVEncryption), c.HTTPFLVAddress)
+	if c.HTTPFLV {
+		s.addLiveEndpoint("HTTP-FLV", "/flv", c.HTTPFLVEncryption, c.HTTPFLVAddress)
 	}
-	if s.HLS != nil {
-		s.media["hls"] = ui.Mount("/media/hls", s.HLS.HTTPHandler())
-		s.addEndpoint("HLS", httpScheme(c.HLSEncryption), c.HLSAddress)
+	if c.HTTPFMP4 {
+		s.addLiveEndpoint("HTTP-fMP4", "/fmp4", c.HTTPFMP4Encryption, c.HTTPFMP4Address)
 	}
-	if s.WebRTC != nil {
-		s.media["webrtc"] = ui.Mount("/media/webrtc", s.WebRTC.HTTPHandler())
-		s.addEndpoint("WebRTC", httpScheme(c.WebRTCEncryption), c.WebRTCAddress)
+	if c.HLS {
+		s.addLiveEndpoint("HLS", "/hls", c.HLSEncryption, c.HLSAddress)
+	}
+	if c.WebRTC {
+		s.addLiveEndpoint("WebRTC", "/webrtc", c.WebRTCEncryption, c.WebRTCAddress)
 	}
 	if c.RTMP && c.RTMPEncryption != conf.EncryptionStrict {
 		s.addEndpoint("RTMP", "rtmp", c.RTMPAddress)
@@ -169,15 +172,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if tail, ok := strings.CutPrefix(r.URL.Path, "/media/"); ok {
-		kind, path, _ := strings.Cut(tail, "/")
-		handler := s.media[kind]
-		if handler == nil || path == "" ||
-			(kind == "webrtc" && (strings.Contains("/"+path+"/", "/whip/") || strings.HasSuffix(path, "/publish"))) {
-			http.NotFound(w, r)
-			return
-		}
-		handler.ServeHTTP(w, r)
+	if strings.HasPrefix(r.URL.Path, "/media/") {
+		s.Media.ServeHTTP(w, r)
 		return
 	}
 

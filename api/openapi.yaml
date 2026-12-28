@@ -161,6 +161,7 @@ components:
       enum:
         - hlsSession
         - httpFlvConn
+        - httpFmp4Conn
         - rtmpConn
         - rtmpsConn
         - rtspConn
@@ -501,6 +502,36 @@ components:
           type: array
           items:
             type: string
+        httpFMP4:
+          type: boolean
+          description: HTTP-fMP4 server
+        httpFMP4Address:
+          type: string
+        httpFMP4AllowOrigins:
+          type: array
+          items:
+            type: string
+        httpFMP4Encryption:
+          type: boolean
+        httpFMP4ServerCert:
+          type: string
+        httpFMP4ServerKey:
+          type: string
+        httpFMP4TrustedProxies:
+          type: array
+          items:
+            type: string
+        httpLive:
+          type: boolean
+          description: Unified HTTP live playback
+        httpLiveAddress:
+          type: string
+        httpLiveEncryption:
+          type: boolean
+        httpLiveServerCert:
+          type: string
+        httpLiveServerKey:
+          type: string
         logDestinations:
           type: array
           items:

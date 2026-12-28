@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { RefreshCw, Link2, VideoOff } from "@lucide/vue";
+import { playFMP4 } from "./fmp4";
 import { players, type Stream } from "./data";
 const props = defineProps<{
   stream: Stream;
@@ -8,14 +9,16 @@ const props = defineProps<{
 }>();
 defineEmits<{ links: [] }>();
 const options = computed(() =>
-  players.filter(
-    (p) =>
-      props.endpoints[p] &&
-      (p !== "HTTP-FLV" ||
-        props.stream.tracks2.some((t) =>
-          ["H264", "MPEG-4 Audio"].includes(t.codec),
-        )),
-  ),
+  players.filter((p) => {
+    if (!props.endpoints[p]) return false;
+    const has = (codec: string) =>
+      props.stream.tracks2.some((t) => t.codec === codec);
+    if (p === "HTTP-FLV")
+      return has("H264") || (has("MPEG-4 Audio") && !has("H265"));
+    if (p === "HTTP-fMP4")
+      return has("H264") || has("H265") || has("MPEG-4 Audio");
+    return true;
+  }),
 );
 const selected = ref("");
 const method = computed(() =>
@@ -24,19 +27,33 @@ const method = computed(() =>
 const video = ref<HTMLVideoElement>();
 const error = ref("");
 const retry = ref(0);
-const src = computed(
-  () =>
-    "/media/" +
-    (method.value === "HTTP-FLV" ? "flv" : method.value?.toLowerCase()) +
-    "/" +
-    props.stream.name +
-    (method.value === "HTTP-FLV" ? ".flv" : "/"),
+const direct = computed(
+  () => method.value === "HTTP-FLV" || method.value === "HTTP-fMP4",
 );
+const src = computed(() => {
+  const name = props.stream.name;
+  if (method.value === "HTTP-FLV") return "/media/flv/" + name + ".flv";
+  if (method.value === "HTTP-fMP4") return "/media/fmp4/" + name + ".mp4";
+  return "/media/" + method.value?.toLowerCase() + "/" + name + "/";
+});
 watch(
   [video, src, retry],
   async ([element, url], _, cleanup) => {
     error.value = "";
-    if (!element || method.value !== "HTTP-FLV") return;
+    if (!element) return;
+    if (method.value === "HTTP-fMP4") {
+      if (!window.MediaSource) {
+        error.value = "当前浏览器不支持 MSE，请切换协议";
+        return;
+      }
+      cleanup(
+        playFMP4(element, url, (message) => {
+          error.value = message;
+        }),
+      );
+      return;
+    }
+    if (method.value !== "HTTP-FLV") return;
     let stopped = false;
     let dispose = () => {};
     cleanup(() => {
@@ -81,7 +98,8 @@ watch(
     <div class="screen">
       <template v-if="method && stream.available">
         <video
-          v-if="method === 'HTTP-FLV'"
+          v-if="direct"
+          :key="src"
           ref="video"
           muted
           autoplay

@@ -344,6 +344,17 @@ rtmpServerCert: server.crt
 rtmpTrustedProxies: []
 
 ###############################################
+# Global settings -> Unified HTTP live playback
+
+# Optional playback-only listener for enabled /flv, /fmp4, /hls and /webrtc routes.
+# Individual listeners stay active. Bind them to loopback for a single public entry point.
+httpLive: false
+httpLiveAddress: 127.0.0.1:8082
+httpLiveEncryption: false
+httpLiveServerKey: server.key
+httpLiveServerCert: server.crt
+
+###############################################
 # Global settings -> HTTP-FLV server
 
 # Serve live streams at http://host:8080/<path>.flv (H264 and/or AAC).
@@ -358,6 +369,22 @@ httpFLVServerCert: server.crt
 httpFLVAllowOrigins: ["*"]
 # IPs or CIDRs of proxies trusted to forward the client IP.
 httpFLVTrustedProxies: []
+
+###############################################
+# Global settings -> HTTP-fMP4 server
+
+# Serve live streams at http://host:8081/<path>.mp4 (H264 or H265 and/or AAC).
+httpFMP4: false
+# Address of the TCP/HTTP listener.
+httpFMP4Address: :8081
+# Enable HTTPS and supply the TLS key and certificate.
+httpFMP4Encryption: false
+httpFMP4ServerKey: server.key
+httpFMP4ServerCert: server.crt
+# Allowed CORS origins.
+httpFMP4AllowOrigins: ["*"]
+# IPs or CIDRs of proxies trusted to forward the client IP.
+httpFMP4TrustedProxies: []
 
 ###############################################
 # Global settings -> HLS server

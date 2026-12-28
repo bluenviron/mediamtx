@@ -58,6 +58,7 @@ type APIPathReaderType string
 const (
 	APIPathReaderTypeHLSSession    APIPathReaderType = "hlsSession"
 	APIPathReaderTypeHTTPFLVConn   APIPathReaderType = "httpFlvConn"
+	APIPathReaderTypeHTTPFMP4Conn  APIPathReaderType = "httpFmp4Conn"
 	APIPathReaderTypeRTMPConn      APIPathReaderType = "rtmpConn"
 	APIPathReaderTypeRTMPSConn     APIPathReaderType = "rtmpsConn"
 	APIPathReaderTypeRTSPConn      APIPathReaderType = "rtspConn"
