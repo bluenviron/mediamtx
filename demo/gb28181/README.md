@@ -83,3 +83,15 @@ curl -X DELETE "$base/devices/$device/play/$channel"
 - 默认 `-media-bind 0.0.0.0:30000`。使用 `127.0.0.1:0` 可在本机测试动态共享端口。UDP 和 TCP 各有独立的监听套接字。
 - 会话和设备列表仅保存在内存中，注册过期、注销或正常退出会尝试释放相关会话。强制终止后，可通过 MediaMTX Control API 查看并清理残留测试路径。
 - 本示例只实现 SIP/UDP 实时点播联调，不含录像回放、云台控制、平台级联或生产级设备管理。设备注册、心跳和目录应使用相同的 SIP 源地址。
+
+## 联调统计
+
+SIP Demo 在本机提供独立的 JSON 和 Prometheus 接口。设备数按当前有效注册计算，会话数只包含已建立的点播。注册、注销、过期、心跳、目录消息、点播成功和失败计数从进程启动时累计。点播成功表示信令建立成功，实际媒体上线状态请查询 MediaMTX 的路径接口。
+
+```sh
+curl http://127.0.0.1:18080/stats
+curl http://127.0.0.1:18080/metrics
+curl http://127.0.0.1:9997/v3/stats
+```
+
+模拟测试还会同时打开独立端口和统一端口上的四个 HTTP 客户端，核对仪表盘、Control API 和 Prometheus 的连接与共享端口统计，并断开其中一路。测试使用临时本机端口。手动联调时可在 MediaMTX 配置中开启 `dashboard: true` 和 `metrics: true`，并将 `metricsAddress` 设为 `127.0.0.1:9998`。

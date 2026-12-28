@@ -39,7 +39,15 @@ type Source struct {
 	UDPReadBufferSize uint
 	Parent            parent
 
-	info atomic.Pointer[defs.APIStaticSourceTypeSpecificGB28181]
+	info                                               atomic.Pointer[defs.APIStaticSourceTypeSpecificGB28181]
+	peer                                               atomic.Pointer[peer]
+	shared                                             atomic.Pointer[listener]
+	packets, lost, bytes, invalid, decodeErrors, drops atomic.Uint64
+}
+
+type peer struct {
+	addr string
+	ssrc uint32
 }
 
 // Log implements logger.Writer.
@@ -49,15 +57,41 @@ func (s *Source) Log(level logger.Level, format string, args ...any) {
 
 // Info returns runtime information.
 func (s *Source) Info() defs.StaticSourceInfo {
-	if info := s.info.Load(); info != nil {
+	if info := s.snapshot(); info != nil {
 		return defs.StaticSourceInfo{TypeSpecific: info}
 	}
 	return defs.StaticSourceInfo{}
 }
 
+func (s *Source) snapshot() *defs.APIStaticSourceTypeSpecificGB28181 {
+	base := s.info.Load()
+	if base == nil {
+		return nil
+	}
+	item := *base
+	if p := s.peer.Load(); p != nil {
+		item.RemoteAddr = p.addr
+		item.SSRC = new(p.ssrc)
+	}
+	item.InboundBytes = s.bytes.Load()
+	item.InboundRTPPackets = s.packets.Load()
+	item.InboundRTPPacketsLost = s.lost.Load()
+	item.InboundRTPPacketsInError = s.invalid.Load()
+	item.DecodeErrors = s.decodeErrors.Load()
+	item.QueueDrops = s.drops.Load()
+	if l := s.shared.Load(); l != nil {
+		l.mu.Lock()
+		v := l.stats
+		v.Routes = len(l.routes)
+		l.mu.Unlock()
+		item.Listener = &v
+	}
+	return &item
+}
+
 // APISourceDescribe implements StaticSource.
-func (*Source) APISourceDescribe() *defs.APIPathSource {
-	return &defs.APIPathSource{Type: defs.APIPathSourceTypeGB28181Source}
+func (s *Source) APISourceDescribe() *defs.APIPathSource {
+	return &defs.APIPathSource{Type: defs.APIPathSourceTypeGB28181Source, GB28181: s.snapshot()}
 }
 
 // Run implements StaticSource.
@@ -211,18 +245,18 @@ func readTCPPacket(r io.Reader, buf []byte) (int, error) {
 
 func (s *Source) readConn(ctx context.Context, u *gb28181.URL, conn net.Conn) error {
 	buf := make([]byte, 65535)
-	read := conn.Read
-	if u.TCP {
-		read = func(buf []byte) (int, error) { return readTCPPacket(conn, buf) }
-	}
-	return s.readSession(ctx, u, func() ([]byte, error) {
-		n, err := read(buf)
-		return buf[:n], err
+	return s.readSession(ctx, u, func() ([]byte, net.Addr, error) {
+		if u.TCP {
+			n, err := readTCPPacket(conn, buf)
+			return buf[:n], conn.RemoteAddr(), err
+		}
+		n, addr, err := conn.(*udp.Listener).ReadFrom(buf)
+		return buf[:n], addr, err
 	}, conn.SetReadDeadline)
 }
 
 func (s *Source) readSession(ctx context.Context, u *gb28181.URL,
-	read func() ([]byte, error), setDeadline func(time.Time) error,
+	read func() ([]byte, net.Addr, error), setDeadline func(time.Time) error,
 ) error {
 	decodeErrors := &errordumper.Dumper{OnReport: func(count uint64, last error) {
 		s.Log(logger.Warn, "%d decode errors, last was: %v", count, last)
@@ -230,7 +264,9 @@ func (s *Source) readSession(ctx context.Context, u *gb28181.URL,
 	decodeErrors.Start()
 	defer decodeErrors.Stop()
 
-	ss := &session{setReady: s.Parent.SetReady, onError: decodeErrors.Add}
+	onDecodeError := func(err error) { s.decodeErrors.Add(1); decodeErrors.Add(err) }
+	ss := &session{setReady: s.Parent.SetReady, onError: onDecodeError}
+	defer s.peer.Store(nil)
 	defer func() {
 		if ss.stream != nil && ctx.Err() == nil && !u.Active {
 			s.Parent.SetNotReady()
@@ -250,9 +286,10 @@ func (s *Source) readSession(ctx context.Context, u *gb28181.URL,
 
 	ssrc := u.SSRC
 	var decoder gb28181.Decoder
+	var prev uint16
 	started := false
 	for {
-		buf, err := read()
+		buf, addr, err := read()
 		if err != nil {
 			return err
 		}
@@ -261,6 +298,7 @@ func (s *Source) readSession(ctx context.Context, u *gb28181.URL,
 		}
 		var pkt rtp.Packet
 		if err = pkt.Unmarshal(buf); err != nil {
+			s.invalid.Add(1)
 			decodeErrors.Add(err)
 			continue
 		}
@@ -268,7 +306,16 @@ func (s *Source) readSession(ctx context.Context, u *gb28181.URL,
 			(ssrc != nil && pkt.SSRC != *ssrc) {
 			continue
 		}
+		s.packets.Add(1)
+		s.bytes.Add(uint64(len(buf)))
+		if u.TCP && started {
+			if gap := pkt.SequenceNumber - prev - 1; gap > 0 && gap < 32768 {
+				s.lost.Add(uint64(gap))
+			}
+		}
+		prev = pkt.SequenceNumber
 		if !started {
+			s.peer.Store(&peer{addr.String(), pkt.SSRC})
 			started = true
 			ssrc = new(pkt.SSRC)
 			if err = setDeadline(time.Now().Add(time.Duration(s.ReadTimeout))); err != nil {
@@ -279,15 +326,18 @@ func (s *Source) readSession(ctx context.Context, u *gb28181.URL,
 		pkts := []*rtp.Packet{&pkt}
 		if !u.TCP {
 			// The reorder buffer may keep the packet after the next read.
-			pkts, _ = rr.ProcessPacket2(pkt.Clone(), time.Now(), false)
+			var lost uint64
+			pkts, lost = rr.ProcessPacket2(pkt.Clone(), time.Now(), false)
+			s.lost.Add(lost)
 		}
 		for _, p := range pkts {
 			packs, decodeErr := decoder.Decode(p)
 			if decodeErr != nil {
-				decodeErrors.Add(decodeErr)
+				onDecodeError(decodeErr)
 			}
 			for _, pack := range packs {
 				if err = ss.write(pack); err != nil {
+					s.decodeErrors.Add(1)
 					return err
 				}
 				if err = setDeadline(time.Now().Add(time.Duration(s.ReadTimeout))); err != nil {

@@ -23,6 +23,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 	"github.com/bluenviron/mediamtx/internal/protocols/whip"
+	"github.com/bluenviron/mediamtx/internal/protocolstats"
 )
 
 //go:embed publish_index.html
@@ -218,6 +219,7 @@ func (s *httpServer) onWHIPPost(ctx *gin.Context, pathName string, publish bool)
 
 	res := s.parent.newSession(newSessionReq{
 		remoteAddr:  httpp.RemoteAddr(ctx),
+		entry:       protocolstats.Entry(ctx.Request),
 		pathName:    pathName,
 		query:       ctx.Request.URL.RawQuery,
 		userAgent:   ctx.Request.UserAgent(),

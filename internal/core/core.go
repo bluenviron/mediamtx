@@ -33,6 +33,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/playback"
 	"github.com/bluenviron/mediamtx/internal/pprof"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
+	"github.com/bluenviron/mediamtx/internal/protocolstats"
 	"github.com/bluenviron/mediamtx/internal/recordcleaner"
 	"github.com/bluenviron/mediamtx/internal/rlimit"
 	"github.com/bluenviron/mediamtx/internal/servers/hls"
@@ -245,6 +246,7 @@ type Core struct {
 	logger          *logger.Logger
 	externalCmdPool *externalcmd.Pool
 	authManager     *auth.Manager
+	stats           protocolstats.Registry
 	metrics         *metrics.Metrics
 	pprof           *pprof.PPROF
 	recordCleaner   *recordcleaner.Cleaner
@@ -398,6 +400,7 @@ func New(args []string) (*Core, bool) {
 
 	p.confPath = confPath
 	p.editor = dashboard.NewEditor(confPath)
+	p.editor.Stats = &p.stats
 	p.conf = loadedConf
 	p.internalUserIDs = newInternalUserIDs(len(loadedConf.AuthInternalUsers))
 
@@ -466,6 +469,7 @@ outer:
 
 			newConf, _, err := conf.Load(p.confPath, nil, p.logger)
 			if err != nil {
+				p.stats.Record("reload", false)
 				p.Log(logger.Error, "%s", err)
 				break outer
 			}
@@ -698,6 +702,7 @@ func (p *Core) createResources(initial bool) error {
 	if p.conf.Metrics &&
 		p.metrics == nil {
 		i := &metrics.Metrics{
+			Stats:          &p.stats,
 			Address:        p.conf.MetricsAddress,
 			DumpPackets:    p.conf.DumpPackets,
 			Encryption:     p.conf.MetricsEncryption,
@@ -1077,6 +1082,7 @@ func (p *Core) createResources(initial bool) error {
 	if p.conf.API &&
 		p.api == nil {
 		i := &api.API{
+			Protocols:      p.protocolServers(),
 			Version:        string(version),
 			Started:        started,
 			Address:        p.conf.APIAddress,
@@ -1115,6 +1121,7 @@ func (p *Core) createResources(initial bool) error {
 
 	if p.conf.Dashboard && p.dashboard == nil {
 		i := &dashboard.Server{
+			Protocols:   p.protocolServers(),
 			Editor:      p.editor,
 			Conf:        p.conf,
 			Version:     string(version),
@@ -1514,7 +1521,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.DashboardEncryption != p.conf.DashboardEncryption ||
 		newConf.DashboardServerKey != p.conf.DashboardServerKey ||
 		newConf.DashboardServerCert != p.conf.DashboardServerCert ||
-		closePathManager || closeHTTPLive ||
+		closePathManager || closeHTTPLive || closeMoQServer ||
 		closeRTSPServer || closeRTSPSServer || closeRTMPServer || closeRTMPSServer || closeSRTServer
 
 	closeUI := newConf == nil ||
@@ -1668,7 +1675,8 @@ func (p *Core) applyInternalUsers(newConf *conf.Conf, newIDs []uuid.UUID) {
 	p.confMutex.Unlock()
 }
 
-func (p *Core) applyConf(newConf *conf.Conf) error {
+func (p *Core) applyConf(newConf *conf.Conf) (result error) {
+	defer func() { p.stats.Record("reload", result == nil) }()
 	newIDs := p.internalUserIDs
 	if !reflect.DeepEqual(p.conf.AuthInternalUsers, newConf.AuthInternalUsers) {
 		newIDs = matchInternalUserIDs(p.conf.AuthInternalUsers, p.internalUserIDs, newConf.AuthInternalUsers)

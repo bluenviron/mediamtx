@@ -16,12 +16,28 @@ import (
 
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/defs"
+	"github.com/bluenviron/mediamtx/internal/protocolstats"
 )
 
 var structs = []struct {
 	externalName string
 	typ          reflect.Type
 }{
+	{
+		externalName: "SharedListener", typ: reflect.TypeOf(defs.APISharedListener{}),
+	},
+	{
+		externalName: "Snapshot", typ: reflect.TypeOf(protocolstats.Snapshot{}),
+	},
+	{
+		externalName: "Connection", typ: reflect.TypeOf(protocolstats.Connection{}),
+	},
+	{
+		externalName: "Operation", typ: reflect.TypeOf(protocolstats.Operation{}),
+	},
+	{
+		externalName: "Output", typ: reflect.TypeOf(protocolstats.Output{}),
+	},
 	{
 		externalName: "AlwaysAvailableTrack",
 		typ:          reflect.TypeOf(conf.AlwaysAvailableTrack{}),

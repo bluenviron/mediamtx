@@ -300,6 +300,123 @@ components:
         - read
         - publish
 
+    SharedListener:
+      type: object
+      properties:
+        bytes:
+          type: integer
+          format: uint64
+        filteredPackets:
+          type: integer
+          format: uint64
+        invalidPackets:
+          type: integer
+          format: uint64
+        packets:
+          type: integer
+          format: uint64
+        queueDrops:
+          type: integer
+          format: uint64
+        routes:
+          type: integer
+          format: int64
+        unknownSSRC:
+          type: integer
+          format: uint64
+
+    Snapshot:
+      type: object
+      properties:
+        connections:
+          type: array
+          items:
+            $ref: "#/components/schemas/Connection"
+        operations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Operation"
+        outputs:
+          type: array
+          items:
+            $ref: "#/components/schemas/Output"
+
+    Connection:
+      type: object
+      properties:
+        codecs:
+          type: array
+          items:
+            type: string
+        created:
+          type: string
+        entry:
+          type: string
+        gb28181:
+          type: object
+          allOf:
+            - $ref: "#/components/schemas/StaticSourceTypeSpecificGB28181"
+          nullable: true
+        hevcMode:
+          type: string
+        id:
+          type: string
+        inboundBytes:
+          type: integer
+          format: uint64
+        kickable:
+          type: boolean
+        outboundBytes:
+          type: integer
+          format: uint64
+        outboundFramesDiscarded:
+          type: integer
+          format: uint64
+        path:
+          type: string
+        remoteAddr:
+          type: string
+        state:
+          type: string
+        type:
+          type: string
+
+    Operation:
+      type: object
+      properties:
+        action:
+          type: string
+        failure:
+          type: integer
+          format: uint64
+        lastSuccess:
+          type: boolean
+        lastTime:
+          type: string
+        success:
+          type: integer
+          format: uint64
+
+    Output:
+      type: object
+      properties:
+        active:
+          type: integer
+          format: uint64
+        entry:
+          type: string
+        outboundBytes:
+          type: integer
+          format: uint64
+        outboundFramesDiscarded:
+          type: integer
+          format: uint64
+        requests:
+          type: integer
+          format: uint64
+        type:
+          type: string
+
     AlwaysAvailableTrack:
       type: object
       properties:
@@ -960,6 +1077,8 @@ components:
       properties:
         created:
           type: string
+        entry:
+          type: string
         expiresAt:
           type: string
           nullable: true
@@ -1148,6 +1267,9 @@ components:
           type: integer
           format: uint64
         inboundFramesInError:
+          type: integer
+          format: uint64
+        inboundVideoFrames:
           type: integer
           format: uint64
         name:
@@ -1599,6 +1721,11 @@ components:
     PathSource:
       type: object
       properties:
+        gb28181:
+          type: object
+          allOf:
+            - $ref: "#/components/schemas/StaticSourceTypeSpecificGB28181"
+          nullable: true
         id:
           type: string
         type:
@@ -1775,6 +1902,8 @@ components:
     ForwardDestTypeSpecificRTMP:
       type: object
       properties:
+        hevcMode:
+          type: string
         inboundBytes:
           type: integer
           format: uint64
@@ -2158,6 +2287,8 @@ components:
         expiresAt:
           type: string
           nullable: true
+        hevcMode:
+          type: string
         id:
           type: string
           format: uuid
@@ -2646,10 +2777,35 @@ components:
     StaticSourceTypeSpecificGB28181:
       type: object
       properties:
+        decodeErrors:
+          type: integer
+          format: uint64
+        inboundBytes:
+          type: integer
+          format: uint64
+        inboundRTPPackets:
+          type: integer
+          format: uint64
+        inboundRTPPacketsInError:
+          type: integer
+          format: uint64
+        inboundRTPPacketsLost:
+          type: integer
+          format: uint64
+        listener:
+          type: object
+          allOf:
+            - $ref: "#/components/schemas/SharedListener"
+          nullable: true
         localAddr:
           type: string
         multiplex:
           type: boolean
+        queueDrops:
+          type: integer
+          format: uint64
+        remoteAddr:
+          type: string
         ssrc:
           type: integer
           format: uint64
@@ -3039,6 +3195,8 @@ components:
           deprecated: true
         created:
           type: string
+        entry:
+          type: string
         expiresAt:
           type: string
           nullable: true
@@ -3130,6 +3288,52 @@ components:
           format: int64
 
 paths:
+  /v3/stats:
+    get:
+      operationId: stats
+      tags: [General]
+      summary: Returns active media connections, HTTP output counters and configuration results.
+      responses:
+        "200":
+          description: Current statistics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Snapshot"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /v3/stats/kick/{type}/{id}:
+    post:
+      operationId: statsKick
+      tags: [General]
+      summary: Disconnects one kickable session returned by the statistics endpoint.
+      parameters:
+        - name: type
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Disconnection requested.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OK"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Session not found or cannot be disconnected.
+
   /v3/info:
     get:
       operationId: info

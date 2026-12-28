@@ -442,6 +442,17 @@ func (s *Stream) StartOfflineSubStream() error {
 	return nil
 }
 
+// InboundVideoFrames counts video access units across all video tracks.
+func (s *Stream) InboundVideoFrames() uint64 {
+	var count uint64
+	for _, media := range s.medias {
+		for _, f := range media.formats {
+			count += f.videoFrames.Load()
+		}
+	}
+	return count
+}
+
 // InboundBytes returns received bytes.
 func (s *Stream) InboundBytes() uint64 {
 	return s.inboundBytes.Load()

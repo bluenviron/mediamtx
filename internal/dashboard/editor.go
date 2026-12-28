@@ -21,6 +21,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/bluenviron/mediamtx/internal/conf"
+	"github.com/bluenviron/mediamtx/internal/protocolstats"
 )
 
 type command struct {
@@ -49,6 +50,7 @@ func (r request) fail(status int, message string) {
 
 // Editor lives across dashboard restarts. All mutable state belongs to the core loop.
 type Editor struct {
+	Stats    *protocolstats.Registry
 	Requests chan request
 	path     string
 	key      uuid.UUID
@@ -201,6 +203,8 @@ func (e *Editor) Handle(r request, c *conf.Conf, apply func(*conf.Conf) error) {
 		e.snapshot(r, c, data, masked, version, writable)
 		return
 	}
+	success := false
+	defer func() { e.Stats.Record(r.Action, success) }()
 	if !writable {
 		r.fail(http.StatusForbidden, "当前配置只读")
 		return
@@ -249,6 +253,7 @@ func (e *Editor) Handle(r request, c *conf.Conf, apply func(*conf.Conf) error) {
 		return
 	}
 	if r.Action == "validate" {
+		success = true
 		authChanged := !reflect.DeepEqual(c.AuthInternalUsers, next.AuthInternalUsers) ||
 			c.AuthMethod != next.AuthMethod || c.AuthHTTPAddress != next.AuthHTTPAddress || c.AuthJWTJWKS != next.AuthJWTJWKS
 		r.reply <- response{http.StatusOK, map[string]any{"preview": preview, "authChanged": authChanged}}
@@ -286,6 +291,7 @@ func (e *Editor) Handle(r request, c *conf.Conf, apply func(*conf.Conf) error) {
 			msg += "。已回滚至之前的运行配置"
 		}
 	}
+	success = msg == ""
 	e.finish(job, msg)
 }
 

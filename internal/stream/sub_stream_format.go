@@ -194,6 +194,10 @@ func (ssf *subStreamFormat) writeUnitInner(u *unit.Unit) error {
 		}
 	}
 
+	marked := ssf.rtpDecoder == nil && len(u.RTPPackets) > 0 && u.RTPPackets[len(u.RTPPackets)-1].Marker
+	if ssf.streamFormat.video && (!u.NilPayload() || marked) {
+		ssf.streamFormat.videoFrames.Add(1)
+	}
 	size := unitSize(u)
 	ssf.streamFormat.inboundBytes.Add(size)
 

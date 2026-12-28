@@ -42,6 +42,11 @@ import {
 import {
   address,
   codecs,
+  bitrate,
+  loss,
+  entryName,
+  measureRates,
+  type Connection,
   duration,
   protocol,
   resolution,
@@ -51,6 +56,7 @@ import {
   type Point,
   type Stream,
 } from "./data";
+import ProtocolSummary from "./ProtocolSummary.vue";
 import Trend from "./Trend.vue";
 import Player from "./Player.vue";
 
@@ -73,6 +79,7 @@ const tiles = ref(4);
 const chosen = ref("");
 const size = computed(() => (page.value.id === "preview" ? tiles.value : 10));
 const dashboard = shallowRef<Status>();
+const canKick = ref(false);
 const now = ref(Date.now());
 const last = computed(() => dashboard.value?.history.at(-1));
 const busy = ref(false);
@@ -104,6 +111,8 @@ async function refresh() {
     }
     if (!res.ok) throw new Error(String(res.status));
     const data: Status = await res.json();
+    canKick.value = res.headers.get("X-MediaMTX-Can-Kick") === "1";
+    measureRates(dashboard.value, data);
     dashboard.value = data;
     now.value = Date.now();
     failure.value = "";
@@ -151,26 +160,64 @@ const paths = computed(() =>
       Number(b.available) - Number(a.available),
   ),
 );
-const publishers = computed(() =>
-  paths.value.filter((s) => s.online && s.source?.id),
-);
-const clients = computed(() => [
-  ...publishers.value.map((p) => ({
-    ...p.source!,
-    name: p.name,
-    action: "推流",
+const clients = computed(() =>
+  (dashboard.value?.stats.connections || []).map((c) => ({
+    ...c,
+    name: c.path,
+    action: { read: "拉流", publish: "推流", forward: "转推" }[c.state],
   })),
-  ...paths.value.flatMap((p) =>
-    p.readers.map((r) => ({ ...r, name: p.name, action: "拉流" })),
-  ),
-]);
+);
+const sourcePeers = computed(
+  () => new Map(publishers.value.map((c) => [c.name, c.remoteAddr])),
+);
+const publishers = computed(() =>
+  clients.value.filter((c) => c.state === "publish"),
+);
+async function kick(c: Connection) {
+  if (
+    !confirm(
+      "确定断开 " +
+        protocol(c.type) +
+        " 连接 " +
+        c.remoteAddr +
+        "（" +
+        c.path +
+        "）？",
+    )
+  )
+    return;
+  try {
+    const res = await fetch(
+      "/kick?" + new URLSearchParams({ type: c.type, id: c.id }),
+      { method: "POST", headers: { "X-MediaMTX-Kick": "1" } },
+    );
+    toast.value = res.ok
+      ? "已请求断开连接"
+      : res.status === 404
+        ? "连接已结束"
+        : "无法断开，请检查权限";
+  } catch {
+    toast.value = "请求失败，请检查网络";
+  }
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (toast.value = ""), 2400);
+}
 const matches = (s: string) =>
   s.toLowerCase().includes(search.value.trim().toLowerCase());
 const connections = computed(() =>
   clients.value.filter(
     (c) =>
       (filter.value === "全部" || c.action === filter.value) &&
-      matches(c.name + " " + c.id + " " + protocol(c.type)),
+      matches(
+        [
+          c.name,
+          c.id,
+          protocol(c.type),
+          c.remoteAddr,
+          c.gb28181?.ssrc,
+          entryName(c.entry),
+        ].join(" "),
+      ),
   ),
 );
 function state(stream: Stream) {
@@ -432,6 +479,7 @@ async function copy(value: string) {
               </div>
             </article>
           </section>
+          <ProtocolSummary :data="dashboard" />
         </template>
         <div class="actions" v-else>
           <div class="segments" v-if="page.id === 'preview'">
@@ -450,7 +498,7 @@ async function copy(value: string) {
           <div v-else class="segments">
             <button
               v-for="option in page.id === 'connections'
-                ? ['全部', '推流', '拉流']
+                ? ['全部', '推流', '拉流', '转推']
                 : ['全部', '在线', '待机', '离线']"
               :key="option"
               :aria-pressed="filter === option"
@@ -465,7 +513,7 @@ async function copy(value: string) {
               v-model="search"
               :placeholder="
                 page.id === 'connections'
-                  ? '搜索流名称、协议或 ID'
+                  ? '搜索流名、协议、IP 或 ID'
                   : '搜索直播流'
               "
               aria-label="搜索"
@@ -497,6 +545,8 @@ async function copy(value: string) {
                   <th>编码</th>
                   <th>拉流数</th>
                   <th>在线时长</th>
+                  <th v-if="!home">帧率</th>
+                  <th v-if="!home">入站 / 出站带宽</th>
                   <th v-if="!home">入站 / 出站流量</th>
                   <th>操作</th>
                 </tr>
@@ -525,10 +575,32 @@ async function copy(value: string) {
                       ><i></i>{{ state(s) }}</span
                     >
                   </td>
-                  <td>{{ s.source ? protocol(s.source.type) : "—" }}</td>
+                  <td>
+                    {{ s.source ? protocol(s.source.type) : "—" }}
+                    <template v-if="!home"
+                      ><small class="detail">{{
+                        s.source?.gb28181?.remoteAddr || sourcePeers.get(s.name)
+                      }}</small>
+                      <small v-if="s.source?.gb28181" class="detail"
+                        >{{ s.source.gb28181.transport }} · SSRC
+                        {{ s.source.gb28181.ssrc ?? "自动" }}</small
+                      ></template
+                    >
+                  </td>
                   <td>{{ codecs(s) }}</td>
                   <td>{{ s.readerCount }}</td>
                   <td>{{ duration(s.onlineTime, now) }}</td>
+                  <td v-if="!home">
+                    {{
+                      s.fps != null &&
+                      (s.inboundVideoFrames > 0 || resolution(s))
+                        ? s.fps.toFixed(1) + " fps"
+                        : "—"
+                    }}
+                  </td>
+                  <td v-if="!home">
+                    {{ bitrate(s.inRate) }} / {{ bitrate(s.outRate) }}
+                  </td>
                   <td v-if="!home">
                     {{ traffic(s.inboundBytes) }} /
                     {{ traffic(s.outboundBytes) }}
@@ -592,7 +664,10 @@ async function copy(value: string) {
             ><button class="text-btn" @click="links()">推流指南</button>
           </div>
         </template>
-        <section v-if="page.id === 'connections'" class="panel table-panel">
+        <section
+          v-if="page.id === 'connections'"
+          class="panel table-panel sessions"
+        >
           <header>
             <h2>
               当前连接<span>{{ total }}</span>
@@ -608,6 +683,9 @@ async function copy(value: string) {
                   <th>流名称</th>
                   <th>方向</th>
                   <th>协议</th>
+                  <th>对端 / 时长</th>
+                  <th>实时带宽 / 流量</th>
+                  <th>质量</th>
                   <th>连接 ID</th>
                   <th>操作</th>
                 </tr>
@@ -629,12 +707,70 @@ async function copy(value: string) {
                       >{{ c.action }}</span
                     >
                   </td>
-                  <td>{{ protocol(c.type) }}</td>
                   <td>
-                    <code>{{ c.id }}</code>
+                    {{ protocol(c.type) }} {{ entryName(c.entry)
+                    }}<small class="detail"
+                      >{{ c.codecs?.join(" · ") }} {{ c.hevcMode }}</small
+                    >
+                  </td>
+                  <td>
+                    {{ c.remoteAddr || "—"
+                    }}<small class="detail">{{
+                      duration(c.created, now)
+                    }}</small>
+                  </td>
+                  <td>
+                    {{ bitrate(c.state === "publish" ? c.inRate : c.outRate)
+                    }}<small class="detail">{{
+                      traffic(
+                        c.state === "publish"
+                          ? c.inboundBytes
+                          : c.outboundBytes,
+                      )
+                    }}</small>
+                  </td>
+                  <td v-if="c.gb28181">
+                    SSRC {{ c.gb28181.ssrc }} · {{ c.gb28181.transport }}
+                    <small class="detail"
+                      >收包 {{ c.gb28181.inboundRTPPackets }} · 丢失
+                      {{ c.gb28181.inboundRTPPacketsLost }} ({{
+                        loss(c.gb28181)
+                      }})</small
+                    >
+                    <small class="detail"
+                      >RTP 错误 {{ c.gb28181.inboundRTPPacketsInError }} ·
+                      解复用错误 {{ c.gb28181.decodeErrors }} · 队列丢包
+                      {{ c.gb28181.queueDrops }}</small
+                    >
+                  </td>
+                  <td v-else>
+                    {{
+                      c.state === "read" &&
+                      [
+                        "httpFlvConn",
+                        "httpFmp4Conn",
+                        "rtmpConn",
+                        "rtmpsConn",
+                        "srtConn",
+                        "webRTCSession",
+                      ].includes(c.type)
+                        ? "丢帧 " + c.outboundFramesDiscarded
+                        : "—"
+                    }}
+                  </td>
+                  <td>
+                    <code :title="c.id">{{ c.id.slice(0, 8) }}…</code>
                   </td>
                   <td>
                     <div class="ops">
+                      <button
+                        v-if="canKick && c.kickable"
+                        title="断开连接"
+                        aria-label="断开连接"
+                        @click="kick(c)"
+                      >
+                        <X :size="16" />
+                      </button>
                       <button
                         title="复制 ID"
                         aria-label="复制 ID"

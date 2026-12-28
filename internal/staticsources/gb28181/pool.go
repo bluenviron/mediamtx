@@ -36,11 +36,18 @@ type listener struct {
 
 	mu     sync.Mutex
 	routes map[uint32]*route
+	stats  defs.APISharedListener
+}
+
+type packet struct {
+	data []byte
+	addr net.Addr
 }
 
 type route struct {
+	source  *Source
 	url     *gb28181.URL
-	packets chan []byte
+	packets chan packet
 	owner   net.Conn
 }
 
@@ -86,7 +93,7 @@ func (p *Pool) subscribe(s *Source, u *gb28181.URL) (*listener, *route, error) {
 	if _, ok := l.routes[*u.SSRC]; ok {
 		return nil, nil, fmt.Errorf("SSRC %d already in use on %s", *u.SSRC, l.addr)
 	}
-	r := &route{url: u, packets: make(chan []byte, 256)}
+	r := &route{source: s, url: u, packets: make(chan packet, 256)}
 	l.routes[*u.SSRC] = r
 	return l, r, nil
 }
@@ -108,22 +115,33 @@ func (p *Pool) unsubscribe(l *listener, r *route) {
 
 // Only inspect fixed RTP fields here. Each path validates and decodes its
 // own packets, and a slow consumer cannot block the other SSRCs.
-func (l *listener) dispatch(buf []byte, ip net.IP, conn net.Conn) bool {
+func (l *listener) dispatch(buf []byte, addr net.Addr, ip net.IP, conn net.Conn) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.stats.Packets++
+	l.stats.Bytes += uint64(len(buf))
 	if len(buf) < 12 || buf[0]>>6 != 2 {
+		l.stats.InvalidPackets++
 		return false
 	}
 	ssrc := binary.BigEndian.Uint32(buf[8:])
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	r := l.routes[ssrc]
-	if r == nil || r.url.PayloadType != buf[1]&127 || (r.url.Source != nil && !r.url.Source.Equal(ip)) ||
+	if r == nil {
+		l.stats.UnknownSSRC++
+		return false
+	}
+	if r.url.PayloadType != buf[1]&127 || (r.url.Source != nil && !r.url.Source.Equal(ip)) ||
 		(r.owner != nil && r.owner != conn) {
+		l.stats.FilteredPackets++
 		return false
 	}
 	// Reserve a slot for the TCP session boundary.
 	if len(r.packets) < cap(r.packets)-1 {
 		r.owner = conn
-		r.packets <- bytes.Clone(buf)
+		r.packets <- packet{bytes.Clone(buf), addr}
+	} else {
+		l.stats.QueueDrops++
+		r.source.drops.Add(1)
 	}
 	return true
 }
@@ -135,7 +153,7 @@ func (l *listener) runUDP(ln *udp.Listener) error {
 		if err != nil {
 			return err
 		}
-		l.dispatch(buf[:n], addr.(*net.UDPAddr).IP, nil)
+		l.dispatch(buf[:n], addr, addr.(*net.UDPAddr).IP, nil)
 	}
 }
 
@@ -159,7 +177,7 @@ func (l *listener) readTCP(conn net.Conn) {
 		for _, r := range l.routes {
 			if r.owner == conn {
 				r.owner = nil
-				r.packets <- nil
+				r.packets <- packet{}
 			}
 		}
 	}()
@@ -172,7 +190,7 @@ func (l *listener) readTCP(conn net.Conn) {
 		if err != nil {
 			return
 		}
-		if l.dispatch(buf[:n], ip, conn) {
+		if l.dispatch(buf[:n], conn.RemoteAddr(), ip, conn) {
 			conn.SetReadDeadline(time.Now().Add(l.timeout))
 		}
 	}
@@ -187,6 +205,8 @@ func (s *Source) runShared(ctx context.Context, u *gb28181.URL) error {
 		return err
 	}
 	defer s.Pool.unsubscribe(l, r)
+	s.shared.Store(l)
+	defer s.shared.Store(nil)
 
 	transport := "udp"
 	if u.TCP {
@@ -201,12 +221,12 @@ func (s *Source) runShared(ctx context.Context, u *gb28181.URL) error {
 	timer := time.NewTimer(0)
 	timer.Stop()
 	defer timer.Stop()
-	read := func() ([]byte, error) {
+	read := func() ([]byte, net.Addr, error) {
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		case <-l.done:
-			return nil, l.err
+			return nil, nil, l.err
 		case <-timer.C:
 			// A TCP connection may keep carrying other SSRCs after this one stops.
 			l.mu.Lock()
@@ -214,12 +234,12 @@ func (s *Source) runShared(ctx context.Context, u *gb28181.URL) error {
 				r.owner = nil
 			}
 			l.mu.Unlock()
-			return nil, os.ErrDeadlineExceeded
+			return nil, nil, os.ErrDeadlineExceeded
 		case buf := <-r.packets:
-			if buf == nil {
-				return nil, io.EOF
+			if buf.data == nil {
+				return nil, nil, io.EOF
 			}
-			return buf, nil
+			return buf.data, buf.addr, nil
 		}
 	}
 	for {

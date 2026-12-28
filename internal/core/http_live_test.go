@@ -127,4 +127,16 @@ paths:
 	require.NoError(t, err)
 	// Disabling the unified listener leaves the direct listener available.
 	readMP4(direct+"/live/cam.mp4", "viewer").Body.Close()
+	require.Eventually(t, func() bool {
+		snap := p.stats.Snapshot()
+		if len(snap.Outputs) != 4 || len(snap.Connections) != 0 {
+			return false
+		}
+		for _, o := range snap.Outputs {
+			if o.Requests != 1 || o.Active != 0 || o.OutboundBytes == 0 {
+				return false
+			}
+		}
+		return true
+	}, 2*time.Second, 10*time.Millisecond)
 }

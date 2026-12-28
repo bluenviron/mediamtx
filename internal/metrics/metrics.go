@@ -20,6 +20,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/defs"
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
+	"github.com/bluenviron/mediamtx/internal/protocolstats"
 )
 
 func interfaceIsEmpty(i any) bool {
@@ -76,6 +77,7 @@ const idLabelDeprecation = "# The id label is deprecated.\n"
 type metricsType string
 
 const (
+	metricsTypeProtocols      metricsType = "protocols"
 	metricsTypePaths          metricsType = "paths"
 	metricsTypeForwardDests   metricsType = "forward_dests"
 	metricsTypeHLSSessions    metricsType = "hls_sessions"
@@ -102,6 +104,7 @@ type metricsParent interface {
 
 // Metrics is a metrics provider.
 type Metrics struct {
+	Stats          *protocolstats.Registry
 	Address        string
 	DumpPackets    bool
 	Encryption     bool
@@ -275,10 +278,20 @@ func (m *Metrics) onMetrics(ctx *gin.Context) {
 		moqSessionFilter != ""
 
 	var out strings.Builder
-
-	if (typ == "" || typ == metricsTypePaths) && (!anyFilterActive || pathFilter != "") {
+	if (typ == "" || typ == metricsTypeProtocols) && (!anyFilterActive || pathFilter != "") {
+		writeHTTPStats(&out, m.Stats.Snapshot(), pathFilter)
+		if typ == metricsTypeProtocols && pathManager != nil {
+			if data, err := pathManager.APIPathsList(); err == nil {
+				writePathStats(&out, data.Items, pathFilter)
+			}
+		}
+	}
+	if pathManager != nil && (typ == "" || typ == metricsTypePaths) && (!anyFilterActive || pathFilter != "") {
 		data, err := pathManager.APIPathsList()
 		if err == nil && len(data.Items) != 0 {
+			if typ == "" {
+				writePathStats(&out, data.Items, pathFilter)
+			}
 			out.WriteString("# Paths\n")
 			for _, i := range data.Items {
 				if pathFilter == "" || pathFilter == i.Name {
@@ -362,7 +375,7 @@ func (m *Metrics) onMetrics(ctx *gin.Context) {
 		}
 	}
 
-	if (typ == "" || typ == metricsTypeForwardDests) &&
+	if pathManager != nil && (typ == "" || typ == metricsTypeForwardDests) &&
 		(!anyFilterActive || pathFilter != "" || forwardFilter != "") {
 		data, err := pathManager.APIPathsList()
 		if err == nil {
@@ -408,6 +421,11 @@ func (m *Metrics) onMetrics(ctx *gin.Context) {
 					})
 
 					metric(&out, "forward_dests", labels, 1)
+					if r, ok := i.item.TypeSpecific.(*defs.APIForwardDestTypeSpecificRTMP); ok && r.HEVCMode != "" {
+						metric(&out, "forward_dests_hevc", formatLabels(map[string]string{
+							"path": i.path, "pos": strconv.Itoa(i.item.Pos), "mode": r.HEVCMode,
+						}), 1)
+					}
 					metric(&out, "forward_dests_outbound_bytes", labels, int64(i.item.OutboundBytes))
 				}
 				out.WriteString("\n")
@@ -438,6 +456,9 @@ func (m *Metrics) onMetrics(ctx *gin.Context) {
 						})
 
 						metric(&out, "hls_sessions", labels, 1)
+						if i.Entry != "" {
+							metric(&out, "hls_session_entry", formatLabels(map[string]string{"id": i.ID.String(), "entry": i.Entry}), 1)
+						}
 						metric(&out, "hls_sessions_outbound_bytes", labels, int64(i.OutboundBytes))
 					}
 				}
@@ -789,6 +810,11 @@ func (m *Metrics) onMetrics(ctx *gin.Context) {
 					metric(&out, "rtmp_conns_inbound_bytes", labels, int64(i.InboundBytes))
 					metric(&out, "rtmp_conns_outbound_bytes", labels, int64(i.OutboundBytes))
 					metric(&out, "rtmp_conns_outbound_frames_discarded", labels, int64(i.OutboundFramesDiscarded))
+					if i.HEVCMode != "" {
+						metric(&out, "rtmp_conns_hevc", formatLabels(map[string]string{
+							"id": i.ID.String(), "path": i.Path, "mode": i.HEVCMode,
+						}), 1)
+					}
 				}
 			}
 			out.WriteString("\n")
@@ -847,6 +873,11 @@ func (m *Metrics) onMetrics(ctx *gin.Context) {
 					metric(&out, "rtmps_conns_inbound_bytes", labels, int64(i.InboundBytes))
 					metric(&out, "rtmps_conns_outbound_bytes", labels, int64(i.OutboundBytes))
 					metric(&out, "rtmps_conns_outbound_frames_discarded", labels, int64(i.OutboundFramesDiscarded))
+					if i.HEVCMode != "" {
+						metric(&out, "rtmps_conns_hevc", formatLabels(map[string]string{
+							"id": i.ID.String(), "path": i.Path, "mode": i.HEVCMode,
+						}), 1)
+					}
 				}
 			}
 			out.WriteString("\n")
@@ -1041,6 +1072,9 @@ func (m *Metrics) onMetrics(ctx *gin.Context) {
 					})
 
 					metric(&out, "webrtc_sessions", labels, 1)
+					if i.Entry != "" {
+						metric(&out, "webrtc_session_entry", formatLabels(map[string]string{"id": i.ID.String(), "entry": i.Entry}), 1)
+					}
 					metric(&out, "webrtc_sessions_inbound_bytes", labels, int64(i.InboundBytes))
 					metric(&out, "webrtc_sessions_inbound_rtp_packets", labels, int64(i.InboundRTPPackets))
 					metric(&out, "webrtc_sessions_inbound_rtp_packets_lost", labels, int64(i.InboundRTPPacketsLost))

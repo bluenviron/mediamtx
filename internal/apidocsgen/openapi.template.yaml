@@ -93,6 +93,52 @@ components:
         - $ref: "#/components/schemas/StaticSourceTypeSpecificWebRTC"
 
 paths:
+  /v3/stats:
+    get:
+      operationId: stats
+      tags: [General]
+      summary: Returns active media connections, HTTP output counters and configuration results.
+      responses:
+        "200":
+          description: Current statistics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Snapshot"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /v3/stats/kick/{type}/{id}:
+    post:
+      operationId: statsKick
+      tags: [General]
+      summary: Disconnects one kickable session returned by the statistics endpoint.
+      parameters:
+        - name: type
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Disconnection requested.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OK"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Session not found or cannot be disconnected.
+
   /v3/info:
     get:
       operationId: info

@@ -521,7 +521,9 @@ moq_sessions_outbound_bytes 0
 
 		bo := httpPullFile(t, hc, "http://localhost:9998/metrics")
 
-		require.Equal(t, "# Paths\n"+
+		require.Equal(t, `config_operations_total{action="reload",result="success"} 1
+config_operations_total{action="reload",result="failure"} 0
+`+"# Paths\n"+
 			"paths 0\n"+
 			"paths_inbound_bytes 0\n"+
 			"paths_outbound_bytes 0\n"+

@@ -25,6 +25,7 @@ const (
 
 // APIRTMPConn is a RTMP connection.
 type APIRTMPConn struct {
+	HEVCMode                string           `json:"hevcMode"`
 	ID                      uuid.UUID        `json:"id"`
 	Created                 time.Time        `json:"created"`
 	RemoteAddr              string           `json:"remoteAddr"`

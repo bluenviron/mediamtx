@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/bluenviron/mediamtx/internal/defs"
+	"github.com/bluenviron/mediamtx/internal/protocolstats"
 )
 
 type point struct {
@@ -19,14 +20,15 @@ type point struct {
 }
 
 type snapshot struct {
-	Version    string            `json:"version"`
-	Started    time.Time         `json:"started"`
-	Endpoints  map[string]string `json:"endpoints"`
-	CPU        *float64          `json:"cpu"`
-	Heap       uint64            `json:"heap"`
-	Goroutines int               `json:"goroutines"`
-	Paths      []defs.APIPath    `json:"paths"`
-	History    []point           `json:"history"`
+	Stats      protocolstats.Snapshot `json:"stats"`
+	Version    string                 `json:"version"`
+	Started    time.Time              `json:"started"`
+	Endpoints  map[string]string      `json:"endpoints"`
+	CPU        *float64               `json:"cpu"`
+	Heap       uint64                 `json:"heap"`
+	Goroutines int                    `json:"goroutines"`
+	Paths      []defs.APIPath         `json:"paths"`
+	History    []point                `json:"history"`
 }
 
 type sampler struct {
@@ -55,7 +57,7 @@ func (m *sampler) snapshot(s *Server) (*snapshot, error) {
 	data := &snapshot{
 		Version: s.Version, Started: s.Started, Endpoints: s.endpoints,
 		Heap: samples[0].Value.Uint64(), Goroutines: runtime.NumGoroutine(),
-		Paths: list.Items,
+		Paths: list.Items, Stats: s.Protocols.Snapshot(list.Items),
 	}
 	cpu := cpuSeconds()
 	elapsed := now.Sub(m.last)

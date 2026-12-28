@@ -236,6 +236,7 @@ type sessionParent interface {
 }
 
 type session struct {
+	entry                        string
 	net                          transport.Net
 	parentCtx                    context.Context
 	ipsFromInterfaces            bool
@@ -809,6 +810,7 @@ func (s *session) apiItem() *defs.APIWebRTCSession {
 	}
 
 	return &defs.APIWebRTCSession{
+		Entry:                     s.entry,
 		ID:                        s.uuid,
 		Created:                   s.created,
 		RemoteAddr:                s.remoteAddr,

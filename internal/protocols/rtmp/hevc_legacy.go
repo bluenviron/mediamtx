@@ -13,6 +13,18 @@ import (
 	"github.com/bluenviron/mediamtx/internal/protocols/flv"
 )
 
+// HEVCMode reports the negotiated framing, or an empty string if HEVC was not selected.
+func HEVCMode(desc *description.Session, list amf0.StrictArray, mode string) string {
+	legacy, enhanced := hevcOutput(desc, list, mode)
+	if legacy {
+		return "legacy"
+	}
+	if enhanced {
+		return "enhanced"
+	}
+	return ""
+}
+
 // A legacy player can only receive one video track. In auto mode prefer AVC
 // when available, and respect an explicit list that omits HEVC.
 func hevcOutput(desc *description.Session, list amf0.StrictArray, mode string) (legacy, enhanced bool) {

@@ -98,8 +98,10 @@ func (p *platform) register(req *sip.Request, tx sip.ServerTransaction) {
 	now := time.Now()
 	p.mu.Lock()
 	if seconds == 0 {
+		p.stats.Unregistrations++
 		delete(p.devices, id)
 	} else {
+		p.stats.Registrations++
 		d := p.devices[id]
 		if d == nil {
 			d = &device{Channels: make(map[string]channel)}
@@ -126,6 +128,7 @@ func (p *platform) expire(now time.Time) {
 		if now.After(d.Expires) {
 			delete(p.devices, id)
 			expired = append(expired, id)
+			p.stats.Expirations++
 		}
 	}
 	for key, ch := range p.challenges {
@@ -166,7 +169,11 @@ func (p *platform) message(req *sip.Request, tx sip.ServerTransaction) {
 		return
 	}
 	d.LastSeen = time.Now()
+	if msg.CmdType == "Keepalive" {
+		p.stats.Heartbeats++
+	}
 	if msg.CmdType == "Catalog" {
+		p.stats.Catalogs++
 		for _, item := range msg.Items {
 			if validID.MatchString(item.ID) {
 				d.Channels[item.ID] = item
