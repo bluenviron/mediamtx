@@ -177,4 +177,16 @@ paths:
 	_, err = io.ReadFull(res.Body, buf)
 	require.NoError(t, err)
 	require.Equal(t, []byte{0x90, 'h', 'v', 'c', '1'}, buf[24:])
+	require.Eventually(t, func() bool {
+		paths, listErr := p.pathManager.APIPathsList()
+		if listErr != nil {
+			return false
+		}
+		modes := map[string]bool{}
+		for _, c := range p.protocolServers().Snapshot(paths.Items).Connections {
+			modes[c.State+"/"+c.Type+"/"+c.HEVCMode] = true
+		}
+		return modes["read/rtmpConn/legacy"] && modes["read/rtmpConn/enhanced"] &&
+			modes["forward/rtmp/legacy"] && modes["read/httpFlvConn/enhanced"]
+	}, 2*time.Second, 20*time.Millisecond)
 }

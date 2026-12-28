@@ -164,7 +164,7 @@ Bitrates are not provided directly as metrics because they can be computed from 
 
 Metrics can be filtered by using HTTP query parameters:
 
-- `type=[TYPE]`: show metrics of a certain type only. TYPE can be `paths`, `forward_dests`, `hls_sessions`, `hls_muxers`, `rtsp_conns`, `rtsp_sessions`, `rtsps_conns`, `rtsps_sessions`, `rtmp_conns`, `rtmps_conns`, `srt_conns`, `webrtc_sessions`, `moq_sessions`.
+- `type=[TYPE]`: show metrics of a certain type only. TYPE can be `protocols`, `paths`, `forward_dests`, `hls_sessions`, `hls_muxers`, `rtsp_conns`, `rtsp_sessions`, `rtsps_conns`, `rtsps_sessions`, `rtmp_conns`, `rtmps_conns`, `srt_conns`, `webrtc_sessions`, `moq_sessions`.
 - `path=[PATH]`: show metrics belonging to a specific path only
 - `hls_muxer=[PATH]`: show metrics belonging to a specific HLS muxer only
 - `hls_session=[ID]`: show metrics belonging to a specific HLS session only
@@ -178,3 +178,25 @@ Metrics can be filtered by using HTTP query parameters:
 - `webrtc_session=[ID]` show metrics belonging to a specific WebRTC session only
 - `forward_dest=[ID]` show metrics belonging to a specific forward destination only
 - `moq_session=[ID]` show metrics belonging to a specific MoQ session only
+
+## Protocol statistics
+
+Use the full scrape for all metrics. The following request selects HTTP playback, GB28181, track and configuration counters.
+
+```sh
+curl 'http://127.0.0.1:9998/metrics?type=protocols'
+```
+
+- `http_live_connections`, `http_live_requests_total`, `http_live_outbound_bytes_total` and `http_live_outbound_frames_discarded_total` group HTTP-FLV and HTTP-fMP4 by `type` and `entry` (direct, unified or dashboard). Requests count established streams. Totals include completed connections and survive configuration reloads until process exit. Bytes count successful response body writes including container headers, excluding HTTP framing, TLS and network headers.
+- `http_live_path_readers`, `http_live_path_outbound_bytes` and `http_live_path_outbound_frames_discarded` describe active readers grouped by path, entry, format and HEVC framing. These values drop when readers disconnect. Use the lifetime counters above to compute throughput.
+- `paths_tracks` counts online tracks by codec and source. `paths_inbound_video_frames` sums video access units across tracks. The existing path byte counters measure internal RTP units, so their values can differ from the bytes on a particular delivery protocol.
+- `gb28181_inbound_bytes` counts accepted RTP bytes including RTP headers and PS payload. `gb28181_rtp_packets`, `gb28181_rtp_packets_lost`, `gb28181_rtp_packets_in_error`, `gb28181_decode_errors` and `gb28181_queue_drops` are per source. UDP loss is measured after reordering. TCP loss counts forward sequence gaps. Queue drops can also cause gaps. The configured or detected SSRC is the value of `gb28181_ssrc`.
+- `gb28181_listener_*` counts shared socket traffic, unknown SSRCs, malformed or filtered packets, queue drops and subscribed routes. Each listener appears once, including when filtering by a member path. Its counters cover all routes and reset when the last route closes.
+- `config_operations_total` reports successful and failed reloads and dashboard operations by action. A save can trigger a reload and backup. A rollback can trigger another reload. Count these actions separately.
+- The full scrape also includes `rtmp_conns_hevc`, `rtmps_conns_hevc` and `forward_dests_hevc` for negotiated HEVC framing, plus `hls_session_entry` and `webrtc_session_entry` for the HTTP entry used to open the session. WebRTC media travels over ICE.
+
+For example, use the following PromQL query for HTTP playback bits per second by format and entry.
+
+```promql
+sum by (type, entry) (rate(http_live_outbound_bytes_total[5m])) * 8
+```

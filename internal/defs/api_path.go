@@ -48,8 +48,9 @@ const (
 
 // APIPathSource is a source.
 type APIPathSource struct {
-	Type APIPathSourceType `json:"type"`
-	ID   string            `json:"id"`
+	GB28181 *APIStaticSourceTypeSpecificGB28181 `json:"gb28181,omitempty"`
+	Type    APIPathSourceType                   `json:"type"`
+	ID      string                              `json:"id"`
 }
 
 // APIPathReaderType is the type of a path reader.
@@ -87,6 +88,7 @@ type APIPathReaderList struct {
 
 // APIPath is a path.
 type APIPath struct {
+	InboundVideoFrames   uint64         `json:"inboundVideoFrames"`
 	Name                 string         `json:"name"`
 	ConfName             string         `json:"confName"`
 	Available            bool           `json:"available"`

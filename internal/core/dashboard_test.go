@@ -30,6 +30,9 @@ authInternalUsers:
     permissions:
       - action: api
       - action: read
+  - user: admin
+    pass: secret
+    permissions: [{action: api}, {action: dashboardConfig}]
   - user: observer
     pass: secret
     permissions:
@@ -45,7 +48,11 @@ paths:
 	require.Nil(t, p.api)
 
 	client := &http.Client{Timeout: 8 * time.Second}
-	request := func(method, path, user, origin string, status int) *http.Response {
+	type response struct {
+		Header http.Header
+		Body   io.Reader
+	}
+	request := func(method, path, user, origin string, status int) response {
 		t.Helper()
 		req, err := http.NewRequest(method, "http://127.0.0.1:18082"+path, nil)
 		require.NoError(t, err)
@@ -53,11 +60,14 @@ paths:
 			req.SetBasicAuth(user, "secret")
 		}
 		req.Header.Set("Origin", origin)
+		if path != "/kick" {
+			req.Header.Set("X-MediaMTX-Kick", "1")
+		}
 		res, err := client.Do(req)
 		require.NoError(t, err)
 		t.Cleanup(func() { res.Body.Close() })
 		require.Equal(t, status, res.StatusCode)
-		return res
+		return response{Header: res.Header, Body: res.Body}
 	}
 
 	unauthorized := request(http.MethodGet, "/status", "", "", http.StatusUnauthorized)
@@ -92,6 +102,27 @@ paths:
 	require.NoError(t, err)
 	require.Equal(t, "FLV", string(header[:3]))
 
+	require.Eventually(t, func() bool {
+		return len(p.stats.Snapshot().Connections) == 1
+	}, time.Second, 10*time.Millisecond)
+	current := p.stats.Snapshot().Connections[0]
+	require.Equal(t, "dashboard", current.Entry)
+	require.GreaterOrEqual(t, current.OutboundBytes, uint64(len(header)))
+	kick := "/kick?type=" + current.Type + "&id=" + current.ID
+	require.Empty(t, status.Header.Get("X-MediaMTX-Can-Kick"))
+	request(http.MethodPost, kick, "viewer", "", http.StatusForbidden)
+	request(http.MethodPost, "/kick", "admin", "", http.StatusForbidden)
+	request(http.MethodPost, kick, "admin", "https://example.com", http.StatusForbidden)
+	admin := request(http.MethodGet, "/status", "admin", "", http.StatusOK)
+	require.Equal(t, "1", admin.Header.Get("X-MediaMTX-Can-Kick"))
+	request(http.MethodPost, kick, "admin", "", http.StatusNoContent)
+	_, err = io.Copy(io.Discard, res.Body)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		return len(p.stats.Snapshot().Connections) == 0
+	}, time.Second, 10*time.Millisecond)
+	request(http.MethodPost, kick, "admin", "", http.StatusNotFound)
+	res = request(http.MethodGet, preview, "viewer", "", http.StatusOK)
 	var change conf.OptionalGlobal
 	require.NoError(t, json.Unmarshal([]byte(`{"dashboard":false}`), &change))
 	require.NoError(t, p.APIConfigGlobalPatch(t.Context(), change))

@@ -41,6 +41,7 @@ func (sm *streamMedia) initialize() error {
 
 	for i, origFormat := range sm.origMedia.Formats {
 		sf := &streamFormat{
+			video:                           sm.origMedia.Type == description.MediaTypeVideo,
 			origFormat:                      origFormat,
 			alwaysAvailable:                 sm.alwaysAvailable,
 			rtspRTPMaxUnencryptedPacketSize: sm.rtspRTPMaxUnencryptedPacketSize,

@@ -1019,7 +1019,7 @@ pre {
     content: "";
     width: 100%;
   }
-  .table-panel td:nth-child(5):not(:last-child):before {
+  .table-panel:not(.sessions) td:nth-child(5):not(:last-child):before {
     content: "拉流 ";
   }
   .name b {
@@ -1047,3 +1047,6 @@ pre {
     transition: none !important;
   }
 }
+
+.detail {display:block;color:var(--muted);font-size:12px;margin-top:3px}
+.sessions td code {font-size:12px}

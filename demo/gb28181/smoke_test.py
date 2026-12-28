@@ -181,7 +181,47 @@ def decode(url):
     return next(line.split(b",")[-1] for line in data.splitlines() if line.startswith(b"0,"))
 
 
-def exercise(cam, pool, ctrl, flv, mp4, tcp, videos, audio):
+def check_stats(mtx, dash, metrics, live, flv, mp4, path):
+    with contextlib.ExitStack() as readers:
+        for port, prefix, ext in [(flv, "", "flv"), (mp4, "", "mp4"),
+                                  (live, "flv/", "flv"), (live, "fmp4/", "mp4")]:
+            url = f"http://{HOST}:{port}/{prefix}{path}.{ext}?private=test"
+            reader = readers.enter_context(urllib.request.urlopen(url, timeout=5))
+            assert reader.read(16)
+        for _ in range(50):
+            stats = http(mtx + "/v3/stats")
+            if len(stats["connections"]) == 6:
+                break
+            time.sleep(0.04)
+        assert "private=test" not in json.dumps(stats)
+        sources = [c for c in stats["connections"] if c["state"] == "publish"]
+        assert len(sources) == 2 and all(c["gb28181"]["inboundRTPPackets"] > 0 for c in sources)
+        assert all(not c["kickable"] and c["remoteAddr"] for c in sources)
+        outputs = [c for c in stats["connections"] if c["state"] == "read"]
+        assert len(outputs) == 4 and all(c["outboundBytes"] > 0 for c in outputs)
+        assert {(c["entry"], c["type"]) for c in outputs} == {
+            (entry, typ) for entry in ("direct", "unified") for typ in ("httpFlvConn", "httpFmp4Conn")}
+        snapshot = http(f"http://{HOST}:{dash}/status")
+        assert snapshot["history"][-1]["readers"] == 4 and snapshot["history"][-1]["online"] == 2
+        assert len(snapshot["stats"]["connections"]) == 6
+        with urllib.request.urlopen(f"http://{HOST}:{metrics}/metrics", timeout=5) as res:
+            text = res.read().decode()
+        assert text.count("gb28181_listener_routes{") == 1
+        assert text.count("gb28181_inbound_bytes{") == 2
+        assert text.count("http_live_connections{") == 4
+        victim = outputs[0]
+        http(mtx + "/v3/stats/kick/" + victim["type"] + "/" + victim["id"], "POST")
+        for _ in range(50):
+            after = http(mtx + "/v3/stats")
+            if len(after["connections"]) == 5:
+                break
+            time.sleep(0.04)
+        assert len(after["connections"]) == 5
+        assert sum(o["active"] for o in after["outputs"]) == 3
+        assert sum(o["outboundBytes"] for o in after["outputs"]) >= sum(o["outboundBytes"] for o in stats["outputs"])
+
+
+def exercise(cam, pool, ctrl, flv, mp4, tcp, videos, audio, mtx, dash, metrics, live):
     mode = "tcp" if tcp else "udp"
     sessions = []
     urls = [f"{ctrl}/devices/{DEVICE}/play/{ch}" for ch in CHANNELS]
@@ -203,6 +243,8 @@ def exercise(cam, pool, ctrl, flv, mp4, tcp, videos, audio):
         sending = pool.submit(publish, media, tcp, streams, audio, stop)
         try:
             time.sleep(0.3)
+            assert http(ctrl + "/stats")["sessions"] == 2
+            check_stats(mtx, dash, metrics, live, flv, mp4, sessions[0]["path"])
             first = decode(f"http://{HOST}:{flv}/{sessions[0]['path']}.flv")
             bye = pool.submit(http, urls[0], "DELETE")
             cam.answer("BYE")
@@ -225,10 +267,19 @@ def exercise(cam, pool, ctrl, flv, mp4, tcp, videos, audio):
 def main(tmp):
     for name, cwd in [("mtx", HERE.parents[1]), ("platform", HERE)]:
         subprocess.run(["go", "build", "-race", "-o", str(tmp / name), "."], cwd=cwd, check=True)
-    api, ctrl, flv, mp4 = [free_port() for _ in range(4)]
+    ports = set()
+    while len(ports) < 7:
+        ports.add(free_port())
+    api, ctrl, flv, mp4, dash, metrics, live = ports
     sip = free_port(socket.SOCK_DGRAM)
     (tmp / "test.yml").write_text(f"""api: true
 apiAddress: {HOST}:{api}
+dashboard: true
+dashboardAddress: {HOST}:{dash}
+metrics: true
+metricsAddress: {HOST}:{metrics}
+httpLive: true
+httpLiveAddress: {HOST}:{live}
 rtsp: false
 rtmp: false
 srt: false
@@ -267,7 +318,7 @@ paths: {{}}
                     f"<DeviceList>{items}</DeviceList></Response>")
         assert len(http(base + "/devices")[DEVICE]["channels"]) == 2
         for tcp in (False, True):
-            exercise(cam, pool, base, flv, mp4, tcp, videos, audio)
+            exercise(cam, pool, base, flv, mp4, tcp, videos, audio, mtx, dash, metrics, live)
         play = pool.submit(http, f"{base}/devices/{DEVICE}/play/{CHANNELS[0]}", "POST")
         cam.answer("INVITE", "486 Busy Here")
         cam.receive("ACK ")
@@ -280,6 +331,12 @@ paths: {{}}
         assert not http(base + "/sessions")
         cam.register(0)
         assert http(base + "/devices") == {}
+        stats = http(base + "/stats")
+        assert stats["devices"] == stats["sessions"] == 0
+        assert stats["heartbeats"] == stats["catalogs"] == 1
+        assert stats["playSuccess"] == 4 and stats["playFailure"] == 1
+        with urllib.request.urlopen(base + "/metrics", timeout=3) as res:
+            assert b'gb28181_sip_play_total{result="failure"} 1' in res.read()
         assert http(mtx + "/v3/config/paths/list")["itemCount"] == 0
 
 

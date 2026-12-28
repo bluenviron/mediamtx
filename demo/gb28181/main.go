@@ -35,6 +35,7 @@ type platform struct {
 	serial atomic.Uint32
 
 	mu         sync.Mutex
+	stats      statistics
 	devices    map[string]*device
 	challenges map[string]challenge
 	calls      map[string]*call

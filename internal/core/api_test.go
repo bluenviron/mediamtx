@@ -868,6 +868,7 @@ func TestAPIProtocolListGet(t *testing.T) {
 							"bytesReceived":           out1.(map[string]any)["items"].([]any)[0].(map[string]any)["bytesReceived"],
 							"bytesSent":               out1.(map[string]any)["items"].([]any)[0].(map[string]any)["bytesSent"],
 							"created":                 out1.(map[string]any)["items"].([]any)[0].(map[string]any)["created"],
+							"hevcMode":                "",
 							"id":                      out1.(map[string]any)["items"].([]any)[0].(map[string]any)["id"],
 							"path":                    "mypath",
 							"query":                   "key=val",
@@ -892,6 +893,7 @@ func TestAPIProtocolListGet(t *testing.T) {
 							"bytesReceived":           out1.(map[string]any)["items"].([]any)[0].(map[string]any)["bytesReceived"],
 							"bytesSent":               out1.(map[string]any)["items"].([]any)[0].(map[string]any)["bytesSent"],
 							"created":                 out1.(map[string]any)["items"].([]any)[0].(map[string]any)["created"],
+							"hevcMode":                "",
 							"id":                      out1.(map[string]any)["items"].([]any)[0].(map[string]any)["id"],
 							"path":                    "mypath",
 							"query":                   "key=val",
@@ -910,6 +912,7 @@ func TestAPIProtocolListGet(t *testing.T) {
 					"pageCount": float64(1),
 					"items": []any{
 						map[string]any{
+							"entry":         "direct",
 							"id":            out1.(map[string]any)["items"].([]any)[0].(map[string]any)["id"],
 							"created":       out1.(map[string]any)["items"].([]any)[0].(map[string]any)["created"],
 							"remoteAddr":    out1.(map[string]any)["items"].([]any)[0].(map[string]any)["remoteAddr"],
@@ -958,6 +961,7 @@ func TestAPIProtocolListGet(t *testing.T) {
 							"bytesReceived":             out1.(map[string]any)["items"].([]any)[0].(map[string]any)["bytesReceived"],
 							"bytesSent":                 out1.(map[string]any)["items"].([]any)[0].(map[string]any)["bytesSent"],
 							"created":                   out1.(map[string]any)["items"].([]any)[0].(map[string]any)["created"],
+							"entry":                     "direct",
 							"id":                        out1.(map[string]any)["items"].([]any)[0].(map[string]any)["id"],
 							"localCandidate":            out1.(map[string]any)["items"].([]any)[0].(map[string]any)["localCandidate"],
 							"path":                      "mypath",

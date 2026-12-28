@@ -24,6 +24,7 @@ type APIHLSSessionList struct {
 
 // APIHLSSession is an HLS session.
 type APIHLSSession struct {
+	Entry         string     `json:"entry"`
 	ID            uuid.UUID  `json:"id"`
 	Created       time.Time  `json:"created"`
 	RemoteAddr    string     `json:"remoteAddr"`

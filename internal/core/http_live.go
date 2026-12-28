@@ -9,6 +9,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
+	"github.com/bluenviron/mediamtx/internal/protocolstats"
 	"github.com/bluenviron/mediamtx/internal/servers/httpflv"
 	"github.com/bluenviron/mediamtx/internal/servers/httpfmp4"
 	"github.com/bluenviron/mediamtx/internal/servers/httplive"
@@ -46,6 +47,7 @@ func (p *Core) startLiveFormats() error {
 		}
 		s := &httplive.Server{
 			Config:          cfg,
+			Stats:           &p.stats,
 			Format:          format,
 			ReadTimeout:     p.conf.ReadTimeout,
 			WriteTimeout:    p.conf.WriteTimeout,
@@ -94,7 +96,11 @@ func (p *Core) liveHandler(prefix string) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		handler.ServeHTTP(w, r)
+		entry := "unified"
+		if prefix != "" {
+			entry = "dashboard"
+		}
+		handler.ServeHTTP(w, protocolstats.WithEntry(r, entry))
 	})
 }
 

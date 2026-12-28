@@ -77,8 +77,9 @@ type Dest struct {
 	WriteTimeout    conf.Duration
 	Parent          logger.Writer
 
-	mutex  sync.RWMutex
-	client *gortmplib.Client
+	mutex   sync.RWMutex
+	client  *gortmplib.Client
+	framing string
 }
 
 // Log implements logger.Writer.
@@ -100,6 +101,7 @@ func (d *Dest) Info() defs.ForwardDestInfo {
 	return defs.ForwardDestInfo{
 		OutboundBytes: bytesSent,
 		TypeSpecific: &defs.APIForwardDestTypeSpecificRTMP{
+			HEVCMode:      d.framing,
 			RemoteAddr:    d.client.NetConn().RemoteAddr().String(),
 			InboundBytes:  d.client.BytesReceived(),
 			OutboundBytes: bytesSent,
@@ -168,6 +170,7 @@ func (d *Dest) runInner(conn *gortmplib.Client, terminate <-chan struct{}) error
 
 	d.mutex.Lock()
 	d.client = conn
+	d.framing = rtmpprotocol.HEVCMode(d.Stream.OrigDesc, fourCCList(outDesc), d.HEVCMode)
 	d.mutex.Unlock()
 
 	defer func() {

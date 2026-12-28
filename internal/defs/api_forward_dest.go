@@ -54,6 +54,7 @@ type APIForwardDestTypeSpecific interface {
 
 // APIForwardDestTypeSpecificRTMP contains type-specific state of RTMP forward destinations.
 type APIForwardDestTypeSpecificRTMP struct {
+	HEVCMode      string `json:"hevcMode"`
 	RemoteAddr    string `json:"remoteAddr"`
 	InboundBytes  uint64 `json:"inboundBytes"`
 	OutboundBytes uint64 `json:"outboundBytes"`

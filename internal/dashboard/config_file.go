@@ -68,7 +68,7 @@ func (e *Editor) backups() []string {
 
 func (e *Editor) backup(data []byte) error {
 	dir := e.path + ".backups"
-	if err := os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
+	if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
 		return err
 	}
 	info, err := os.Lstat(dir)
@@ -76,7 +76,7 @@ func (e *Editor) backup(data []byte) error {
 		return errors.New("invalid backup directory")
 	}
 	name := filepath.Join(dir, time.Now().UTC().Format("20060102T150405.000000000Z")+".yml")
-	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -106,7 +106,9 @@ func (e *Editor) commit(tmp string, old, data []byte, backup bool) error {
 		return errors.New("file changed during reload")
 	}
 	if backup {
-		if err = e.backup(old); err != nil {
+		err = e.backup(old)
+		e.Stats.Record("backup", err == nil)
+		if err != nil {
 			return err
 		}
 	}

@@ -38,6 +38,7 @@ type sessionServer interface {
 }
 
 type session struct {
+	entry           string
 	wg              *sync.WaitGroup
 	remoteAddr      string
 	pathName        string
@@ -331,6 +332,7 @@ func (s *session) apiItem() *defs.APIHLSSession {
 	outboundBytes := s.bytesSent.Load()
 
 	return &defs.APIHLSSession{
+		Entry:         s.entry,
 		ID:            s.uuid,
 		Created:       s.created,
 		RemoteAddr:    s.remoteAddr,

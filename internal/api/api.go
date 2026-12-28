@@ -19,6 +19,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/defs"
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
+	"github.com/bluenviron/mediamtx/internal/protocolstats"
 )
 
 const (
@@ -75,6 +76,7 @@ type apiParent interface {
 
 // API is an API server.
 type API struct {
+	Protocols      protocolstats.Servers
 	Version        string
 	Started        time.Time
 	Address        string
@@ -111,6 +113,21 @@ func (a *API) Initialize() error {
 	group := router.Group("/v3")
 
 	group.GET("/info", a.onInfo)
+	group.GET("/stats", func(ctx *gin.Context) {
+		paths, err := a.PathManager.APIPathsList()
+		if err != nil {
+			a.writeError(ctx, http.StatusInternalServerError, err)
+			return
+		}
+		ctx.JSON(http.StatusOK, a.Protocols.Snapshot(paths.Items))
+	})
+	group.POST("/stats/kick/:type/:id", func(ctx *gin.Context) {
+		if !a.Protocols.Kick(ctx.Param("type"), ctx.Param("id")) {
+			a.writeErrorNoLog(ctx, http.StatusNotFound, errors.New("session not found"))
+			return
+		}
+		a.writeOK(ctx)
+	})
 
 	group.POST("/auth/jwks/refresh", a.onAuthJwksRefresh)
 

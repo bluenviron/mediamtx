@@ -47,6 +47,7 @@ type conn struct {
 	rconn     *gortmplib.ServerConn
 	state     defs.APIRTMPConnState
 	pathName  string
+	hevcMode  string
 	query     string
 	user      string
 	expiresAt *time.Time
@@ -219,6 +220,7 @@ func (c *conn) runRead(errGroupCtx context.Context, errGroup *errgroup.Group) er
 
 	r := &stream.Reader{Parent: c}
 
+	mode := c.parent.HEVCMode()
 	w, err := rtmp.FromStream(
 		res.Stream.OrigDesc,
 		res.Stream.OutDescCopy(),
@@ -227,7 +229,7 @@ func (c *conn) runRead(errGroupCtx context.Context, errGroup *errgroup.Group) er
 		c.nconn,
 		time.Duration(c.writeTimeout),
 		c.rconn.FourCcList,
-		c.parent.HEVCMode())
+		mode)
 	if err != nil {
 		return err
 	}
@@ -251,6 +253,7 @@ func (c *conn) runRead(errGroupCtx context.Context, errGroup *errgroup.Group) er
 	defer res.Stream.RemoveReader(r)
 
 	c.mutex.Lock()
+	c.hevcMode = rtmp.HEVCMode(res.Stream.OrigDesc, c.rconn.FourCcList, mode)
 	c.reader = r
 	c.mutex.Unlock()
 
@@ -413,6 +416,7 @@ func (c *conn) apiItem() *defs.APIRTMPConn {
 	}
 
 	return &defs.APIRTMPConn{
+		HEVCMode:                c.hevcMode,
 		ID:                      c.uuid,
 		Created:                 c.created,
 		RemoteAddr:              c.remoteAddr().String(),

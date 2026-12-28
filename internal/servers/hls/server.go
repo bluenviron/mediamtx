@@ -20,6 +20,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/externalcmd"
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
+	"github.com/bluenviron/mediamtx/internal/protocolstats"
 )
 
 // ErrMuxerNotFound is returned when a muxer is not found.
@@ -448,6 +449,7 @@ func (s *Server) findOrCreateCDNSession(dir string) *session {
 		wg:              &s.wg,
 		pathName:        dir,
 		isCDN:           true,
+		entry:           "cdn",
 		externalCmdPool: s.ExternalCmdPool,
 		pathManager:     s.PathManager,
 		server:          s,
@@ -491,6 +493,7 @@ func (s *Server) createNonCDNSession(dir string, ctx *gin.Context) *session {
 	sx := &session{
 		wg:              &s.wg,
 		remoteAddr:      httpp.RemoteAddr(ctx),
+		entry:           protocolstats.Entry(ctx.Request),
 		pathName:        dir,
 		query:           ctx.Request.URL.RawQuery,
 		userAgent:       ctx.Request.UserAgent(),

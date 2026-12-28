@@ -35,6 +35,7 @@ type call struct {
 
 func (p *platform) routes() http.Handler {
 	mux := http.NewServeMux()
+	p.statsRoutes(mux)
 	mux.HandleFunc("GET /devices", func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
 		data, _ := json.Marshal(p.devices)
@@ -137,6 +138,13 @@ func (p *platform) play(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeoutCause(r.Context(), 10*time.Second, sipgo.WaitAnswerForceCancelErr)
 	defer cancel()
 	err := p.start(ctx, c)
+	p.mu.Lock()
+	if err != nil {
+		p.stats.PlayFailure++
+	} else {
+		p.stats.PlaySuccess++
+	}
+	p.mu.Unlock()
 	c.mu.Unlock()
 	if err != nil {
 		err = errors.Join(err, p.stop(c, true))

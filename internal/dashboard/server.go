@@ -17,6 +17,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/defs"
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
+	"github.com/bluenviron/mediamtx/internal/protocolstats"
 )
 
 //go:generate npm --prefix ../../dashboard ci --no-audit --no-fund
@@ -36,6 +37,7 @@ type pathManager interface {
 
 // Server exposes monitoring, configuration and playback handlers.
 type Server struct {
+	Protocols   protocolstats.Servers
 	Editor      *Editor
 	Conf        *conf.Conf
 	Started     time.Time
@@ -173,18 +175,30 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	admin := false
+	adminRoute := r.URL.Path == "/status" || r.URL.Path == "/config" || r.URL.Path == "/kick"
+	if adminRoute && (creds.User != "" || creds.Token != "") {
+		_, err := s.AuthManager.Authenticate(&auth.Request{
+			Action: conf.AuthActionDashboardConfig, Credentials: creds, IP: net.ParseIP(host), UserAgent: r.UserAgent(),
+		})
+		admin = err == nil
+	}
 	if r.URL.Path == "/config" && s.Editor != nil {
-		admin := false
-		if creds.User != "" || creds.Token != "" {
-			_, err := s.AuthManager.Authenticate(&auth.Request{
-				Action: conf.AuthActionDashboardConfig, Credentials: creds, IP: net.ParseIP(host), UserAgent: r.UserAgent(),
-			})
-			admin = err == nil
-		}
 		s.Editor.serve(w, r, admin)
 		return
 	}
-
+	if r.URL.Path == "/kick" && r.Method == http.MethodPost {
+		if !admin || r.Header.Get("X-MediaMTX-Kick") != "1" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if !s.Protocols.Kick(r.URL.Query().Get("type"), r.URL.Query().Get("id")) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/media/") {
 		s.Media.ServeHTTP(w, r)
 		return
@@ -196,6 +210,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/status" {
+		if admin {
+			w.Header().Set("X-MediaMTX-Can-Kick", "1")
+		}
 		data, err := s.stats.snapshot(s)
 		if err != nil {
 			http.Error(w, "status unavailable", http.StatusServiceUnavailable)

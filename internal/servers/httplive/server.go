@@ -18,9 +18,11 @@ import (
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/defs"
 	"github.com/bluenviron/mediamtx/internal/externalcmd"
+	"github.com/bluenviron/mediamtx/internal/formatlabel"
 	"github.com/bluenviron/mediamtx/internal/hooks"
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
+	"github.com/bluenviron/mediamtx/internal/protocolstats"
 	"github.com/bluenviron/mediamtx/internal/stream"
 )
 
@@ -61,6 +63,7 @@ type Config struct {
 
 // Server handles authentication, hooks and reader lifetimes for one format.
 type Server struct {
+	Stats  *protocolstats.Registry
 	Format Format
 	Config
 	ReadTimeout     conf.Duration
@@ -207,7 +210,8 @@ func (s *Server) onRequest(ctx *gin.Context) {
 	}
 
 	r := &stream.Reader{Parent: c}
-	m := s.Format.NewMuxer(ctx.Writer)
+	writer := &protocolstats.Response{ResponseWriter: ctx.Writer}
+	m := s.Format.NewMuxer(writer)
 	if err = m.Initialize(res.Stream.OrigDesc, r); err != nil {
 		c.Log(logger.Warn, "%v", err)
 		ctx.Status(http.StatusUnsupportedMediaType)
@@ -231,7 +235,20 @@ func (s *Server) onRequest(ctx *gin.Context) {
 	})
 	defer onUnread()
 
+	info := protocolstats.Connection{
+		ID: c.id.String(), Type: string(c.readerType), Path: name, State: "read",
+		Created: time.Now(), RemoteAddr: httpp.RemoteAddr(ctx), Kickable: true,
+	}
+	for _, codec := range formatlabel.FormatsToLabels(r.Formats()) {
+		info.Codecs = append(info.Codecs, string(codec))
+		if codec == formatlabel.H265 {
+			if h, supportsMode := m.(interface{ HEVCMode() string }); supportsMode {
+				info.HEVCMode = h.HEVCMode()
+			}
+		}
+	}
 	res.Stream.AddReader(r)
+	defer s.Stats.Track(req, writer, info, r.OutboundFramesDiscarded, cancel)()
 	defer res.Stream.RemoveReader(r)
 
 	select {

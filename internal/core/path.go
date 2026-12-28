@@ -798,6 +798,12 @@ func (pa *path) doAPIPathsGet(req pathAPIPathsGetReq) {
 				}
 				return defs.MediasToTracks(outDesc.Medias)
 			}(),
+			InboundVideoFrames: func() uint64 {
+				if !pa.isAvailable() {
+					return 0
+				}
+				return pa.stream.InboundVideoFrames()
+			}(),
 			InboundBytes: func() uint64 {
 				if !pa.isAvailable() {
 					return 0

@@ -54,6 +54,13 @@ type muxer struct {
 	startMS     int64
 }
 
+func (m *muxer) HEVCMode() string {
+	if m.enhanced {
+		return "enhanced"
+	}
+	return "legacy"
+}
+
 func (m *muxer) Initialize(desc *description.Session, r *stream.Reader) error {
 	var avc *format.H264
 	var hevc *format.H265
@@ -115,8 +122,10 @@ func (m *muxer) writeTag(typ byte, ts int64, prefix, data []byte) error {
 	}
 
 	// DataSize and the low part of Timestamp are 24-bit big-endian fields.
-	m.tagHeader = [19]byte{typ, byte(size >> 16), byte(size >> 8), byte(size),
-		byte(ts >> 16), byte(ts >> 8), byte(ts), byte(ts >> 24), 0, 0, 0}
+	m.tagHeader = [19]byte{
+		typ, byte(size >> 16), byte(size >> 8), byte(size),
+		byte(ts >> 16), byte(ts >> 8), byte(ts), byte(ts >> 24), 0, 0, 0,
+	}
 	if _, err := m.w.Write(append(m.tagHeader[:11], prefix...)); err != nil {
 		return err
 	}

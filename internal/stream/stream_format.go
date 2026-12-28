@@ -40,6 +40,8 @@ func randUint32() (uint32, error) {
 
 type streamFormat struct {
 	origFormat                      format.Format
+	video                           bool
+	videoFrames                     atomic.Uint64
 	alwaysAvailable                 bool
 	rtspRTPMaxUnencryptedPacketSize int
 	rtspRTPMaxPayloadSize           int

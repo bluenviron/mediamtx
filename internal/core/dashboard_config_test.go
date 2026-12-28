@@ -143,4 +143,18 @@ paths:
 	require.False(t, get().Writable)
 	call("admin", "", cmd, 403)
 	require.Equal(t, original, disk())
+	results := map[string]bool{}
+	for _, op := range p.stats.Snapshot().Operations {
+		if op.Success > 0 {
+			results[op.Action] = true
+		}
+		if op.Failure > 0 {
+			results[op.Action+"Failure"] = true
+		}
+	}
+	for _, name := range []string{
+		"save", "restore", "backup", "reload", "apply", "saveFailure", "restoreFailure", "reloadFailure",
+	} {
+		require.True(t, results[name], name)
+	}
 }

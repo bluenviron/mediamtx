@@ -142,6 +142,7 @@ type newSessionRes struct {
 
 type newSessionReq struct {
 	remoteAddr  string
+	entry       string
 	pathName    string
 	query       string
 	userAgent   string
@@ -412,6 +413,7 @@ outer:
 				handshakeTimeout:             s.HandshakeTimeout,
 				trackGatherTimeout:           s.TrackGatherTimeout,
 				remoteAddr:                   req.remoteAddr,
+				entry:                        req.entry,
 				pathName:                     req.pathName,
 				query:                        req.query,
 				userAgent:                    req.userAgent,

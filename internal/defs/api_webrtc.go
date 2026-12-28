@@ -24,6 +24,7 @@ const (
 
 // APIWebRTCSession is a WebRTC session.
 type APIWebRTCSession struct {
+	Entry                     string                `json:"entry"`
 	ID                        uuid.UUID             `json:"id"`
 	Created                   time.Time             `json:"created"`
 	RemoteAddr                string                `json:"remoteAddr"`
