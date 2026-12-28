@@ -1,6 +1,7 @@
 package asc
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -104,6 +105,96 @@ func TestASCLogHelpers(t *testing.T) {
 		"video=[2560x1440@60 h265 12000kbps, 1920x1080@60 h264 6000kbps], audio=[aac 2ch 160kbps]",
 		formatASCTrackDetails(resp),
 	)
+}
+
+func TestASCConfigEdgeCases(t *testing.T) {
+	require.Equal(t,
+		"https://example.com/eb/live/live",
+		resolveURLPlaceholders("https://example.com/$MTX_PATH/$G1", "eb/live", []string{"eb/live", "live"}),
+	)
+	require.Equal(t, "<invalid URL>", sanitizeURLForLog("://bad"))
+
+	// selectIngestEndpoint prefers RTMPS, falls back to RTMP, returns false on empty/other
+	ep, ok := selectIngestEndpoint([]ascIngestEndpoint{
+		{Protocol: "RTMP", URLTemplate: "rtmp://edge/app/{stream_key}"},
+	})
+	require.True(t, ok)
+	require.Equal(t, "RTMP", ep.Protocol)
+
+	_, ok = selectIngestEndpoint([]ascIngestEndpoint{
+		{Protocol: "HTTP", URLTemplate: "https://edge/app/{stream_key}"},
+	})
+	require.False(t, ok)
+
+	// normalizeVideoCodec and extractBitrate variants
+	require.Equal(t, "av1", normalizeVideoCodec("obs_nvenc_av1_tex"))
+	require.Equal(t, "vp9", normalizeVideoCodec("ffmpeg_vp9"))
+	require.Equal(t, "custom_enc", normalizeVideoCodec("CUSTOM_ENC"))
+
+	require.Equal(t, float64(0), extractBitrate(nil))
+	require.Equal(t, float64(0), extractBitrate(map[string]any{}))
+	require.Equal(t, float64(4500), extractBitrate(map[string]any{"bitrate": json.Number("4500")}))
+	require.Equal(t, float64(0), extractBitrate(map[string]any{"bitrate": "invalid"}))
+
+	require.True(t, sameFramerate(
+		ascFramerate{Numerator: 60, Denominator: 0},
+		ascFramerate{Numerator: 60, Denominator: 1},
+	))
+
+	// extractHostname and extractPort edge cases
+	require.Equal(t, "127.0.0.1", extractHostname(""))
+	require.Equal(t, "127.0.0.1", extractHostname(":9995"))
+	require.Equal(t, "example.com", extractHostname("example.com"))
+	require.Equal(t, "::1", extractHostname("[::1]"))
+	require.Equal(t, "1935", extractPort("invalid", "1935"))
+
+	// tracksCompatible edge cases: empty video, canvas, audio count/codec/bitrate, VOD audio
+	emptyResp := &ascResponse{}
+	require.ErrorContains(t, tracksCompatible(emptyResp, emptyResp), "no video encoder")
+
+	base := &ascResponse{
+		EncoderConfigurations: []ascEncoderConfig{
+			{
+				Type:        "obs_nvenc_h264_tex",
+				Width:       1920,
+				Height:      1080,
+				CanvasIndex: 0,
+				Framerate:   ascFramerate{Numerator: 30000, Denominator: 1001},
+				Settings:    map[string]any{"bitrate": float64(6000)},
+			},
+		},
+		AudioConfigurations: ascAudioConfigurations{
+			Live: []ascAudioConfig{{Codec: "aac", Channels: 2, Settings: map[string]any{"bitrate": float64(160)}}},
+			Vod:  []ascAudioConfig{{Codec: "aac", Channels: 2, Settings: map[string]any{"bitrate": float64(160)}}},
+		},
+	}
+
+	diffCanvas := *base
+	diffCanvas.EncoderConfigurations = []ascEncoderConfig{base.EncoderConfigurations[0]}
+	diffCanvas.EncoderConfigurations[0].CanvasIndex = 1
+	require.ErrorContains(t, tracksCompatible(base, &diffCanvas), "canvas mismatch")
+
+	diffAudioCount := *base
+	diffAudioCount.AudioConfigurations.Live = nil
+	require.ErrorContains(t, tracksCompatible(base, &diffAudioCount), "audio track count mismatch")
+
+	diffAudioCodec := *base
+	diffAudioCodec.AudioConfigurations.Live = []ascAudioConfig{{Codec: "opus", Channels: 2}}
+	require.ErrorContains(t, tracksCompatible(base, &diffAudioCodec), "codec mismatch")
+
+	diffAudioBitrate := *base
+	diffAudioBitrate.AudioConfigurations.Live = []ascAudioConfig{
+		{Codec: "aac", Channels: 2, Settings: map[string]any{"bitrate": float64(96)}},
+	}
+	require.ErrorContains(t, tracksCompatible(base, &diffAudioBitrate), "bitrate exceeds")
+
+	diffVod := *base
+	diffVod.AudioConfigurations.Vod = nil
+	require.ErrorContains(t, tracksCompatible(base, &diffVod), "vod audio track count mismatch")
+
+	// Fractional FPS and VOD audio summary formatting
+	require.Contains(t, summarizeASCConfig(base, false), "1 vod audio")
+	require.Contains(t, formatASCTrackDetails(base), "1920x1080@30000/1001 h264 6000kbps")
 }
 
 func TestTracksCompatible(t *testing.T) {

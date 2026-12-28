@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -257,4 +258,139 @@ func TestServerNoGoroutineLeak(t *testing.T) {
 		runtime.GC()
 		return runtime.NumGoroutine() <= before+2
 	}, 3*time.Second, 50*time.Millisecond, "goroutine count did not return near baseline")
+}
+
+func TestServerErrorAndEdgePaths(t *testing.T) {
+	// Closed upstream server to trigger network error
+	deadUpstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	deadURL := deadUpstream.URL
+	deadUpstream.Close()
+
+	// Configurable mock upstream responding according to authentication key
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, readErr := io.ReadAll(r.Body)
+		require.NoError(t, readErr)
+		var req map[string]any
+		require.NoError(t, json.Unmarshal(raw, &req))
+		authKey, _ := req["authentication"].(string)
+
+		w.Header().Set("Content-Type", "application/json")
+		switch authKey {
+		case "ok_primary":
+			_ = json.NewEncoder(w).Encode(sampleUpstreamResponse("cfg-ok", "v1_ok", 1920, 1080, "obs_nvenc_h264_tex"))
+		case "err_status":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": map[string]any{"result": "error", "html_en_us": "unsupported"},
+			})
+		case "no_endpoints":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"meta":             map[string]any{"config_id": "cfg-empty"},
+				"ingest_endpoints": []any{},
+			})
+		case "bad_scheme":
+			resp := sampleUpstreamResponse("cfg-bad", "v1_bad", 1920, 1080, "obs_nvenc_h264_tex")
+			resp["ingest_endpoints"] = []map[string]any{
+				{"protocol": "RTMPS", "url_template": "https://edge.example.com/app/{stream_key}"},
+			}
+			_ = json.NewEncoder(w).Encode(resp)
+		case "bad_json":
+			_, _ = w.Write([]byte("{not-json"))
+		case "http_500":
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":"boom"}`))
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer upstream.Close()
+
+	store := &Store{}
+	addr := pickFreeAddr(t)
+	srv := &Server{
+		Address:      addr,
+		ReadTimeout:  conf.Duration(5 * time.Second),
+		WriteTimeout: conf.Duration(5 * time.Second),
+		RTMPAddress:  ":19350",
+		PathConfs: map[string]*conf.Path{
+			"static_only": {
+				Name:    "static_only",
+				Forward: conf.Forward{{Dest: "rtmp://127.0.0.1:1935/live#k"}},
+			},
+			"primary_only": {
+				Name:    "primary_only",
+				Forward: conf.Forward{{ASCURL: upstream.URL}},
+			},
+			"dead_primary": {
+				Name:    "dead_primary",
+				Forward: conf.Forward{{ASCURL: deadURL}},
+			},
+			"secondary_errors": {
+				Name: "secondary_errors",
+				Forward: conf.Forward{
+					{ASCURL: upstream.URL},
+					{ASCURL: deadURL, ASCKey: "sec_dead"},
+					{ASCURL: upstream.URL, ASCKey: "http_500"},
+					{ASCURL: upstream.URL, ASCKey: "err_status"},
+					{ASCURL: upstream.URL, ASCKey: "no_endpoints"},
+					{ASCURL: upstream.URL, ASCKey: "bad_scheme"},
+				},
+			},
+		},
+		AuthManager: &testAuthManager{},
+		Store:       store,
+		Parent:      testParent{Writer: test.NilLogger},
+	}
+	require.NoError(t, srv.Initialize())
+	defer srv.Close()
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	defer client.CloseIdleConnections()
+
+	post := func(path string, body string) int {
+		t.Helper()
+		res, err := client.Post("http://"+addr+"/"+path, "application/json", strings.NewReader(body))
+		require.NoError(t, err)
+		_, _ = io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		return res.StatusCode
+	}
+
+	require.Equal(t, http.StatusBadRequest, post("bad path!", `{}`))
+	require.Equal(t, http.StatusNotFound, post("nonexistent", `{}`))
+	require.Equal(t, http.StatusNotFound, post("static_only", `{}`))
+	require.Equal(t, http.StatusBadRequest, post("primary_only", `{not-json`))
+	require.Equal(t, http.StatusRequestEntityTooLarge, post("primary_only", strings.Repeat("a", maxBodyBytes+10)))
+
+	// Primary upstream error variants
+	require.Equal(t, http.StatusBadGateway, post("dead_primary", `{"authentication":"ok_primary"}`))
+	require.Equal(t, http.StatusBadGateway, post("primary_only", `{"authentication":"bad_json"}`))
+	require.Equal(t, http.StatusBadGateway, post("primary_only", `{"authentication":"bad_scheme"}`))
+	require.Equal(t, http.StatusOK, post("primary_only", `{"authentication":"err_status"}`))
+	require.Equal(t, http.StatusOK, post("primary_only", `{"authentication":"no_endpoints"}`))
+
+	// Secondary upstream failures must all be skipped cleanly while primary still succeeds
+	require.Equal(t, http.StatusOK, post("secondary_errors", `{"authentication":"ok_primary"}`))
+	entry, ok, _, cancel := store.Watch("secondary_errors", conf.ForwardDest{ASCURL: upstream.URL})
+	defer cancel()
+	require.True(t, ok)
+	require.Equal(t, "cfg-ok", entry.ConfigID)
+
+	// ReloadPathConfs dynamically exposes a new path
+	srv.ReloadPathConfs(map[string]*conf.Path{
+		"reloaded": {
+			Name:    "reloaded",
+			Forward: conf.Forward{{ASCURL: upstream.URL}},
+		},
+	})
+	require.Equal(t, http.StatusOK, post("reloaded", `{"authentication":"ok_primary"}`))
+
+	// Server.Initialize returns error on invalid listen address
+	badSrv := &Server{
+		Address:      "127.0.0.1:99999",
+		ReadTimeout:  conf.Duration(5 * time.Second),
+		WriteTimeout: conf.Duration(5 * time.Second),
+		AuthManager:  &testAuthManager{},
+		Parent:       testParent{Writer: test.NilLogger},
+	}
+	require.Error(t, badSrv.Initialize())
 }

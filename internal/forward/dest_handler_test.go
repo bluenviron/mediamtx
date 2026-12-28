@@ -293,22 +293,22 @@ func startLocalRTMPReceiver(t *testing.T) (string, <-chan string) {
 			go func(c net.Conn) {
 				defer c.Close()
 				sc := &gortmplib.ServerConn{RW: c}
-				if err := sc.Initialize(); err != nil {
+				if connErr := sc.Initialize(); connErr != nil {
 					return
 				}
-				if err := sc.AcceptConn(); err != nil {
+				if connErr := sc.AcceptConn(); connErr != nil {
 					return
 				}
-				if err := sc.AcceptAction(); err != nil {
+				if connErr := sc.AcceptAction(); connErr != nil {
 					return
 				}
 				connectedPaths <- sc.URL.RequestURI()
 				r := &gortmplib.Reader{Conn: sc}
-				if err := r.Initialize(); err != nil {
+				if connErr := r.Initialize(); connErr != nil {
 					return
 				}
 				for {
-					if err := r.Read(); err != nil {
+					if connErr := r.Read(); connErr != nil {
 						return
 					}
 				}
@@ -410,4 +410,111 @@ func TestForwardASCDestLifecycleAndSupersede(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for superseded ASC forward connection")
 	}
+}
+
+func TestForwardASCDestErrorRetryAndClear(t *testing.T) {
+	media := &description.Media{
+		Type:    description.MediaTypeVideo,
+		Formats: []format.Format{test.FormatH264},
+	}
+	strm := &stream.Stream{
+		OrigDesc:          &description.Session{Medias: []*description.Media{media}},
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1462,
+		Parent:            test.NilLogger,
+	}
+	require.NoError(t, strm.Initialize())
+	defer strm.Close()
+
+	sub := &stream.SubStream{Stream: strm}
+	require.NoError(t, sub.Initialize())
+
+	destConf := conf.ForwardDest{ASCURL: "https://example.com/asc"}
+
+	// Manager with nil ASCStore stays idle and stops cleanly
+	nilStoreMgr := &forward.Manager{
+		PathName:     "live",
+		Forward:      conf.Forward{destConf},
+		ReadTimeout:  conf.Duration(time.Second),
+		WriteTimeout: conf.Duration(time.Second),
+		Parent:       test.NilLogger,
+	}
+	nilStoreMgr.Initialize()
+	nilStoreMgr.Start(strm)
+	time.Sleep(50 * time.Millisecond)
+	nilStoreMgr.Stop()
+
+	// Allocate and immediately close a local port to force dial error
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	closedAddr := ln.Addr().String()
+	require.NoError(t, ln.Close())
+
+	store := &asc.Store{}
+	store.ReplacePath("live", map[conf.ForwardDest]asc.ResolvedDest{
+		destConf: {URL: "rtmp://" + closedAddr + "/app#tok_dead"},
+	}, time.Minute)
+
+	m := &forward.Manager{
+		PathName:     "live",
+		Forward:      conf.Forward{destConf},
+		ASCStore:     store,
+		ReadTimeout:  conf.Duration(time.Second),
+		WriteTimeout: conf.Duration(time.Second),
+		Parent:       test.NilLogger,
+	}
+	m.Initialize()
+	m.Start(strm)
+	defer m.Stop()
+
+	// Handler hits error state when dial fails
+	require.Eventually(t, func() bool {
+		items := m.APIList().Items
+		return len(items) == 1 && items[0].State == defs.APIForwardDestStateError && items[0].LastError != ""
+	}, 5*time.Second, 50*time.Millisecond)
+
+	// Start pumping frames and replace with a reachable server; retry wait must wake immediately
+	pumpStop := make(chan struct{})
+	pumpDone := make(chan struct{})
+	go func() {
+		defer close(pumpDone)
+		ticker := time.NewTicker(40 * time.Millisecond)
+		defer ticker.Stop()
+		var pts int64
+		for {
+			select {
+			case <-ticker.C:
+				sub.WriteUnit(media, test.FormatH264, &unit.Unit{
+					PTS:     pts,
+					Payload: unit.PayloadH264{{5, 2, 3, 4}},
+				})
+				pts += 3600
+			case <-pumpStop:
+				return
+			}
+		}
+	}()
+	defer func() {
+		close(pumpStop)
+		<-pumpDone
+	}()
+
+	srv, paths := startLocalRTMPReceiver(t)
+	store.ReplacePath("live", map[conf.ForwardDest]asc.ResolvedDest{
+		destConf: {URL: srv + "/app#tok_live"},
+	}, time.Minute)
+
+	select {
+	case reqURI := <-paths:
+		require.Equal(t, "/app/tok_live", reqURI)
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for immediate ASC recovery after retry wakeup")
+	}
+
+	// Clearing ASC config while forwarding transitions handler back to idle
+	store.ClearPath("live")
+	require.Eventually(t, func() bool {
+		items := m.APIList().Items
+		return len(items) == 1 && items[0].State == defs.APIForwardDestStateIdle
+	}, 5*time.Second, 50*time.Millisecond)
 }

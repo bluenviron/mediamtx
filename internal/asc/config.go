@@ -1,3 +1,4 @@
+// Package asc contains the Automatic Stream Configuration (ASC) server and store.
 package asc
 
 import (
@@ -169,7 +170,7 @@ func summarizeASCConfig(resp *ascResponse, bandwidthTest bool) string {
 }
 
 func formatASCTrackDetails(resp *ascResponse) string {
-	var videoParts []string
+	videoParts := make([]string, 0, len(resp.EncoderConfigurations))
 	for _, enc := range resp.EncoderConfigurations {
 		fps := ""
 		if enc.Framerate.Numerator > 0 {
@@ -191,7 +192,7 @@ func formatASCTrackDetails(resp *ascResponse) string {
 			enc.Width, enc.Height, fps, normalizeVideoCodec(enc.Type), br))
 	}
 
-	var audioParts []string
+	audioParts := make([]string, 0, len(resp.AudioConfigurations.Live))
 	for _, aud := range resp.AudioConfigurations.Live {
 		br := ""
 		if b := extractBitrate(aud.Settings); b > 0 {
@@ -406,11 +407,11 @@ func extractPort(addr string, defaultPort string) string {
 }
 
 func splitPathForRTMP(pathName string) (string, string) {
-	idx := strings.LastIndex(pathName, "/")
-	if idx < 0 {
+	before, after, found := strings.CutLast(pathName, "/")
+	if !found {
 		return "", pathName
 	}
-	return "/" + pathName[:idx], pathName[idx+1:]
+	return "/" + before, after
 }
 
 func buildClientIngestEndpoints(

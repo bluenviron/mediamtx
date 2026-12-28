@@ -7,16 +7,18 @@ import (
 	"github.com/bluenviron/mediamtx/internal/conf"
 )
 
+// ResolvedDest holds a resolved ASC forward target.
 type ResolvedDest struct {
 	URL      string
 	ConfigID string
 }
 
-type StoreKey struct {
+type storeKey struct {
 	PathName string
 	Dest     conf.ForwardDest
 }
 
+// StoreEntry is a stored ASC forward target.
 type StoreEntry struct {
 	URL        string
 	ConfigID   string
@@ -24,22 +26,23 @@ type StoreEntry struct {
 	Generation uint64
 }
 
+// Store stores resolved ASC forward targets.
 type Store struct {
 	mutex       sync.Mutex
-	entries     map[StoreKey]StoreEntry
-	waiters     map[StoreKey]map[chan struct{}]struct{}
-	generations map[StoreKey]uint64
+	entries     map[storeKey]StoreEntry
+	waiters     map[storeKey]map[chan struct{}]struct{}
+	generations map[storeKey]uint64
 }
 
 func (s *Store) initLocked() {
 	if s.entries == nil {
-		s.entries = make(map[StoreKey]StoreEntry)
+		s.entries = make(map[storeKey]StoreEntry)
 	}
 	if s.waiters == nil {
-		s.waiters = make(map[StoreKey]map[chan struct{}]struct{})
+		s.waiters = make(map[storeKey]map[chan struct{}]struct{})
 	}
 	if s.generations == nil {
-		s.generations = make(map[StoreKey]uint64)
+		s.generations = make(map[storeKey]uint64)
 	}
 }
 
@@ -52,7 +55,7 @@ func (s *Store) pruneExpiredLocked(now time.Time) {
 	}
 }
 
-func (s *Store) wakeWaitersLocked(key StoreKey) {
+func (s *Store) wakeWaitersLocked(key storeKey) {
 	ws, ok := s.waiters[key]
 	if !ok {
 		return
@@ -63,6 +66,7 @@ func (s *Store) wakeWaitersLocked(key StoreKey) {
 	delete(s.waiters, key)
 }
 
+// ReplacePath replaces stored ASC targets for a path.
 func (s *Store) ReplacePath(pathName string, resolved map[conf.ForwardDest]ResolvedDest, ttl time.Duration) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -71,7 +75,7 @@ func (s *Store) ReplacePath(pathName string, resolved map[conf.ForwardDest]Resol
 	now := time.Now()
 	s.pruneExpiredLocked(now)
 
-	toWake := make(map[StoreKey]struct{})
+	toWake := make(map[storeKey]struct{})
 
 	for key := range s.entries {
 		if key.PathName != pathName {
@@ -84,7 +88,7 @@ func (s *Store) ReplacePath(pathName string, resolved map[conf.ForwardDest]Resol
 	}
 
 	for dest, res := range resolved {
-		key := StoreKey{
+		key := storeKey{
 			PathName: pathName,
 			Dest:     dest,
 		}
@@ -103,6 +107,7 @@ func (s *Store) ReplacePath(pathName string, resolved map[conf.ForwardDest]Resol
 	}
 }
 
+// ClearPath clears stored ASC targets for a path.
 func (s *Store) ClearPath(pathName string) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -119,6 +124,7 @@ func (s *Store) ClearPath(pathName string) {
 	}
 }
 
+// ClearAll clears all stored ASC targets.
 func (s *Store) ClearAll() {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -132,13 +138,14 @@ func (s *Store) ClearAll() {
 	}
 }
 
+// Watch returns the current entry and a channel closed on the next update.
 func (s *Store) Watch(pathName string, dest conf.ForwardDest) (StoreEntry, bool, <-chan struct{}, func()) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
 	s.initLocked()
 	now := time.Now()
-	key := StoreKey{
+	key := storeKey{
 		PathName: pathName,
 		Dest:     dest,
 	}

@@ -99,9 +99,17 @@ func TestStoreExpiryAndWaiterCleanup(t *testing.T) {
 
 	time.Sleep(40 * time.Millisecond)
 
+	// ReplacePath on another path prunes expired entries from the store
+	store.ReplacePath("other", map[conf.ForwardDest]ResolvedDest{
+		dest: {URL: "rtmps://edge/app#fresh", ConfigID: "cfg-fresh"},
+	}, time.Minute)
+
 	_, ok, _, cancel := store.Watch("live", dest)
 	require.False(t, ok)
 	cancel()
+
+	// ClearPath on a brand new empty store is a no-op
+	(&Store{}).ClearPath("missing")
 
 	// Verify cancelling removes the waiter map entry completely (no leak)
 	store.mutex.Lock()
@@ -120,14 +128,15 @@ func TestStoreConcurrentAccess(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			for j := range 200 {
-				if (id+j)%3 == 0 {
+				switch {
+				case (id+j)%3 == 0:
 					store.ReplacePath("live", map[conf.ForwardDest]ResolvedDest{
 						destA: {URL: "rtmps://edge/app#a", ConfigID: "cfg-a"},
 						destB: {URL: "rtmps://edge/app#b", ConfigID: "cfg-b"},
 					}, time.Minute)
-				} else if (id+j)%5 == 0 {
+				case (id+j)%5 == 0:
 					store.ClearPath("live")
-				} else {
+				default:
 					_, _, ch, cancel := store.Watch("live", destA)
 					select {
 					case <-ch:

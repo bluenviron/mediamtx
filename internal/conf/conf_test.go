@@ -2211,6 +2211,31 @@ func TestConfASCValidation(t *testing.T) {
 				"      - ascURL: rtmp://example.com/app\n",
 			wantErr: "unsupported scheme in ascURL",
 		},
+		{
+			name: "redacted ascKey",
+			yaml: "paths:\n" +
+				"  live:\n" +
+				"    forward:\n" +
+				"      - ascURL: https://ingest.twitch.tv/api/v3/GetClientConfiguration\n" +
+				"        ascKey: <redacted>\n",
+			wantErr: "'ascKey'",
+		},
+		{
+			name: "redacted ascURL",
+			yaml: "paths:\n" +
+				"  live:\n" +
+				"    forward:\n" +
+				"      - ascURL: https://user:<redacted>@example.com/asc\n",
+			wantErr: "'ascURL'",
+		},
+		{
+			name: "invalid ascURL syntax",
+			yaml: "paths:\n" +
+				"  live:\n" +
+				"    forward:\n" +
+				"      - ascURL: \"https://[bad\"\n",
+			wantErr: "'ascURL':",
+		},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
 			tmpf := createTempFile(t, []byte(ca.yaml))

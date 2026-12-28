@@ -76,25 +76,25 @@ func startASCMockRTMPServer(t *testing.T) *ascMockIngest {
 				_ = c.SetDeadline(time.Now().Add(15 * time.Second))
 
 				sc := &gortmplib.ServerConn{RW: c}
-				if err := sc.Initialize(); err != nil {
-					m.errCh <- err
+				if connErr := sc.Initialize(); connErr != nil {
+					m.errCh <- connErr
 					return
 				}
-				if err := sc.AcceptConn(); err != nil {
-					m.errCh <- err
+				if connErr := sc.AcceptConn(); connErr != nil {
+					m.errCh <- connErr
 					return
 				}
-				if err := sc.AcceptAction(); err != nil {
-					m.errCh <- err
+				if connErr := sc.AcceptAction(); connErr != nil {
+					m.errCh <- connErr
 					return
 				}
 
 				m.gotURI <- sc.URL.RequestURI()
 
 				r := &gortmplib.Reader{Conn: sc}
-				if err := r.Initialize(); err != nil {
-					if !errors.Is(err, io.EOF) {
-						m.errCh <- err
+				if connErr := r.Initialize(); connErr != nil {
+					if !errors.Is(connErr, io.EOF) {
+						m.errCh <- connErr
 					}
 					return
 				}
@@ -111,7 +111,7 @@ func startASCMockRTMPServer(t *testing.T) *ascMockIngest {
 				}
 
 				for {
-					if err := r.Read(); err != nil {
+					if connErr := r.Read(); connErr != nil {
 						return
 					}
 				}

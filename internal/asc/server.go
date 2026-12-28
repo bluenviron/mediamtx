@@ -54,6 +54,7 @@ type upstreamResult struct {
 	err         error
 }
 
+// Server is an ASC HTTP server.
 type Server struct {
 	Address        string
 	DumpPackets    bool
@@ -79,6 +80,7 @@ type Server struct {
 	transports     map[string]*http.Transport
 }
 
+// Initialize initializes Server.
 func (s *Server) Initialize() error {
 	s.ctx, s.ctxCancel = context.WithCancel(context.Background())
 	s.transports = make(map[string]*http.Transport)
@@ -126,6 +128,7 @@ func (s *Server) protoLabel() string {
 	return "TCP/HTTP"
 }
 
+// Close closes Server.
 func (s *Server) Close() {
 	s.Log(logger.Info, nil, "closing")
 
@@ -147,10 +150,12 @@ func (s *Server) onListenError(ctx context.Context, err error) {
 	s.Parent.OnFatalError(ctx, err)
 }
 
+// Log implements logger.Writer.
 func (s *Server) Log(level logger.Level, tags []string, format string, args ...any) {
 	s.Parent.Log(level, append([]string{"ASC"}, tags...), format, args...)
 }
 
+// ReloadPathConfs is called by core.
 func (s *Server) ReloadPathConfs(pathConfs map[string]*conf.Path) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
