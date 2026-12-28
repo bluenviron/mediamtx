@@ -34,6 +34,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/recordcleaner"
 	"github.com/bluenviron/mediamtx/internal/rlimit"
 	"github.com/bluenviron/mediamtx/internal/servers/hls"
+	"github.com/bluenviron/mediamtx/internal/servers/httpflv"
 	"github.com/bluenviron/mediamtx/internal/servers/moq"
 	"github.com/bluenviron/mediamtx/internal/servers/rtmp"
 	"github.com/bluenviron/mediamtx/internal/servers/rtsp"
@@ -251,6 +252,7 @@ type Core struct {
 	rtspsServer     *rtsp.Server
 	rtmpServer      *rtmp.Server
 	rtmpsServer     *rtmp.Server
+	httpFLVServer   *httpflv.Server
 	hlsServer       *hls.Server
 	webRTCServer    *webrtc.Server
 	srtServer       *srt.Server
@@ -928,6 +930,28 @@ func (p *Core) createResources(initial bool) error {
 		p.rtmpsServer = i
 	}
 
+	if p.conf.HTTPFLV && p.httpFLVServer == nil {
+		i := &httpflv.Server{
+			Address:         p.conf.HTTPFLVAddress,
+			Encryption:      p.conf.HTTPFLVEncryption,
+			ServerKey:       p.conf.HTTPFLVServerKey,
+			ServerCert:      p.conf.HTTPFLVServerCert,
+			AllowOrigins:    p.conf.HTTPFLVAllowOrigins,
+			TrustedProxies:  p.conf.HTTPFLVTrustedProxies,
+			ReadTimeout:     p.conf.ReadTimeout,
+			WriteTimeout:    p.conf.WriteTimeout,
+			DumpPackets:     p.conf.DumpPackets,
+			ExternalCmdPool: p.externalCmdPool,
+			PathManager:     p.pathManager,
+			Parent:          p,
+		}
+		err = i.Initialize()
+		if err != nil {
+			return err
+		}
+		p.httpFLVServer = i
+	}
+
 	if p.conf.HLS &&
 		p.hlsServer == nil {
 		i := &hls.Server{
@@ -1346,6 +1370,16 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		closeMetrics ||
 		closePathManager
 
+	closeHTTPFLVServer := newConf == nil ||
+		newConf.HTTPFLV != p.conf.HTTPFLV ||
+		newConf.HTTPFLVAddress != p.conf.HTTPFLVAddress ||
+		newConf.HTTPFLVEncryption != p.conf.HTTPFLVEncryption ||
+		newConf.HTTPFLVServerKey != p.conf.HTTPFLVServerKey ||
+		newConf.HTTPFLVServerCert != p.conf.HTTPFLVServerCert ||
+		!slices.Equal(newConf.HTTPFLVAllowOrigins, p.conf.HTTPFLVAllowOrigins) ||
+		!reflect.DeepEqual(newConf.HTTPFLVTrustedProxies, p.conf.HTTPFLVTrustedProxies) ||
+		closePathManager
+
 	closeHLSServer := newConf == nil || //nolint:dupl
 		newConf.HLS != p.conf.HLS ||
 		newConf.HLSAddress != p.conf.HLSAddress ||
@@ -1504,6 +1538,11 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 	if closeWebRTCServer && p.webRTCServer != nil {
 		p.webRTCServer.Close()
 		p.webRTCServer = nil
+	}
+
+	if closeHTTPFLVServer && p.httpFLVServer != nil {
+		p.httpFLVServer.Close()
+		p.httpFLVServer = nil
 	}
 
 	if closeHLSServer && p.hlsServer != nil {

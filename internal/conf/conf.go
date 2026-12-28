@@ -398,6 +398,15 @@ type Conf struct {
 	RTMPServerCert     string     `json:"rtmpServerCert"`
 	RTMPTrustedProxies IPNetworks `json:"rtmpTrustedProxies"`
 
+	// HTTP-FLV server
+	HTTPFLV               bool       `json:"httpFLV"`
+	HTTPFLVAddress        string     `json:"httpFLVAddress"`
+	HTTPFLVEncryption     bool       `json:"httpFLVEncryption"`
+	HTTPFLVServerKey      string     `json:"httpFLVServerKey"`
+	HTTPFLVServerCert     string     `json:"httpFLVServerCert"`
+	HTTPFLVAllowOrigins   []string   `json:"httpFLVAllowOrigins"`
+	HTTPFLVTrustedProxies IPNetworks `json:"httpFLVTrustedProxies"`
+
 	// HLS server
 	HLS                bool       `json:"hls"`
 	HLSDisable         *bool      `json:"hlsDisable,omitempty" deprecated:"true"`
@@ -556,6 +565,12 @@ func (conf *Conf) setDefaults() {
 	conf.RTMPSAddress = ":1936"
 	conf.RTMPServerKey = "server.key"
 	conf.RTMPServerCert = "server.crt"
+
+	// HTTP-FLV server
+	conf.HTTPFLVAddress = ":8080"
+	conf.HTTPFLVServerKey = "server.key"
+	conf.HTTPFLVServerCert = "server.crt"
+	conf.HTTPFLVAllowOrigins = []string{"*"}
 
 	// HLS
 	conf.HLS = true
@@ -921,6 +936,11 @@ func (conf *Conf) validate(l logger.Writer) error {
 		if conf.RTMPAddress == "" {
 			return fmt.Errorf("'rtmpAddress' must be set when RTMP is enabled")
 		}
+	}
+
+	// HTTP-FLV server
+	if conf.HTTPFLV && conf.HTTPFLVAddress == "" {
+		return fmt.Errorf("'httpFLVAddress' must be set when HTTP-FLV is enabled")
 	}
 
 	// HLS server (deprecated params)
