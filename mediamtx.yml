@@ -139,6 +139,17 @@ authJWTIssuer:
 authJWTAudience:
 
 ###############################################
+# Global settings -> Dashboard
+
+# Embedded read-only dashboard. Requires the api permission and read for preview.
+# Keep the default loopback address unless access is restricted to trusted users.
+dashboard: false
+dashboardAddress: 127.0.0.1:8088
+dashboardEncryption: false
+dashboardServerKey: server.key
+dashboardServerCert: server.crt
+
+###############################################
 # Global settings -> Web UI
 
 # Enable the embedded Web UI server. Requires api, pprof and playback to be enabled.

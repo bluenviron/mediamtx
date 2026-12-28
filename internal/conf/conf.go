@@ -310,6 +310,13 @@ type Conf struct {
 	AuthJWTIssuer             string                        `json:"authJWTIssuer"`
 	AuthJWTAudience           string                        `json:"authJWTAudience"`
 
+	// Dashboard
+	Dashboard           bool   `json:"dashboard"`
+	DashboardAddress    string `json:"dashboardAddress"`
+	DashboardEncryption bool   `json:"dashboardEncryption"`
+	DashboardServerKey  string `json:"dashboardServerKey"`
+	DashboardServerCert string `json:"dashboardServerCert"`
+
 	// Web UI
 	UI               bool     `json:"ui"`
 	UIAddress        string   `json:"uiAddress"`
@@ -505,6 +512,11 @@ func (conf *Conf) setDefaults() {
 	conf.AuthMethod = AuthMethodInternal
 	conf.AuthInternalUsers = deepClone(reflect.ValueOf(defaultAuthInternalUsers)).Interface().([]AuthInternalUser)
 	conf.AuthJWTClaimKey = "mediamtx_permissions"
+
+	// Dashboard
+	conf.DashboardAddress = "127.0.0.1:8088"
+	conf.DashboardServerKey = "server.key"
+	conf.DashboardServerCert = "server.crt"
 
 	// Web UI
 	conf.UIAddress = ":8050"
@@ -753,6 +765,10 @@ func (conf *Conf) validate(l logger.Writer) error {
 		conf.HasDeprecatedCredentials = true
 	} else {
 		conf.HasDeprecatedCredentials = false
+	}
+
+	if conf.Dashboard && conf.DashboardAddress == "" {
+		return fmt.Errorf("'dashboardAddress' must be set when dashboard is enabled")
 	}
 
 	// Web UI

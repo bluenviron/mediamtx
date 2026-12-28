@@ -3,7 +3,7 @@ ifeq ($(shell getconf LONG_BIT),64)
 endif
 
 test-internal:
-	go generate ./...
+	go generate $(GENERATE_FLAGS) ./...
 	go test -v $(RACE) -coverprofile=coverage-internal.txt \
 	$$(go list ./internal/... | grep -v /core)
 
@@ -23,8 +23,9 @@ endef
 export DOCKERFILE_TEST_32
 
 test-32:
+	go generate ./internal/dashboard
 	echo "$$DOCKERFILE_TEST_32" | docker build -q . -f - -t temp --build-arg ARCH=i386
 	docker run --rm \
 	-v "$(shell pwd):/s" \
 	temp \
-	make test
+	make test GENERATE_FLAGS="-skip npm"
