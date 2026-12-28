@@ -657,6 +657,12 @@ func TestConfErrors(t *testing.T) {
 			}(),
 		},
 		{
+			"invalid srtLossMinTTL",
+			"srtLossMaxTTL: 10\n" +
+				"srtLossMinTTL: 11\n",
+			"'srtLossMinTTL' must not be greater than 'srtLossMaxTTL'",
+		},
+		{
 			"invalid ICE server",
 			"webrtcICEServers: [testing]\n",
 			"invalid ICE server: 'testing'",
