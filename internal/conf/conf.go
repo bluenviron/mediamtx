@@ -340,6 +340,7 @@ type Conf struct {
 	APIAllowOrigin    *string    `json:"apiAllowOrigin,omitempty" deprecated:"true"`
 	APIAllowOrigins   *[]string  `json:"apiAllowOrigins,omitempty" deprecated:"true"`
 	APITrustedProxies IPNetworks `json:"apiTrustedProxies"`
+	GB28181PortRange  string     `json:"gb28181PortRange"`
 
 	// Metrics
 	Metrics               bool       `json:"metrics"`
@@ -898,6 +899,9 @@ func (conf *Conf) validate(l logger.Writer) error {
 
 	// Control API
 
+	if _, _, err := conf.GB28181Ports(); err != nil {
+		return err
+	}
 	if conf.API {
 		if conf.APIAddress == "" {
 			return fmt.Errorf("'apiAddress' must be set when API is enabled")

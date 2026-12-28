@@ -15,6 +15,33 @@ security: []
 
 components:
   responses:
+    GB28181Conflict:
+      description: Stream or SSRC conflict, unavailable socket, failed dial or stale session ID.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+    GB28181NotFound:
+      description: No such temporary session.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+    GB28181Result:
+      description: Bound listener or connected TCP receiver.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              code:
+                type: integer
+                enum: [0]
+              data:
+                $ref: "#/components/schemas/GB28181Session"
+
     BadRequest:
       description: invalid request or configuration.
       content:
@@ -300,6 +327,77 @@ components:
         - read
         - publish
 
+    GB28181Open:
+      type: object
+      properties:
+        ip:
+          type: string
+          description: Local IP for listeners. Defaults to 0.0.0.0.
+        multiplex:
+          type: boolean
+          description: Share a listener by SSRC. Only for UDP and passive TCP.
+        port:
+          type: integer
+          format: uint64
+          description: Listening port. Zero selects an available port.
+        remoteAddr:
+          type: string
+          description: Required peer IP:port for tcp-active only.
+        ssrc:
+          type: string
+          description: Nonzero uint32 as a decimal string. Empty generates a live SSRC.
+        stream:
+          type: string
+          description: Path name used for playback, for example gb/cam01.
+        timeout:
+          type: integer
+          format: uint64
+          description: Seconds without matching RTP before removal. Zero disables idle expiry.
+        transport:
+          type: string
+          description: udp (default), tcp-passive (alias tcp) or tcp-active.
+
+    GB28181Close:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Optional ID from open. Refuses to close a newer session with the same name.
+        stream:
+          type: string
+
+    GB28181Session:
+      type: object
+      properties:
+        created:
+          type: string
+        id:
+          type: string
+        listening:
+          type: boolean
+          description: True for bound listeners and false for outgoing TCP.
+        localAddr:
+          type: string
+        multiplex:
+          type: boolean
+        online:
+          type: boolean
+          description: True when the media stream is online.
+        port:
+          type: integer
+          format: uint64
+        remoteAddr:
+          type: string
+        ssrc:
+          type: string
+        stream:
+          type: string
+        timeout:
+          type: integer
+          format: uint64
+        transport:
+          type: string
+
     SharedListener:
       type: object
       properties:
@@ -561,6 +659,8 @@ components:
           type: string
           nullable: true
           deprecated: true
+        gb28181PortRange:
+          type: string
         hls:
           type: boolean
           description: HLS server
@@ -3288,6 +3388,112 @@ components:
           format: int64
 
 paths:
+  /v3/gb28181/open:
+    post:
+      operationId: gb28181Open
+      tags: [GB28181]
+      summary: Bind a temporary PS/RTP receiver or return an identical existing session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/GB28181Open"
+                - type: object
+                  required: [stream]
+            example:
+              stream: gb/cam01
+              transport: udp
+              port: 0
+              multiplex: true
+              timeout: 30
+      responses:
+        "200":
+          $ref: "#/components/responses/GB28181Result"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/GB28181Conflict"
+
+  /v3/gb28181/close:
+    post:
+      operationId: gb28181Close
+      tags: [GB28181]
+      summary: Close a temporary receiver, optionally checking its session ID.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/GB28181Close"
+                - type: object
+                  required: [stream]
+      responses:
+        "200":
+          description: Session removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum: [0]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/GB28181NotFound"
+        "409":
+          $ref: "#/components/responses/GB28181Conflict"
+
+  /v3/gb28181/get/{stream}:
+    get:
+      operationId: gb28181Get
+      tags: [GB28181]
+      summary: Get one temporary receiver by stream path.
+      parameters:
+        - name: stream
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/GB28181Result"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/GB28181NotFound"
+
+  /v3/gb28181/list:
+    get:
+      operationId: gb28181List
+      tags: [GB28181]
+      summary: List temporary receivers by stream name.
+      responses:
+        "200":
+          description: Bound temporary receivers.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum: [0]
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/GB28181Session"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /v3/stats:
     get:
       operationId: stats

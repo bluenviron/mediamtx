@@ -113,6 +113,7 @@ type pathAPIStaticSourcesGetReq struct {
 type path struct {
 	parentCtx          context.Context
 	gbPool             *gb28181.Pool
+	gbReceiver         *gb28181.Receiver
 	logLevel           conf.LogLevel
 	dumpPackets        bool
 	rtspAddress        string
@@ -258,6 +259,7 @@ func (pa *path) run() {
 		pa.source = &staticsources.Handler{
 			Conf:               pa.conf,
 			GB28181Pool:        pa.gbPool,
+			GB28181Receiver:    pa.gbReceiver,
 			LogLevel:           pa.logLevel,
 			DumpPackets:        pa.dumpPackets,
 			ReadTimeout:        pa.readTimeout,

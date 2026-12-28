@@ -1,5 +1,7 @@
 # Control API
 
+MediaMTX Fusion follows the upstream MediaMTX Control API version. Use the same `/v3` prefix for upstream endpoints, GB28181 receivers and live statistics. The standalone SIP demo and the Prometheus metrics endpoint have their own routes.
+
 The server can be queried and controlled with an API, that can be enabled by toggling the `api` parameter in the configuration:
 
 ```yml
@@ -15,6 +17,10 @@ curl http://127.0.0.1:9997/v3/paths/list
 The control API is documented in the [Control API Reference page](../6-references/2-control-api.md) and in the [OpenAPI / Swagger file](https://github.com/bluenviron/mediamtx/blob/{version_tag}/api/openapi.yaml).
 
 Be aware that by default the Control API is accessible by localhost only; to increase visibility or enforce authentication, check [Authentication](04-authentication.md).
+
+## GB28181 receivers
+
+A signaling controller can call `POST /v3/gb28181/open` and receive a bound port, SSRC and session ID in one response. Use `GET /v3/gb28181/list`, `GET /v3/gb28181/get/{stream}` and `POST /v3/gb28181/close` to manage temporary sessions. See [temporary receivers](../3-publish/23-gb28181.md#temporary-receivers-through-the-control-api) for examples.
 
 ## Live statistics
 

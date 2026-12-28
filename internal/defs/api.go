@@ -6,6 +6,9 @@ import (
 	"github.com/bluenviron/mediamtx/internal/conf"
 )
 
+// ControlAPIPrefix follows the upstream API version for all Control API routes.
+const ControlAPIPrefix = "/v3"
+
 // APIOKStatus is the status of a successful response.
 type APIOKStatus string
 

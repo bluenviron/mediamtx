@@ -81,6 +81,7 @@ type Handler struct {
 	Matches            []string
 	PathManager        handlerPathManager
 	GB28181Pool        *ssgb28181.Pool
+	GB28181Receiver    *ssgb28181.Receiver
 	Parent             handlerParent
 
 	ctx       context.Context
@@ -186,6 +187,7 @@ func (s *Handler) Initialize() {
 		strings.HasPrefix(s.Conf.Source, "tcp+gb28181://"):
 		s.instance = &ssgb28181.Source{
 			Pool:              s.GB28181Pool,
+			Receiver:          s.GB28181Receiver,
 			DumpPackets:       s.DumpPackets,
 			ReadTimeout:       s.ReadTimeout,
 			UDPReadBufferSize: s.UDPReadBufferSize,
@@ -323,7 +325,10 @@ func (s *Handler) run() {
 			}
 
 			state = runStateRecreating
-			recreateTimer = time.NewTimer(retryPause)
+			// Only configured sources retry. API receivers must keep the advertised port.
+			if s.GB28181Receiver == nil {
+				recreateTimer = time.NewTimer(retryPause)
+			}
 
 		case req := <-s.chInstanceSetReady:
 			res := s.Parent.StaticSourceHandlerSetReady(s.ctx, req)

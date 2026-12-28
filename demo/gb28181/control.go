@@ -26,11 +26,11 @@ type callInfo struct {
 
 type call struct {
 	callInfo
-	mu       sync.Mutex // serialize setup and teardown for this channel only
-	addr     string
-	created  bool
-	dialog   *sipgo.DialogClientSession
-	dialogID string
+	mu        sync.Mutex // serialize setup and teardown for this channel only
+	addr      string
+	sessionID string
+	dialog    *sipgo.DialogClientSession
+	dialogID  string
 }
 
 func (p *platform) routes() http.Handler {
@@ -156,18 +156,8 @@ func (p *platform) play(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(c.callInfo)
 }
 
-func (p *platform) sourceURL(c *call) string {
-	return fmt.Sprintf("%s+gb28181://%s?ssrc=%s", c.Transport, p.mediaAddr, c.SSRC)
-}
-
 func (p *platform) start(ctx context.Context, c *call) error {
-	body := map[string]any{"source": p.sourceURL(c),
-		"gb28181Multiplex": true, "sourceOnDemand": false}
-	if _, err := p.media(ctx, "POST", "config/paths/add/"+c.Path, body, nil); err != nil {
-		return err
-	}
-	c.created = true
-	port, err := p.waitListener(ctx, c)
+	port, err := p.openMedia(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -223,9 +213,9 @@ func (p *platform) stop(c *call, sendBye bool) error {
 		byeErr = dlg.Bye(ctx)
 		cancel()
 	}
-	if c.created {
+	if c.sessionID != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		err := p.removePath(ctx, c)
+		err := p.closeMedia(ctx, c)
 		cancel()
 		if err != nil {
 			return errors.Join(byeErr, err)

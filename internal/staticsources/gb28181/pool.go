@@ -21,10 +21,16 @@ import (
 // Pool owns the shared listeners of one path manager. Its zero value is ready to use.
 type Pool struct {
 	mu        sync.Mutex
-	listeners map[gb28181.ListenerKey]*listener
+	listeners map[poolKey]*listener
+}
+
+type poolKey struct {
+	gb28181.ListenerKey
+	first, last int
 }
 
 type listener struct {
+	key     poolKey
 	ctx     context.Context
 	cancel  context.CancelFunc
 	socket  io.Closer
@@ -51,30 +57,34 @@ type route struct {
 	owner   net.Conn
 }
 
-func (p *Pool) subscribe(s *Source, u *gb28181.URL) (*listener, *route, error) {
+func (p *Pool) subscribe(ctx context.Context, s *Source, u *gb28181.URL) (*listener, *route, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.listeners == nil {
-		p.listeners = make(map[gb28181.ListenerKey]*listener)
+		p.listeners = make(map[poolKey]*listener)
 	}
-	key := u.ListenerKey()
+	key := poolKey{ListenerKey: u.ListenerKey()}
+	if s.Receiver != nil {
+		key.first, key.last = s.Receiver.First, s.Receiver.Last
+	}
 	l := p.listeners[key]
 	if l == nil {
 		l = &listener{
+			key:     key,
 			timeout: time.Duration(s.ReadTimeout), done: make(chan struct{}),
 			routes: make(map[uint32]*route),
 		}
 		var run func() error
 		if u.TCP {
-			ln, err := s.tcpListener(u.Address)
+			ln, err := bind(ctx, s.Receiver, u.Address, s.tcpListener)
 			if err != nil {
 				return nil, nil, err
 			}
 			l.socket, l.addr = ln, ln.Addr().String()
 			run = func() error { return l.runTCP(ln) }
 		} else {
-			ln := s.udpListener(u.Address)
-			if err := ln.Initialize(); err != nil {
+			ln, err := s.listenUDP(ctx, u.Address, nil)
+			if err != nil {
 				return nil, nil, err
 			}
 			l.socket, l.addr = ln, ln.LocalAddr().String()
@@ -106,7 +116,7 @@ func (p *Pool) unsubscribe(l *listener, r *route) {
 	last := len(l.routes) == 0
 	l.mu.Unlock()
 	if last {
-		delete(p.listeners, r.url.ListenerKey())
+		delete(p.listeners, l.key)
 		l.cancel()
 		l.socket.Close()
 		l.wg.Wait()
@@ -200,7 +210,7 @@ func (s *Source) runShared(ctx context.Context, u *gb28181.URL) error {
 	if s.Pool == nil || u.Active || u.SSRC == nil {
 		return fmt.Errorf("invalid GB28181 multiplex configuration")
 	}
-	l, r, err := s.Pool.subscribe(s, u)
+	l, r, err := s.Pool.subscribe(ctx, s, u)
 	if err != nil {
 		return err
 	}
@@ -212,7 +222,7 @@ func (s *Source) runShared(ctx context.Context, u *gb28181.URL) error {
 	if u.TCP {
 		transport = "tcp-passive"
 	}
-	s.info.Store(&defs.APIStaticSourceTypeSpecificGB28181{
+	s.bound(&defs.APIStaticSourceTypeSpecificGB28181{
 		LocalAddr: l.addr, Transport: transport, Multiplex: true, SSRC: u.SSRC,
 	})
 	defer s.info.Store(nil)

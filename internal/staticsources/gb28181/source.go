@@ -33,6 +33,7 @@ type parent interface {
 
 // Source receives one PS-over-RTP stream per path.
 type Source struct {
+	Receiver          *Receiver
 	Pool              *Pool
 	DumpPackets       bool
 	ReadTimeout       conf.Duration
@@ -95,7 +96,8 @@ func (s *Source) APISourceDescribe() *defs.APIPathSource {
 }
 
 // Run implements StaticSource.
-func (s *Source) Run(params defs.StaticSourceRunParams) error {
+func (s *Source) Run(params defs.StaticSourceRunParams) (result error) {
+	defer func() { s.signal(result) }()
 	u, err := gb28181.ParseURL(params.ResolvedSource)
 	if err != nil {
 		return err
@@ -152,24 +154,20 @@ func (s *Source) tcpListener(address string) (net.Listener, error) {
 }
 
 func (s *Source) runUDP(ctx context.Context, u *gb28181.URL) error {
-	l := s.udpListener(u.Address)
-	if u.Source != nil {
-		l.Source = u.Source.String()
-	}
-
-	if err := l.Initialize(); err != nil {
+	l, err := s.listenUDP(ctx, u.Address, u.Source)
+	if err != nil {
 		return err
 	}
 	defer l.Close()
 	stop := context.AfterFunc(ctx, func() { l.Close() })
 	defer stop()
 	addr := l.LocalAddr().String()
-	s.info.Store(&defs.APIStaticSourceTypeSpecificGB28181{LocalAddr: addr, Transport: "udp", SSRC: u.SSRC})
+	s.bound(&defs.APIStaticSourceTypeSpecificGB28181{LocalAddr: addr, Transport: "udp", SSRC: u.SSRC})
 	defer s.info.Store(nil)
 	s.Log(logger.Info, "listening on %s (UDP)", addr)
 
 	for {
-		err := s.readConn(ctx, u, l)
+		err = s.readConn(ctx, u, l)
 		if !errors.Is(err, os.ErrDeadlineExceeded) {
 			return err
 		}
@@ -190,14 +188,14 @@ func (s *Source) runTCP(ctx context.Context, u *gb28181.URL) error {
 		if err != nil {
 			return err
 		}
-		s.info.Store(&defs.APIStaticSourceTypeSpecificGB28181{
-			LocalAddr: conn.LocalAddr().String(), Transport: "tcp-active", SSRC: u.SSRC,
+		s.bound(&defs.APIStaticSourceTypeSpecificGB28181{
+			LocalAddr: conn.LocalAddr().String(), RemoteAddr: conn.RemoteAddr().String(), Transport: "tcp-active", SSRC: u.SSRC,
 		})
 		defer s.info.Store(nil)
 		return s.readTCP(ctx, u, conn)
 	}
 
-	l, err := s.tcpListener(u.Address)
+	l, err := bind(ctx, s.Receiver, u.Address, s.tcpListener)
 	if err != nil {
 		return err
 	}
@@ -205,7 +203,7 @@ func (s *Source) runTCP(ctx context.Context, u *gb28181.URL) error {
 	stop := context.AfterFunc(ctx, func() { l.Close() })
 	defer stop()
 	addr := l.Addr().String()
-	s.info.Store(&defs.APIStaticSourceTypeSpecificGB28181{LocalAddr: addr, Transport: "tcp-passive", SSRC: u.SSRC})
+	s.bound(&defs.APIStaticSourceTypeSpecificGB28181{LocalAddr: addr, Transport: "tcp-passive", SSRC: u.SSRC})
 	defer s.info.Store(nil)
 	s.Log(logger.Info, "listening on %s (TCP)", addr)
 
@@ -305,6 +303,9 @@ func (s *Source) readSession(ctx context.Context, u *gb28181.URL,
 		if pkt.Version != 2 || pkt.PayloadType != u.PayloadType || len(pkt.Payload) == 0 ||
 			(ssrc != nil && pkt.SSRC != *ssrc) {
 			continue
+		}
+		if r := s.Receiver; r != nil {
+			r.lastPacket.Store(int64(time.Since(r.start)))
 		}
 		s.packets.Add(1)
 		s.bytes.Add(uint64(len(buf)))

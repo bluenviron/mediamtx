@@ -6,10 +6,14 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
+	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
+
+	"github.com/bluenviron/mediamtx/internal/defs"
 )
 
 const (
@@ -76,9 +80,35 @@ func parseTemplate() (*ast.File, error) {
 	return parser.ParseBytes(data, parser.ParseComments)
 }
 
+func checkControlAPIPaths(file *ast.File) error {
+	path, err := yaml.PathString("$.paths")
+	if err != nil {
+		return err
+	}
+	node, err := path.FilterFile(file)
+	if err != nil {
+		return err
+	}
+	paths, ok := node.(*ast.MappingNode)
+	if !ok || len(paths.Values) == 0 {
+		return fmt.Errorf("expected a nonempty OpenAPI paths map")
+	}
+	for _, entry := range paths.Values {
+		route := entry.Key.GetToken().Value
+		if !strings.HasPrefix(route, defs.ControlAPIPrefix+"/") {
+			return fmt.Errorf("OpenAPI path %q must use the Control API prefix %q", route, defs.ControlAPIPrefix)
+		}
+	}
+	return nil
+}
+
 func generate() ([]byte, error) {
 	astFile, err := parseTemplate()
 	if err != nil {
+		return nil, err
+	}
+
+	if err = checkControlAPIPaths(astFile); err != nil {
 		return nil, err
 	}
 

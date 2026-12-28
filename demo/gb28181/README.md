@@ -50,7 +50,7 @@ curl -X POST "$base/devices/$device/catalog"
 curl "$base/devices"
 ```
 
-发起点播，按需将 `tcp` 换成 `udp`。每次点播创建独立路径，先等待 MediaMTX 返回绑定端口，再用同一 SSRC 填写 INVITE 的 Subject 和 SDP 的 `y=`。同一通道重复点播返回 409。设备应返回并发送协商的 SSRC。
+发起点播，按需将 `tcp` 换成 `udp`。每次点播由平台生成符合本地域编码的 SSRC，调用 `POST /v3/gb28181/open` 获取监听端口和会话 ID，再用同一 SSRC 填写 INVITE 的 Subject 和 SDP 的 `y=`。请配合支持[临时收流接口](../../docs/3-publish/23-gb28181.md#temporary-receivers-through-the-control-api)的 MediaMTX Fusion 使用。同一通道重复点播返回 409。设备应返回并发送协商的 SSRC。
 
 ```sh
 curl -X POST "$base/devices/$device/play/$channel?transport=tcp"
@@ -70,7 +70,7 @@ ffplay "http://127.0.0.1:8888/$path/index.m3u8"
 
 PS 中的视频支持 H.264、H.265，音频支持 G.711A/U 或带 ADTS 头的 AAC。转封装保留原编码。G.711 可用 RTSP 收听，本项目的 HTTP-FLV 和 HTTP-fMP4 只接收 AAC 音频。遇到无声时可查看路径的 `tracks2`。
 
-停止点播会发送 BYE 并删除本次创建的路径。最后一路删除后释放监听端口。
+停止点播会发送 BYE，并使用流名和本次的会话 ID 调用 `POST /v3/gb28181/close`。最后一路删除后释放监听端口。
 
 ```sh
 curl -X DELETE "$base/devices/$device/play/$channel"
@@ -81,7 +81,7 @@ curl -X DELETE "$base/devices/$device/play/$channel"
 - `-id`、`-realm`、`-sip-port`、`-http` 可修改平台 ID、域、SIP 端口和 HTTP 控制地址。用 `go run . -h` 查看全部参数。
 - 分机部署时用 `-mtx` 指定 MediaMTX API 地址，`-media-bind` 指定 MediaMTX 所在机器的监听地址，`-media-ip` 指定设备可达的媒体 IP。API 开启 Basic 认证时可设置 `MTX_API_USER` 和 `MTX_API_PASS`。
 - 默认 `-media-bind 0.0.0.0:30000`。使用 `127.0.0.1:0` 可在本机测试动态共享端口。UDP 和 TCP 各有独立的监听套接字。
-- 会话和设备列表仅保存在内存中，注册过期、注销或正常退出会尝试释放相关会话。强制终止后，可通过 MediaMTX Control API 查看并清理残留测试路径。
+- 会话和设备列表仅保存在内存中，注册过期、注销或正常退出会尝试释放相关会话。强制终止后，可通过 `GET /v3/gb28181/list` 检查临时会话，再按流名和会话 ID 关闭残留会话。
 - 本示例只实现 SIP/UDP 实时点播联调，不含录像回放、云台控制、平台级联或生产级设备管理。设备注册、心跳和目录应使用相同的 SIP 源地址。
 
 ## 联调统计

@@ -236,6 +236,10 @@ def exercise(cam, pool, ctrl, flv, mp4, tcp, videos, audio, mtx, dash, metrics, 
         sessions.append(session)
     assert sessions[0]["port"] == sessions[1]["port"]
     assert sessions[0]["ssrc"] != sessions[1]["ssrc"]
+    receivers = http(mtx + "/v3/gb28181/list")["data"]
+    assert len(receivers) == 2 and all(r["listening"] and not r["online"] for r in receivers)
+    assert {r["ssrc"] for r in receivers} == {s["ssrc"] for s in sessions}
+    assert http(mtx + "/v3/config/paths/list")["itemCount"] == 0
     streams = [(int(s["ssrc"]), v) for s, v in zip(sessions, videos)]
     with socket.socket(type=socket.SOCK_STREAM if tcp else socket.SOCK_DGRAM) as media:
         media.connect((HOST, sessions[0]["port"]))
@@ -245,10 +249,14 @@ def exercise(cam, pool, ctrl, flv, mp4, tcp, videos, audio, mtx, dash, metrics, 
             time.sleep(0.3)
             assert http(ctrl + "/stats")["sessions"] == 2
             check_stats(mtx, dash, metrics, live, flv, mp4, sessions[0]["path"])
+            for session in sessions:
+                item = http(mtx + "/v3/gb28181/get/" + session["path"])["data"]
+                assert item["online"] and item["port"] == session["port"]
             first = decode(f"http://{HOST}:{flv}/{sessions[0]['path']}.flv")
             bye = pool.submit(http, urls[0], "DELETE")
             cam.answer("BYE")
             bye.result()
+            assert len(http(mtx + "/v3/gb28181/list")["data"]) == 1
             second = decode(f"http://{HOST}:{mp4}/{sessions[1]['path']}.mp4")
             assert first != second, "expected different pictures on the two paths"
         finally:
@@ -329,6 +337,7 @@ paths: {{}}
         else:
             raise AssertionError("a rejected call must fail")
         assert not http(base + "/sessions")
+        assert http(mtx + "/v3/gb28181/list")["data"] == []
         cam.register(0)
         assert http(base + "/devices") == {}
         stats = http(base + "/stats")

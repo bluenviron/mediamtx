@@ -77,6 +77,7 @@ type apiParent interface {
 // API is an API server.
 type API struct {
 	Protocols      protocolstats.Servers
+	GB28181        defs.APIGB28181Manager
 	Version        string
 	Started        time.Time
 	Address        string
@@ -110,9 +111,15 @@ func (a *API) Initialize() error {
 	router.Use(a.middlewarePreflightRequests)
 	router.Use(a.middlewareAuth)
 
-	group := router.Group("/v3")
+	group := router.Group(defs.ControlAPIPrefix)
 
 	group.GET("/info", a.onInfo)
+	if a.GB28181 != nil {
+		group.POST("/gb28181/open", a.onGB28181Open)
+		group.POST("/gb28181/close", a.onGB28181Close)
+		group.GET("/gb28181/list", a.onGB28181List)
+		group.GET("/gb28181/get/*name", a.onGB28181Get)
+	}
 	group.GET("/stats", func(ctx *gin.Context) {
 		paths, err := a.PathManager.APIPathsList()
 		if err != nil {

@@ -6,12 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
-	"net"
 	"net/http"
+	"net/netip"
 	"os"
-	"strconv"
-	"time"
 )
 
 func (p *platform) media(ctx context.Context, method, path string, body any, result any) (int, error) {
@@ -44,60 +41,40 @@ func (p *platform) media(ctx context.Context, method, path string, body any, res
 	return res.StatusCode, err
 }
 
-func (p *platform) removePath(ctx context.Context, c *call) error {
-	// A config reload or another controller may have replaced this path.
-	var current struct{ Source string }
-	status, err := p.media(ctx, "GET", "config/paths/get/"+c.Path, nil, &current)
-	if status == http.StatusNotFound {
-		return nil
-	}
+func (p *platform) openMedia(ctx context.Context, c *call) (int, error) {
+	bind, err := netip.ParseAddrPort(p.mediaAddr)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if current.Source != p.sourceURL(c) {
-		log.Printf("leaving %s in place because its source changed", c.Path)
-		return nil
+	body := map[string]any{"stream": c.Path, "ip": bind.Addr().String(), "port": bind.Port(),
+		"ssrc": c.SSRC, "multiplex": true, "transport": c.Transport}
+	var result struct {
+		Data struct {
+			ID, SSRC, Stream     string
+			Port                 int
+			Listening, Multiplex bool
+		}
 	}
-	status, err = p.media(ctx, "DELETE", "config/paths/delete/"+c.Path, nil, nil)
-	if status == http.StatusNotFound {
+	if _, err = p.media(ctx, http.MethodPost, "gb28181/open", body, &result); err != nil {
+		return 0, err
+	}
+	item := result.Data
+	if item.ID == "" || item.Stream != c.Path {
+		return 0, fmt.Errorf("unexpected MediaMTX session")
+	}
+	c.sessionID = item.ID
+	if !item.Listening || !item.Multiplex || item.Port == 0 || item.SSRC != c.SSRC {
+		return 0, fmt.Errorf("unexpected MediaMTX listener")
+	}
+	return item.Port, nil
+}
+
+func (p *platform) closeMedia(ctx context.Context, c *call) error {
+	body := map[string]string{"stream": c.Path, "id": c.sessionID}
+	status, err := p.media(ctx, http.MethodPost, "gb28181/close", body, nil)
+	// A stale BYE must never tear down a replacement session.
+	if status == http.StatusNotFound || status == http.StatusConflict {
 		return nil
 	}
 	return err
-}
-
-func (p *platform) waitListener(ctx context.Context, c *call) (int, error) {
-	ticker := time.NewTicker(40 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		var item struct {
-			State, LastError string
-			TypeSpecific     *struct {
-				LocalAddr string
-				Multiplex bool
-				SSRC      uint32
-			}
-		}
-		status, err := p.media(ctx, "GET", "paths/static-sources/get/"+c.Path, nil, &item)
-		if err != nil && status != 404 {
-			return 0, err
-		}
-		if item.State == "error" {
-			return 0, fmt.Errorf("MediaMTX listener: %s", item.LastError)
-		}
-		if info := item.TypeSpecific; info != nil {
-			if !info.Multiplex || fmt.Sprintf("%010d", info.SSRC) != c.SSRC {
-				return 0, fmt.Errorf("unexpected MediaMTX source for %s", c.Path)
-			}
-			_, port, err := net.SplitHostPort(info.LocalAddr)
-			if err != nil {
-				return 0, err
-			}
-			return strconv.Atoi(port)
-		}
-		select {
-		case <-ctx.Done():
-			return 0, ctx.Err()
-		case <-ticker.C:
-		}
-	}
 }

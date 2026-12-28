@@ -25,6 +25,10 @@ _MediaMTX_ is a ready-to-use and zero-dependency live media server and media pro
 
 </div>
 
+## GB28181 receiver API in this fork
+
+Use [temporary GB28181 receivers](docs/3-publish/23-gb28181.md#temporary-receivers-through-the-control-api) to allocate a PS/RTP listener, port and SSRC in one API call. The [standalone SIP demo](demo/gb28181/) uses this API for setup and teardown.
+
 ## HTTP-FLV playback in this fork
 
 Build this fork from source with the Go version specified in [go.mod](go.mod), Node.js 22.12+ and npm. The frontend is compiled during `go generate` and embedded in the binary. Running MediaMTX does not require Node.js. HTTP-FLV is disabled by default and runs independently of HLS and RTMP.

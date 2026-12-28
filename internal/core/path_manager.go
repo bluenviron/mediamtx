@@ -7,6 +7,7 @@ import (
 	"maps"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -97,19 +98,23 @@ type pathManager struct {
 	rtspEncryption     conf.Encryption
 	supportsIPv6       bool
 	pathConfs          map[string]*conf.Path
+	gbConfig           func() *conf.Conf
 	authManager        pathManagerAuthManager
 	externalCmdPool    *externalcmd.Pool
 	metrics            *metrics.Metrics
 	parent             pathManagerParent
 
-	ctx       context.Context
-	ctxCancel func()
-	wg        sync.WaitGroup
-	hlsServer *hls.Server
-	paths     map[string]*path
-	gbPool    gb28181.Pool
+	ctx        context.Context
+	ctxCancel  func()
+	wg         sync.WaitGroup
+	hlsServer  *hls.Server
+	paths      map[string]*path
+	gbPool     gb28181.Pool
+	gbSessions map[string]*gbSession
+	gbTicker   *time.Ticker
 
 	// in
+	chGB                  chan func()
 	chReloadConf          chan map[string]*conf.Path
 	chSetHLSServer        chan pathSetHLSServerReq
 	chRemovePath          chan *path
@@ -133,6 +138,11 @@ func (pm *pathManager) initialize() {
 	pm.ctx = ctx
 	pm.ctxCancel = ctxCancel
 	pm.paths = make(map[string]*path)
+	pm.pathConfs = maps.Clone(pm.pathConfs)
+	pm.chGB = make(chan func())
+	pm.gbSessions = make(map[string]*gbSession)
+	pm.gbTicker = time.NewTicker(time.Second)
+	pm.gbTicker.Stop()
 	pm.chReloadConf = make(chan map[string]*conf.Path)
 	pm.chSetHLSServer = make(chan pathSetHLSServerReq)
 	pm.chRemovePath = make(chan *path)
@@ -183,10 +193,15 @@ func (pm *pathManager) Log(level logger.Level, format string, args ...any) {
 
 func (pm *pathManager) run() {
 	defer pm.wg.Done()
+	defer pm.gbTicker.Stop()
 
 outer:
 	for {
 		select {
+		case fn := <-pm.chGB:
+			fn()
+		case <-pm.gbTicker.C:
+			pm.expireGB()
 		case newPaths := <-pm.chReloadConf:
 			pm.doReloadConf(newPaths)
 
@@ -245,6 +260,16 @@ outer:
 }
 
 func (pm *pathManager) doReloadConf(newPaths map[string]*conf.Path) {
+	// Keep transient sessions across unrelated reloads. An explicit configured
+	// path takes ownership of its name and cannot be closed by a stale session.
+	newPaths = maps.Clone(newPaths)
+	for name := range pm.gbSessions {
+		if _, exists := newPaths[name]; exists {
+			pm.removeGB(name)
+		} else {
+			newPaths[name] = pm.pathConfs[name]
+		}
+	}
 	confsToRecreate := make(map[string]struct{})
 	confsToReload := make(map[string]struct{})
 
@@ -537,6 +562,9 @@ func (pm *pathManager) createPath(
 		wg:                 &pm.wg,
 		externalCmdPool:    pm.externalCmdPool,
 		parent:             pm,
+	}
+	if session := pm.gbSessions[name]; session != nil {
+		pa.gbReceiver = session.receiver
 	}
 	pa.initialize()
 	pm.paths[name] = pa

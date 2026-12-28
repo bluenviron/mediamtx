@@ -15,6 +15,33 @@ security: []
 
 components:
   responses:
+    GB28181Conflict:
+      description: Stream or SSRC conflict, unavailable socket, failed dial or stale session ID.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+    GB28181NotFound:
+      description: No such temporary session.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+    GB28181Result:
+      description: Bound listener or connected TCP receiver.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              code:
+                type: integer
+                enum: [0]
+              data:
+                $ref: "#/components/schemas/GB28181Session"
+
     BadRequest:
       description: invalid request or configuration.
       content:
@@ -93,6 +120,112 @@ components:
         - $ref: "#/components/schemas/StaticSourceTypeSpecificWebRTC"
 
 paths:
+  /v3/gb28181/open:
+    post:
+      operationId: gb28181Open
+      tags: [GB28181]
+      summary: Bind a temporary PS/RTP receiver or return an identical existing session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/GB28181Open"
+                - type: object
+                  required: [stream]
+            example:
+              stream: gb/cam01
+              transport: udp
+              port: 0
+              multiplex: true
+              timeout: 30
+      responses:
+        "200":
+          $ref: "#/components/responses/GB28181Result"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/GB28181Conflict"
+
+  /v3/gb28181/close:
+    post:
+      operationId: gb28181Close
+      tags: [GB28181]
+      summary: Close a temporary receiver, optionally checking its session ID.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/GB28181Close"
+                - type: object
+                  required: [stream]
+      responses:
+        "200":
+          description: Session removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum: [0]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/GB28181NotFound"
+        "409":
+          $ref: "#/components/responses/GB28181Conflict"
+
+  /v3/gb28181/get/{stream}:
+    get:
+      operationId: gb28181Get
+      tags: [GB28181]
+      summary: Get one temporary receiver by stream path.
+      parameters:
+        - name: stream
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/GB28181Result"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/GB28181NotFound"
+
+  /v3/gb28181/list:
+    get:
+      operationId: gb28181List
+      tags: [GB28181]
+      summary: List temporary receivers by stream name.
+      responses:
+        "200":
+          description: Bound temporary receivers.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum: [0]
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/GB28181Session"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /v3/stats:
     get:
       operationId: stats
