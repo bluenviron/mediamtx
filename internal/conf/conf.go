@@ -401,6 +401,7 @@ type Conf struct {
 	RTMP               bool       `json:"rtmp"`
 	RTMPDisable        *bool      `json:"rtmpDisable,omitempty" deprecated:"true"`
 	RTMPEncryption     Encryption `json:"rtmpEncryption"`
+	RTMPHEVCMode       string     `json:"rtmpHEVCMode"`
 	RTMPAddress        string     `json:"rtmpAddress"`
 	RTMPSAddress       string     `json:"rtmpsAddress"`
 	RTMPServerKey      string     `json:"rtmpServerKey"`
@@ -416,6 +417,7 @@ type Conf struct {
 
 	// HTTP-FLV server
 	HTTPFLV               bool       `json:"httpFLV"`
+	HTTPFLVHEVCMode       string     `json:"httpFLVHEVCMode"`
 	HTTPFLVAddress        string     `json:"httpFLVAddress"`
 	HTTPFLVEncryption     bool       `json:"httpFLVEncryption"`
 	HTTPFLVServerKey      string     `json:"httpFLVServerKey"`
@@ -592,6 +594,7 @@ func (conf *Conf) setDefaults() {
 	// RTMP server
 	conf.RTMP = true
 	conf.RTMPEncryption = EncryptionNo
+	conf.RTMPHEVCMode = "auto"
 	conf.RTMPAddress = ":1935"
 	conf.RTMPSAddress = ":1936"
 	conf.RTMPServerKey = "server.key"
@@ -603,6 +606,7 @@ func (conf *Conf) setDefaults() {
 	conf.HTTPLiveServerCert = "server.crt"
 
 	// HTTP-FLV server
+	conf.HTTPFLVHEVCMode = "legacy"
 	conf.HTTPFLVAddress = ":8080"
 	conf.HTTPFLVServerKey = "server.key"
 	conf.HTTPFLVServerCert = "server.crt"
@@ -993,6 +997,9 @@ func (conf *Conf) validate(l logger.Writer) error {
 
 	// RTMP server
 
+	if conf.RTMPHEVCMode != "auto" && conf.RTMPHEVCMode != "legacy" && conf.RTMPHEVCMode != "enhanced" {
+		return fmt.Errorf("'rtmpHEVCMode' must be auto, legacy or enhanced")
+	}
 	if conf.RTMP {
 		if conf.RTMPAddress == "" {
 			return fmt.Errorf("'rtmpAddress' must be set when RTMP is enabled")
@@ -1005,6 +1012,9 @@ func (conf *Conf) validate(l logger.Writer) error {
 	}
 
 	// HTTP-FLV server
+	if conf.HTTPFLVHEVCMode != "legacy" && conf.HTTPFLVHEVCMode != "enhanced" {
+		return fmt.Errorf("'httpFLVHEVCMode' must be legacy or enhanced")
+	}
 	if conf.HTTPFLV && conf.HTTPFLVAddress == "" {
 		return fmt.Errorf("'httpFLVAddress' must be set when HTTP-FLV is enabled")
 	}

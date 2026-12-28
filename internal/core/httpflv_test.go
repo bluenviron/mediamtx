@@ -36,7 +36,7 @@ paths:
   unsupported:
     alwaysAvailable: true
     alwaysAvailableTracks:
-      - codec: H265
+      - codec: Opus
   offline:
 `)
 	require.True(t, ok)

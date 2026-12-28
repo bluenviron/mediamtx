@@ -239,6 +239,7 @@ func (h *DestHandler) runOnce(strm *stream.Stream) error {
 	switch h.typ {
 	case defs.APIForwardDestTypeRTMP:
 		dest = &forwardrtmp.Dest{
+			HEVCMode:        h.Conf.RTMPHEVCMode,
 			Stream:          strm,
 			Dest:            resolvedDest,
 			DestFingerprint: h.Conf.DestFingerprint,

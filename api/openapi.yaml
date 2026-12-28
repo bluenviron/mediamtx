@@ -499,6 +499,8 @@ components:
             type: string
         httpFLVEncryption:
           type: boolean
+        httpFLVHEVCMode:
+          type: string
         httpFLVServerCert:
           type: string
         httpFLVServerKey:
@@ -721,6 +723,8 @@ components:
           deprecated: true
         rtmpEncryption:
           $ref: "#/components/schemas/Encryption"
+        rtmpHEVCMode:
+          type: string
         rtmpServerCert:
           type: string
         rtmpServerKey:
@@ -1545,6 +1549,8 @@ components:
         destFingerprint:
           type: string
         moqTransport:
+          type: string
+        rtmpHEVCMode:
           type: string
         whipBearerToken:
           type: string

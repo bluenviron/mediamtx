@@ -67,23 +67,44 @@ type Field = {
   label: string;
   initial: string | boolean | number;
   options?: string[];
+  labels?: Record<string, string>;
   address?: string;
 };
+function listener(key: string, label: string, address: string): Field {
+  return { key, label, address, initial: !key.startsWith("http") };
+}
+function hevcMode(
+  key: string,
+  label: string,
+  initial: "auto" | "legacy",
+): Field {
+  return {
+    key,
+    label,
+    initial,
+    options:
+      initial === "auto"
+        ? ["auto", "legacy", "enhanced"]
+        : ["legacy", "enhanced"],
+    labels: {
+      auto: "自动协商",
+      legacy: "传统 · CodecID 12",
+      enhanced: "增强 · hvc1",
+    },
+  };
+}
 const protocols: Field[] = [
-  ["httpLive", "统一 HTTP 入口", "127.0.0.1:8082"],
-  ["httpFLV", "HTTP-FLV", ":8080"],
-  ["httpFMP4", "HTTP-fMP4", ":8081"],
-  ["hls", "HLS", ":8888"],
-  ["webrtc", "WebRTC", ":8889"],
-  ["rtsp", "RTSP", ":8554"],
-  ["rtmp", "RTMP", ":1935"],
-  ["srt", "SRT", ":8890"],
-].map(([key, label, address]) => ({
-  key,
-  label,
-  address,
-  initial: !key.startsWith("http"),
-}));
+  listener("httpLive", "统一 HTTP 入口", "127.0.0.1:8082"),
+  listener("httpFLV", "HTTP-FLV", ":8080"),
+  hevcMode("httpFLVHEVCMode", "HTTP-FLV HEVC 封装", "legacy"),
+  listener("httpFMP4", "HTTP-fMP4", ":8081"),
+  listener("hls", "HLS", ":8888"),
+  listener("webrtc", "WebRTC", ":8889"),
+  listener("rtsp", "RTSP", ":8554"),
+  listener("rtmp", "RTMP", ":1935"),
+  hevcMode("rtmpHEVCMode", "RTMP HEVC 封装", "auto"),
+  listener("srt", "SRT", ":8890"),
+];
 const fields = computed<Field[]>(() => {
   switch (selected.value) {
     case 0:
@@ -317,7 +338,9 @@ function add() {
             :value="value(f.key, f.initial)"
             @change="change(f.key, $event)"
           >
-            <option v-for="o in f.options" :key="o">{{ o }}</option>
+            <option v-for="o in f.options" :key="o" :value="o">
+              {{ f.labels?.[o] ?? o }}
+            </option>
           </select>
           <input
             v-else

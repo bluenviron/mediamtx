@@ -720,7 +720,7 @@ func TestFromStream(t *testing.T) {
 
 			r := &stream.Reader{Parent: test.NilLogger}
 
-			_, err = FromStream(strm.OrigDesc, strm.OutDescCopy(), r, conn, nconn, 10*time.Second, conn.FourCcList)
+			_, err = FromStream(strm.OrigDesc, strm.OutDescCopy(), r, conn, nconn, 10*time.Second, conn.FourCcList, "auto")
 			require.NoError(t, err)
 
 			strm.AddReader(r)
@@ -866,7 +866,7 @@ func TestFromStreamLegacyClientMultipleTracks(t *testing.T) {
 
 	r := &stream.Reader{Parent: test.NilLogger}
 
-	_, err = FromStream(strm.OrigDesc, strm.OutDescCopy(), r, conn, nconn, 10*time.Second, conn.FourCcList)
+	_, err = FromStream(strm.OrigDesc, strm.OutDescCopy(), r, conn, nconn, 10*time.Second, conn.FourCcList, "auto")
 	require.NoError(t, err)
 
 	strm.AddReader(r)
@@ -904,7 +904,7 @@ func TestFromStreamNoSupportedCodecs(t *testing.T) {
 
 	conn := &gortmplib.ServerConn{}
 
-	_, err := FromStream(desc, desc, r, conn, nil, 0, nil)
+	_, err := FromStream(desc, desc, r, conn, nil, 0, nil, "auto")
 	require.Equal(t, errNoSupportedCodecsFrom, err)
 }
 
@@ -960,7 +960,7 @@ func TestFromStreamSkipUnsupportedTracks(t *testing.T) {
 	err = conn.AcceptConn()
 	require.NoError(t, err)
 
-	_, err = FromStream(desc, desc, r, conn, nil, 0, nil)
+	_, err = FromStream(desc, desc, r, conn, nil, 0, nil, "auto")
 	require.NoError(t, err)
 
 	require.Equal(t, 1, n)

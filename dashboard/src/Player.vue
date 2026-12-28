@@ -13,9 +13,7 @@ const options = computed(() =>
     if (!props.endpoints[p]) return false;
     const has = (codec: string) =>
       props.stream.tracks2.some((t) => t.codec === codec);
-    if (p === "HTTP-FLV")
-      return has("H264") || (has("MPEG-4 Audio") && !has("H265"));
-    if (p === "HTTP-fMP4")
+    if (p === "HTTP-FLV" || p === "HTTP-fMP4")
       return has("H264") || has("H265") || has("MPEG-4 Audio");
     return true;
   }),
@@ -67,12 +65,19 @@ watch(
         error.value = "当前浏览器不支持 FLV 播放，请切换协议";
         return;
       }
+      const avc = props.stream.tracks2.some((t) => t.codec === "H264");
+      const hevc = props.stream.tracks2.some((t) => t.codec === "H265");
+      if (hevc && !avc && !flv.getFeatureList().mseH265Playback) {
+        error.value =
+          "当前浏览器不支持 HEVC 播放，请使用支持 H.265 的设备或切换到 H.264 视频源";
+        return;
+      }
       const player = flv.createPlayer(
         {
           type: "flv",
           isLive: true,
           url,
-          hasVideo: props.stream.tracks2.some((t) => t.codec === "H264"),
+          hasVideo: avc || hevc,
           hasAudio: props.stream.tracks2.some(
             (t) => t.codec === "MPEG-4 Audio",
           ),
