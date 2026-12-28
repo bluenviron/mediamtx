@@ -58,6 +58,52 @@ ffplay http://127.0.0.1:8080/live/cam.flv
 - The listener uses the existing `read` permission, HTTP Basic or Bearer credentials, and `runOnRead` / `runOnUnread` hooks. External authentication receives protocol `httpflv`. Path readers appear as `httpFlvConn`.
 - For remote access, set `httpFLVAddress` to the desired interface (`:8080` listens on all interfaces). Configure read permissions and HTTPS with `httpFLVEncryption`, `httpFLVServerCert` and `httpFLVServerKey`. Set `httpFLVAllowOrigins` for browser clients and `httpFLVTrustedProxies` for trusted reverse proxies. Disable proxy response buffering for live playback.
 
+## HTTP-fMP4 live playback in this fork
+
+Build as above, enable the listener, then publish to `live/cam` from a second terminal.
+
+```sh
+MTX_HTTPFMP4=true MTX_HTTPFMP4ADDRESS=127.0.0.1:8081 ./tmp/mediamtx mediamtx.yml
+```
+
+```sh
+ffplay http://127.0.0.1:8081/live/cam.mp4
+```
+
+- `GET /<path>.mp4` returns one continuous HTTP response containing an initialization segment and successive fragmented MP4 media segments. No recording, HLS playlist or transcoding is required. Seeking and byte ranges are unavailable.
+- Video starts at the next random access frame. The server selects the first H.264 track, falling back to H.265, plus the first AAC track if present. Audio-only and video-only streams work. Unsupported tracks are skipped. A stream with no compatible tracks returns HTTP 415.
+- The listener uses the same `read` permissions, Basic or Bearer authentication and read hooks as HTTP-FLV. The external authentication protocol is `httpfmp4` and the reader type is `httpFmp4Conn`. For HTTPS, CORS and forwarded client addresses, see the `httpFMP4` settings in [mediamtx.yml](mediamtx.yml).
+- The dashboard uses Media Source Extensions to play this response. Browser support depends on the codec, especially for H.265. For a single H.264 source shared with WebRTC, disable B-frames (for example, use `-bf 0` with FFmpeg).
+
+## Optional unified HTTP live playback
+
+By default, each protocol keeps its own listener. Set `httpLive: true` to add one playback-only HTTP entry point for enabled protocols. The example below keeps the individual HTTP listeners local.
+
+```yaml
+httpLive: true
+httpLiveAddress: 127.0.0.1:8082
+httpFLV: true
+httpFLVAddress: 127.0.0.1:8080
+httpFMP4: true
+httpFMP4Address: 127.0.0.1:8081
+hls: true
+hlsAddress: 127.0.0.1:8888
+webrtc: true
+webrtcAddress: 127.0.0.1:8889
+```
+
+| Protocol      | Unified playback URL                            |
+| ------------- | ----------------------------------------------- |
+| HTTP-FLV      | `http://127.0.0.1:8082/flv/live/cam.flv`        |
+| HTTP-fMP4     | `http://127.0.0.1:8082/fmp4/live/cam.mp4`       |
+| HLS           | `http://127.0.0.1:8082/hls/live/cam/index.m3u8` |
+| WebRTC player | `http://127.0.0.1:8082/webrtc/live/cam/`        |
+| WHEP          | `http://127.0.0.1:8082/webrtc/live/cam/whep`    |
+
+The unified listener preserves per-protocol authentication, CORS and trusted proxy settings. It excludes WHIP publishing, the dashboard, the Control API and recording playback. WebRTC media still requires ICE connectivity (UDP port 8189 by default). The dashboard uses unified addresses for copying when this listener is enabled.
+
+For remote viewers, configure read permissions and expose only the desired listeners. Set `httpLiveAddress` to the desired interface and use `httpLiveEncryption`, `httpLiveServerCert` and `httpLiveServerKey` for HTTPS. Each listener needs its own free address. Disable response buffering on reverse proxies.
+
 ## Dashboard in this fork
 
 After building as above, start the server and open [http://127.0.0.1:8088](http://127.0.0.1:8088). The dashboard is disabled by default and runs independently of the upstream Web UI and Control API.
@@ -70,7 +116,7 @@ For persistent settings, set `dashboard: true` in [mediamtx.yml](mediamtx.yml). 
 
 - **Overview** shows online streams, readers, uptime, CPU (100% per core), Go heap and goroutines. The page refreshes every three seconds. Bandwidth is estimated from path byte counters. Up to 15 minutes of samples are kept in memory while the dashboard is open. Sampling starts over after 10 seconds without requests.
 - **Streams** lets you search paths, inspect codecs and copy playback URLs. URLs use the browser hostname and configured listener ports. Adjust them for proxies or port mappings.
-- **Preview** plays one or four available streams with HTTP-FLV, WebRTC or HLS. Enable the desired protocols in MediaMTX. Browser codec support varies. Previews count as readers.
+- **Preview** plays one or four available streams with HTTP-FLV, HTTP-fMP4, WebRTC or HLS. Enable the desired protocols in MediaMTX. Browser codec support varies. Previews count as readers.
 - **Connections** lists publisher and reader IDs by path and protocol. The dashboard has no configuration or disconnect controls.
 
 Access requires the `api` permission. Preview additionally requires `read` on the selected path. The default configuration grants anonymous API access from loopback. Before sharing the dashboard or putting it behind a local reverse proxy, remove that anonymous grant and restrict access to trusted users. The dashboard uses the direct peer address for authentication. For HTTPS, set `dashboardEncryption: true`, `dashboardServerCert` and `dashboardServerKey`.
@@ -94,9 +140,9 @@ If already up to date, there is nothing to commit. Otherwise, resolve any confli
 ```sh
 git diff --cached --stat
 go generate ./...
-go test ./internal/servers/httpflv ./internal/conf ./internal/auth
+go test ./internal/servers/httpflv ./internal/servers/httpfmp4 ./internal/conf ./internal/auth
 go test ./internal/dashboard
-go test ./internal/core -run '^Test(HTTPFLV|Dashboard)$'
+go test ./internal/core -run '^Test(HTTPFLV|HTTPFMP4|Dashboard)$'
 go run ./internal/apidocsgen --check
 git commit --no-edit
 git push origin main

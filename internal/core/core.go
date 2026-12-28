@@ -32,10 +32,11 @@ import (
 	"github.com/bluenviron/mediamtx/internal/metrics"
 	"github.com/bluenviron/mediamtx/internal/playback"
 	"github.com/bluenviron/mediamtx/internal/pprof"
+	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 	"github.com/bluenviron/mediamtx/internal/recordcleaner"
 	"github.com/bluenviron/mediamtx/internal/rlimit"
 	"github.com/bluenviron/mediamtx/internal/servers/hls"
-	"github.com/bluenviron/mediamtx/internal/servers/httpflv"
+	"github.com/bluenviron/mediamtx/internal/servers/httplive"
 	"github.com/bluenviron/mediamtx/internal/servers/moq"
 	"github.com/bluenviron/mediamtx/internal/servers/rtmp"
 	"github.com/bluenviron/mediamtx/internal/servers/rtsp"
@@ -253,7 +254,9 @@ type Core struct {
 	rtspsServer     *rtsp.Server
 	rtmpServer      *rtmp.Server
 	rtmpsServer     *rtmp.Server
-	httpFLVServer   *httpflv.Server
+	httpLiveServer  *httpp.Server
+	httpFLVServer   *httplive.Server
+	httpFMP4Server  *httplive.Server
 	hlsServer       *hls.Server
 	webRTCServer    *webrtc.Server
 	srtServer       *srt.Server
@@ -932,26 +935,8 @@ func (p *Core) createResources(initial bool) error {
 		p.rtmpsServer = i
 	}
 
-	if p.conf.HTTPFLV && p.httpFLVServer == nil {
-		i := &httpflv.Server{
-			Address:         p.conf.HTTPFLVAddress,
-			Encryption:      p.conf.HTTPFLVEncryption,
-			ServerKey:       p.conf.HTTPFLVServerKey,
-			ServerCert:      p.conf.HTTPFLVServerCert,
-			AllowOrigins:    p.conf.HTTPFLVAllowOrigins,
-			TrustedProxies:  p.conf.HTTPFLVTrustedProxies,
-			ReadTimeout:     p.conf.ReadTimeout,
-			WriteTimeout:    p.conf.WriteTimeout,
-			DumpPackets:     p.conf.DumpPackets,
-			ExternalCmdPool: p.externalCmdPool,
-			PathManager:     p.pathManager,
-			Parent:          p,
-		}
-		err = i.Initialize()
-		if err != nil {
-			return err
-		}
-		p.httpFLVServer = i
+	if err = p.startLiveFormats(); err != nil {
+		return err
 	}
 
 	if p.conf.HLS &&
@@ -1112,6 +1097,12 @@ func (p *Core) createResources(initial bool) error {
 		p.api = i
 	}
 
+	if p.conf.HTTPLive && p.httpLiveServer == nil {
+		if err = p.startHTTPLive(); err != nil {
+			return err
+		}
+	}
+
 	if p.conf.Dashboard && p.dashboard == nil {
 		i := &dashboard.Server{
 			Conf:        p.conf,
@@ -1119,9 +1110,7 @@ func (p *Core) createResources(initial bool) error {
 			Started:     started,
 			AuthManager: p.authManager,
 			PathManager: p.pathManager,
-			HTTPFLV:     p.httpFLVServer,
-			HLS:         p.hlsServer,
-			WebRTC:      p.webRTCServer,
+			Media:       p.liveHandler("/media"),
 			Parent:      p,
 		}
 		if err = i.Initialize(); err != nil {
@@ -1390,15 +1379,8 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		closeMetrics ||
 		closePathManager
 
-	closeHTTPFLVServer := newConf == nil ||
-		newConf.HTTPFLV != p.conf.HTTPFLV ||
-		newConf.HTTPFLVAddress != p.conf.HTTPFLVAddress ||
-		newConf.HTTPFLVEncryption != p.conf.HTTPFLVEncryption ||
-		newConf.HTTPFLVServerKey != p.conf.HTTPFLVServerKey ||
-		newConf.HTTPFLVServerCert != p.conf.HTTPFLVServerCert ||
-		!slices.Equal(newConf.HTTPFLVAllowOrigins, p.conf.HTTPFLVAllowOrigins) ||
-		!reflect.DeepEqual(newConf.HTTPFLVTrustedProxies, p.conf.HTTPFLVTrustedProxies) ||
-		closePathManager
+	closeHTTPFLVServer := closePathManager || !reflect.DeepEqual(flvConfig(newConf), flvConfig(p.conf))
+	closeHTTPFMP4Server := closePathManager || !reflect.DeepEqual(fmp4Config(newConf), fmp4Config(p.conf))
 
 	closeHLSServer := newConf == nil || //nolint:dupl
 		newConf.HLS != p.conf.HLS ||
@@ -1507,13 +1489,21 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		closeSRTServer ||
 		closeMoQServer
 
+	closeHTTPLive := newConf == nil ||
+		newConf.HTTPLive != p.conf.HTTPLive ||
+		newConf.HTTPLiveAddress != p.conf.HTTPLiveAddress ||
+		newConf.HTTPLiveEncryption != p.conf.HTTPLiveEncryption ||
+		newConf.HTTPLiveServerKey != p.conf.HTTPLiveServerKey ||
+		newConf.HTTPLiveServerCert != p.conf.HTTPLiveServerCert ||
+		closeHTTPFLVServer || closeHTTPFMP4Server || closeHLSServer || closeWebRTCServer
+
 	closeDashboard := newConf == nil ||
 		newConf.Dashboard != p.conf.Dashboard ||
 		newConf.DashboardAddress != p.conf.DashboardAddress ||
 		newConf.DashboardEncryption != p.conf.DashboardEncryption ||
 		newConf.DashboardServerKey != p.conf.DashboardServerKey ||
 		newConf.DashboardServerCert != p.conf.DashboardServerCert ||
-		closePathManager || closeHTTPFLVServer || closeHLSServer || closeWebRTCServer ||
+		closePathManager || closeHTTPLive ||
 		closeRTSPServer || closeRTSPSServer || closeRTMPServer || closeRTMPSServer || closeSRTServer
 
 	closeUI := newConf == nil ||
@@ -1549,6 +1539,11 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		p.dashboard = nil
 	}
 
+	if closeHTTPLive && p.httpLiveServer != nil {
+		p.httpLiveServer.Close()
+		p.httpLiveServer = nil
+	}
+
 	if closeUI && p.ui != nil {
 		p.ui.Close()
 		p.ui = nil
@@ -1577,6 +1572,11 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 	if closeHTTPFLVServer && p.httpFLVServer != nil {
 		p.httpFLVServer.Close()
 		p.httpFLVServer = nil
+	}
+
+	if closeHTTPFMP4Server && p.httpFMP4Server != nil {
+		p.httpFMP4Server.Close()
+		p.httpFMP4Server = nil
 	}
 
 	if closeHLSServer && p.hlsServer != nil {

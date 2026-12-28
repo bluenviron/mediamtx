@@ -1,5 +1,5 @@
-// Package httpflv serves live streams over HTTP-FLV.
-package httpflv
+// Package httplive serves continuous live media over HTTP.
+package httplive
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
@@ -32,14 +33,36 @@ type serverParent interface {
 	OnFatalError(context.Context, error)
 }
 
-// Server is an HTTP-FLV server.
+// Muxer registers per-connection media callbacks and starts the response.
+type Muxer interface {
+	Initialize(*description.Session, *stream.Reader) error
+	WriteHeader() error
+}
+
+// Format describes the media format and its reader identity.
+type Format struct {
+	Name       string
+	Extension  string
+	Protocol   auth.Protocol
+	ReaderType defs.APIPathReaderType
+	NewMuxer   func(http.ResponseWriter) Muxer
+}
+
+// Config holds the protocol-specific settings of one listener.
+type Config struct {
+	Enabled        bool
+	Address        string
+	Encryption     bool
+	ServerKey      string
+	ServerCert     string
+	AllowOrigins   []string
+	TrustedProxies conf.IPNetworks
+}
+
+// Server handles authentication, hooks and reader lifetimes for one format.
 type Server struct {
-	Address         string
-	Encryption      bool
-	ServerKey       string
-	ServerCert      string
-	AllowOrigins    []string
-	TrustedProxies  conf.IPNetworks
+	Format Format
+	Config
 	ReadTimeout     conf.Duration
 	WriteTimeout    conf.Duration
 	DumpPackets     bool
@@ -67,7 +90,7 @@ func (s *Server) Initialize() error {
 		ReadTimeout:       time.Duration(s.ReadTimeout),
 		WriteTimeout:      time.Duration(s.WriteTimeout),
 		DumpPackets:       s.DumpPackets,
-		DumpPacketsPrefix: "httpflv_server_conn",
+		DumpPacketsPrefix: string(s.Format.Protocol) + "_server_conn",
 		Handler:           router,
 		Parent:            s,
 		OnListenError: func(ctx context.Context, err error) {
@@ -95,13 +118,14 @@ func (s *Server) Close() {
 
 // Log implements logger.Writer.
 func (s *Server) Log(level logger.Level, format string, args ...any) {
-	s.Parent.Log(level, "[HTTP-FLV] "+format, args...)
+	s.Parent.Log(level, "["+s.Format.Name+"] "+format, args...)
 }
 
 type conn struct {
 	*logger.InlineWriter
-	id     uuid.UUID
-	cancel context.CancelFunc
+	readerType defs.APIPathReaderType
+	id         uuid.UUID
+	cancel     context.CancelFunc
 }
 
 func (c *conn) Close() {
@@ -109,12 +133,12 @@ func (c *conn) Close() {
 }
 
 func (c *conn) APIReaderDescribe() *defs.APIPathReader {
-	return &defs.APIPathReader{Type: defs.APIPathReaderTypeHTTPFLVConn, ID: c.id.String()}
+	return &defs.APIPathReader{Type: c.readerType, ID: c.id.String()}
 }
 
 func (s *Server) onRequest(ctx *gin.Context) {
 	req := ctx.Request
-	name, ok := strings.CutSuffix(strings.TrimPrefix(req.URL.Path, "/"), ".flv")
+	name, ok := strings.CutSuffix(strings.TrimPrefix(req.URL.Path, "/"), s.Format.Extension)
 	if !ok || conf.IsValidPathName(name) != nil {
 		ctx.Status(http.StatusNotFound)
 		return
@@ -137,6 +161,7 @@ func (s *Server) onRequest(ctx *gin.Context) {
 	defer cancel()
 	c := &conn{
 		InlineWriter: &logger.InlineWriter{Parent: s, Prefix: fmt.Sprintf("[conn %s]", httpp.RemoteAddr(ctx))},
+		readerType:   s.Format.ReaderType,
 		id:           uuid.New(),
 		cancel:       cancel,
 	}
@@ -148,7 +173,7 @@ func (s *Server) onRequest(ctx *gin.Context) {
 			Name:                 name,
 			Query:                req.URL.RawQuery,
 			UserAgent:            req.UserAgent(),
-			Proto:                auth.ProtocolHTTPFLV,
+			Proto:                s.Format.Protocol,
 			ID:                   &c.id,
 			Credentials:          creds,
 			IP:                   net.ParseIP(ctx.ClientIP()),
@@ -182,17 +207,16 @@ func (s *Server) onRequest(ctx *gin.Context) {
 	}
 
 	r := &stream.Reader{Parent: c}
-	m := &muxer{w: ctx.Writer}
-	if err = m.initialize(res.Stream.OrigDesc, r); err != nil {
+	m := s.Format.NewMuxer(ctx.Writer)
+	if err = m.Initialize(res.Stream.OrigDesc, r); err != nil {
 		c.Log(logger.Warn, "%v", err)
 		ctx.Status(http.StatusUnsupportedMediaType)
 		return
 	}
 
-	ctx.Header("Content-Type", "video/x-flv")
 	ctx.Header("Cache-Control", "no-store")
 	ctx.Header("X-Accel-Buffering", "no")
-	if err = m.writeHeader(); err != nil {
+	if err = m.WriteHeader(); err != nil {
 		return
 	}
 

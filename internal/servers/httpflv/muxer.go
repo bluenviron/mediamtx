@@ -1,3 +1,4 @@
+// Package httpflv serves live streams over HTTP-FLV.
 package httpflv
 
 import (
@@ -11,9 +12,21 @@ import (
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 
+	"github.com/bluenviron/mediamtx/internal/auth"
+	"github.com/bluenviron/mediamtx/internal/defs"
+	"github.com/bluenviron/mediamtx/internal/servers/httplive"
 	"github.com/bluenviron/mediamtx/internal/stream"
 	"github.com/bluenviron/mediamtx/internal/unit"
 )
+
+// Format is the HTTP-FLV output format.
+var Format = httplive.Format{
+	Name:       "HTTP-FLV",
+	Extension:  ".flv",
+	Protocol:   auth.ProtocolHTTPFLV,
+	ReaderType: defs.APIPathReaderTypeHTTPFLVConn,
+	NewMuxer:   func(w http.ResponseWriter) httplive.Muxer { return &muxer{w: w} },
+}
 
 const (
 	tagAudio = 8
@@ -33,7 +46,7 @@ type muxer struct {
 	startMS     int64
 }
 
-func (m *muxer) initialize(desc *description.Session, r *stream.Reader) error {
+func (m *muxer) Initialize(desc *description.Session, r *stream.Reader) error {
 	if media := desc.FindFormat(&m.video); media != nil {
 		r.OnData(media, m.video, m.writeVideo)
 		m.extractor.Initialize()
@@ -55,7 +68,8 @@ func (m *muxer) initialize(desc *description.Session, r *stream.Reader) error {
 	return nil
 }
 
-func (m *muxer) writeHeader() error {
+func (m *muxer) WriteHeader() error {
+	m.w.Header().Set("Content-Type", "video/x-flv")
 	var flags byte
 	if m.video != nil {
 		flags |= 1

@@ -405,6 +405,13 @@ type Conf struct {
 	RTMPServerCert     string     `json:"rtmpServerCert"`
 	RTMPTrustedProxies IPNetworks `json:"rtmpTrustedProxies"`
 
+	// Unified HTTP live playback
+	HTTPLive           bool   `json:"httpLive"`
+	HTTPLiveAddress    string `json:"httpLiveAddress"`
+	HTTPLiveEncryption bool   `json:"httpLiveEncryption"`
+	HTTPLiveServerKey  string `json:"httpLiveServerKey"`
+	HTTPLiveServerCert string `json:"httpLiveServerCert"`
+
 	// HTTP-FLV server
 	HTTPFLV               bool       `json:"httpFLV"`
 	HTTPFLVAddress        string     `json:"httpFLVAddress"`
@@ -413,6 +420,15 @@ type Conf struct {
 	HTTPFLVServerCert     string     `json:"httpFLVServerCert"`
 	HTTPFLVAllowOrigins   []string   `json:"httpFLVAllowOrigins"`
 	HTTPFLVTrustedProxies IPNetworks `json:"httpFLVTrustedProxies"`
+
+	// HTTP-fMP4 server
+	HTTPFMP4               bool       `json:"httpFMP4"`
+	HTTPFMP4Address        string     `json:"httpFMP4Address"`
+	HTTPFMP4Encryption     bool       `json:"httpFMP4Encryption"`
+	HTTPFMP4ServerKey      string     `json:"httpFMP4ServerKey"`
+	HTTPFMP4ServerCert     string     `json:"httpFMP4ServerCert"`
+	HTTPFMP4AllowOrigins   []string   `json:"httpFMP4AllowOrigins"`
+	HTTPFMP4TrustedProxies IPNetworks `json:"httpFMP4TrustedProxies"`
 
 	// HLS server
 	HLS                bool       `json:"hls"`
@@ -578,11 +594,22 @@ func (conf *Conf) setDefaults() {
 	conf.RTMPServerKey = "server.key"
 	conf.RTMPServerCert = "server.crt"
 
+	// Unified HTTP live playback
+	conf.HTTPLiveAddress = "127.0.0.1:8082"
+	conf.HTTPLiveServerKey = "server.key"
+	conf.HTTPLiveServerCert = "server.crt"
+
 	// HTTP-FLV server
 	conf.HTTPFLVAddress = ":8080"
 	conf.HTTPFLVServerKey = "server.key"
 	conf.HTTPFLVServerCert = "server.crt"
 	conf.HTTPFLVAllowOrigins = []string{"*"}
+
+	// HTTP-fMP4 server
+	conf.HTTPFMP4Address = ":8081"
+	conf.HTTPFMP4ServerKey = "server.key"
+	conf.HTTPFMP4ServerCert = "server.crt"
+	conf.HTTPFMP4AllowOrigins = []string{"*"}
 
 	// HLS
 	conf.HLS = true
@@ -954,9 +981,19 @@ func (conf *Conf) validate(l logger.Writer) error {
 		}
 	}
 
+	// Unified HTTP live playback
+	if conf.HTTPLive && conf.HTTPLiveAddress == "" {
+		return fmt.Errorf("'httpLiveAddress' must be set when httpLive is enabled")
+	}
+
 	// HTTP-FLV server
 	if conf.HTTPFLV && conf.HTTPFLVAddress == "" {
 		return fmt.Errorf("'httpFLVAddress' must be set when HTTP-FLV is enabled")
+	}
+
+	// HTTP-fMP4 server
+	if conf.HTTPFMP4 && conf.HTTPFMP4Address == "" {
+		return fmt.Errorf("'httpFMP4Address' must be set when HTTP-fMP4 is enabled")
 	}
 
 	// HLS server (deprecated params)

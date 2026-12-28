@@ -31,8 +31,8 @@ func TestMuxer(t *testing.T) {
 	w := httptest.NewRecorder()
 	m := &muxer{w: w}
 	desc := &description.Session{Medias: []*description.Media{test.MediaH264, test.MediaMPEG4Audio}}
-	require.NoError(t, m.initialize(desc, &stream.Reader{}))
-	require.NoError(t, m.writeHeader())
+	require.NoError(t, m.Initialize(desc, &stream.Reader{}))
+	require.NoError(t, m.WriteHeader())
 	require.True(t, w.Flushed)
 	require.Equal(t, []byte{'F', 'L', 'V', 1, 5, 0, 0, 0, 9, 0, 0, 0, 0}, w.Body.Next(13))
 	require.Equal(t, []byte{0xaf, 0, 0x12, 0x10}, readTag(t, w, 8, 0))
@@ -70,8 +70,8 @@ func TestMuxerAudioOnly(t *testing.T) {
 	w := httptest.NewRecorder()
 	m := &muxer{w: w}
 	desc := &description.Session{Medias: []*description.Media{test.MediaMPEG4Audio}}
-	require.NoError(t, m.initialize(desc, &stream.Reader{}))
-	require.NoError(t, m.writeHeader())
+	require.NoError(t, m.Initialize(desc, &stream.Reader{}))
+	require.NoError(t, m.WriteHeader())
 	require.Equal(t, byte(4), w.Body.Next(13)[4])
 	readTag(t, w, 8, 0)
 

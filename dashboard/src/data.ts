@@ -32,11 +32,12 @@ export type Status = {
   history: Point[];
   paths: Stream[] | null;
 };
-export const players = ["HTTP-FLV", "WebRTC", "HLS"];
+export const players = ["HTTP-FLV", "HTTP-fMP4", "WebRTC", "HLS"];
 export const protocol = (value: string) =>
   (
     ({
       httpFlv: "HTTP-FLV",
+      httpFmp4: "HTTP-fMP4",
       webRTC: "WebRTC",
       moq: "MoQ",
       rpiCamera: "树莓派",
@@ -76,6 +77,7 @@ export function address(
   if (type === "SRT") return base + "?streamid=read:" + path;
   const suffix: Record<string, string> = {
     "HTTP-FLV": ".flv",
+    "HTTP-fMP4": ".mp4",
     HLS: "/index.m3u8",
     WebRTC: "/",
   };
