@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bluenviron/mediamtx/internal/api"
+	"github.com/bluenviron/mediamtx/internal/asc"
 	"github.com/bluenviron/mediamtx/internal/auth"
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/confwatcher"
@@ -246,6 +247,8 @@ type Core struct {
 	pprof           *pprof.PPROF
 	recordCleaner   *recordcleaner.Cleaner
 	playbackServer  *playback.Server
+	ascStore        *asc.Store
+	ascServer       *asc.Server
 	pathManager     *pathManager
 	rtspServer      *rtsp.Server
 	rtspsServer     *rtsp.Server
@@ -757,6 +760,36 @@ func (p *Core) createResources(initial bool) error {
 		p.playbackServer = i
 	}
 
+	if p.ascStore == nil {
+		p.ascStore = &asc.Store{}
+	}
+
+	if p.conf.ASC &&
+		p.ascServer == nil {
+		i := &asc.Server{
+			Address:        p.conf.ASCAddress,
+			DumpPackets:    p.conf.DumpPackets,
+			Encryption:     p.conf.ASCEncryption,
+			ServerKey:      p.conf.ASCServerKey,
+			ServerCert:     p.conf.ASCServerCert,
+			TrustedProxies: p.conf.ASCTrustedProxies,
+			ReadTimeout:    p.conf.ReadTimeout,
+			WriteTimeout:   p.conf.WriteTimeout,
+			RTMPAddress:    p.conf.RTMPAddress,
+			RTMPSAddress:   p.conf.RTMPSAddress,
+			RTMPEncryption: p.conf.RTMPEncryption,
+			PathConfs:      p.conf.Paths,
+			AuthManager:    p.authManager,
+			Store:          p.ascStore,
+			Parent:         p,
+		}
+		err = i.Initialize()
+		if err != nil {
+			return err
+		}
+		p.ascServer = i
+	}
+
 	if p.pathManager == nil {
 		p.pathManager = &pathManager{
 			logLevel:           p.conf.LogLevel,
@@ -774,6 +807,7 @@ func (p *Core) createResources(initial bool) error {
 			authManager:        p.authManager,
 			externalCmdPool:    p.externalCmdPool,
 			metrics:            p.metrics,
+			ascStore:           p.ascStore,
 			parent:             p,
 		}
 		p.pathManager.initialize()
@@ -1247,6 +1281,24 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		p.playbackServer.ReloadPathConfs(newConf.Paths)
 	}
 
+	closeASCServer := newConf == nil ||
+		newConf.ASC != p.conf.ASC ||
+		newConf.ASCAddress != p.conf.ASCAddress ||
+		newConf.ASCEncryption != p.conf.ASCEncryption ||
+		newConf.ASCServerKey != p.conf.ASCServerKey ||
+		newConf.ASCServerCert != p.conf.ASCServerCert ||
+		!reflect.DeepEqual(newConf.ASCTrustedProxies, p.conf.ASCTrustedProxies) ||
+		newConf.RTMPAddress != p.conf.RTMPAddress ||
+		newConf.RTMPSAddress != p.conf.RTMPSAddress ||
+		newConf.RTMPEncryption != p.conf.RTMPEncryption ||
+		newConf.ReadTimeout != p.conf.ReadTimeout ||
+		newConf.WriteTimeout != p.conf.WriteTimeout ||
+		newConf.DumpPackets != p.conf.DumpPackets ||
+		closeAuthManager
+	if !closeASCServer && p.ascServer != nil && pathsChanged {
+		p.ascServer.ReloadPathConfs(newConf.Paths)
+	}
+
 	closePathManager := newConf == nil ||
 		newConf.LogLevel != p.conf.LogLevel ||
 		newConf.DumpPackets != p.conf.DumpPackets ||
@@ -1542,6 +1594,18 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 	if closePlaybackServer && p.playbackServer != nil {
 		p.playbackServer.Close()
 		p.playbackServer = nil
+	}
+
+	if closeASCServer && p.ascServer != nil {
+		p.ascServer.Close()
+		p.ascServer = nil
+	}
+
+	if (newConf == nil || !newConf.ASC) && p.ascStore != nil {
+		p.ascStore.ClearAll()
+		if newConf == nil {
+			p.ascStore = nil
+		}
 	}
 
 	if closeRecorderCleaner && p.recordCleaner != nil {

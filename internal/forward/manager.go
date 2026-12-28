@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/bluenviron/mediamtx/internal/asc"
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/defs"
 	"github.com/bluenviron/mediamtx/internal/logger"
@@ -29,6 +30,7 @@ type Manager struct {
 	PathName          string
 	Matches           []string
 	Forward           conf.Forward
+	ASCStore          *asc.Store
 	Parent            ManagerParent
 
 	mutex        sync.RWMutex
@@ -62,6 +64,7 @@ func (m *Manager) createDestHandler(pos int, conf conf.ForwardDest) *DestHandler
 		UDPMaxPayloadSize: m.UDPMaxPayloadSize,
 		PathName:          m.PathName,
 		Matches:           m.Matches,
+		ASCStore:          m.ASCStore,
 		Parent:            m,
 	}
 	handler.initialize()

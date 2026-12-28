@@ -189,3 +189,27 @@ func TestRedactLegacyICEServers(t *testing.T) {
 
 	require.Equal(t, "turn:user:pass:host:3478", servers[0])
 }
+
+func TestRedactASCForward(t *testing.T) {
+	c := conf.Conf{
+		Paths: map[string]*conf.Path{
+			"live": {
+				Forward: conf.Forward{
+					{
+						ASCURL: "https://user:secret@ingest.example.com/api/v3/GetClientConfiguration",
+						ASCKey: "live_12345_secretkey",
+					},
+				},
+			},
+		},
+	}
+
+	c2 := redactConfig(&c)
+
+	require.Equal(t,
+		"https://<redacted>:<redacted>@ingest.example.com/api/v3/GetClientConfiguration",
+		c2.Paths["live"].Forward[0].ASCURL,
+	)
+	require.Equal(t, "<redacted>", c2.Paths["live"].Forward[0].ASCKey)
+	require.Equal(t, "live_12345_secretkey", c.Paths["live"].Forward[0].ASCKey)
+}

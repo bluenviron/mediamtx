@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/bluenviron/mediamtx/internal/asc"
 	"github.com/bluenviron/mediamtx/internal/auth"
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/defs"
@@ -99,6 +100,7 @@ type pathManager struct {
 	authManager        pathManagerAuthManager
 	externalCmdPool    *externalcmd.Pool
 	metrics            *metrics.Metrics
+	ascStore           *asc.Store
 	parent             pathManagerParent
 
 	ctx       context.Context
@@ -533,6 +535,7 @@ func (pm *pathManager) createPath(
 		matches:            matches,
 		wg:                 &pm.wg,
 		externalCmdPool:    pm.externalCmdPool,
+		ascStore:           pm.ascStore,
 		parent:             pm,
 	}
 	pa.initialize()

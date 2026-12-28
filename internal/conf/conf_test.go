@@ -2153,3 +2153,73 @@ func TestConfFixedWidthEnvOverrides(t *testing.T) {
 	require.Equal(t, uint64(math.MaxUint32), cfg.SRTLossMaxTTL)
 	require.Equal(t, []uint64{65534, 65535}, cfg.Paths["cam"].RTSPUDPSourcePortRange)
 }
+
+func TestConfASCValidation(t *testing.T) {
+	for _, ca := range []struct {
+		name    string
+		yaml    string
+		wantErr string
+	}{
+		{
+			name: "valid asc server and forward dests",
+			yaml: "rtmp: true\n" +
+				"asc: true\n" +
+				"ascAddress: :9995\n" +
+				"paths:\n" +
+				"  live:\n" +
+				"    forward:\n" +
+				"      - ascURL: https://ingest.twitch.tv/api/v3/GetClientConfiguration\n" +
+				"      - ascURL: https://ingest.twitch.tv/api/v3/GetClientConfiguration\n" +
+				"        ascKey: live_secret\n",
+		},
+		{
+			name: "asc without rtmp",
+			yaml: "rtmp: false\n" +
+				"asc: true\n",
+			wantErr: "'rtmp' must be enabled when asc is enabled",
+		},
+		{
+			name: "asc with empty address",
+			yaml: "rtmp: true\n" +
+				"asc: true\n" +
+				"ascAddress: \"\"\n",
+			wantErr: "'ascAddress' must be set when asc is enabled",
+		},
+		{
+			name: "dest and ascURL together",
+			yaml: "paths:\n" +
+				"  live:\n" +
+				"    forward:\n" +
+				"      - dest: rtmp://example.com/app#k\n" +
+				"        ascURL: https://ingest.twitch.tv/api/v3/GetClientConfiguration\n",
+			wantErr: "'dest' and 'ascURL' cannot be set together",
+		},
+		{
+			name: "ascKey without ascURL",
+			yaml: "paths:\n" +
+				"  live:\n" +
+				"    forward:\n" +
+				"      - dest: rtmp://example.com/app#k\n" +
+				"        ascKey: live_secret\n",
+			wantErr: "'ascKey' requires 'ascURL'",
+		},
+		{
+			name: "unsupported scheme in ascURL",
+			yaml: "paths:\n" +
+				"  live:\n" +
+				"    forward:\n" +
+				"      - ascURL: rtmp://example.com/app\n",
+			wantErr: "unsupported scheme in ascURL",
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			tmpf := createTempFile(t, []byte(ca.yaml))
+			_, _, err := conf.Load(tmpf, nil, nil)
+			if ca.wantErr != "" {
+				require.ErrorContains(t, err, ca.wantErr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}

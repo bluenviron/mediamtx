@@ -2,18 +2,23 @@ package forward_test
 
 import (
 	"fmt"
+	"net"
 	"testing"
 	"time"
 
+	"github.com/bluenviron/gortmplib"
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bluenviron/mediamtx/internal/asc"
 	"github.com/bluenviron/mediamtx/internal/conf"
+	"github.com/bluenviron/mediamtx/internal/defs"
 	"github.com/bluenviron/mediamtx/internal/forward"
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/stream"
 	"github.com/bluenviron/mediamtx/internal/test"
+	"github.com/bluenviron/mediamtx/internal/unit"
 )
 
 type forwardLogEntry struct {
@@ -263,5 +268,146 @@ func TestForwardDestinationLog(t *testing.T) {
 				t.Fatal("forward destination did not log at Info level")
 			}
 		})
+	}
+}
+
+func startLocalRTMPReceiver(t *testing.T) (string, <-chan string) {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	done := make(chan struct{})
+	t.Cleanup(func() {
+		close(done)
+		ln.Close()
+	})
+
+	connectedPaths := make(chan string, 8)
+	go func() {
+		for {
+			nconn, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				sc := &gortmplib.ServerConn{RW: c}
+				if err := sc.Initialize(); err != nil {
+					return
+				}
+				if err := sc.AcceptConn(); err != nil {
+					return
+				}
+				if err := sc.AcceptAction(); err != nil {
+					return
+				}
+				connectedPaths <- sc.URL.RequestURI()
+				r := &gortmplib.Reader{Conn: sc}
+				if err := r.Initialize(); err != nil {
+					return
+				}
+				for {
+					if err := r.Read(); err != nil {
+						return
+					}
+				}
+			}(nconn)
+		}
+	}()
+
+	return "rtmp://" + ln.Addr().String(), connectedPaths
+}
+
+func TestForwardASCDestLifecycleAndSupersede(t *testing.T) {
+	media := &description.Media{
+		Type:    description.MediaTypeVideo,
+		Formats: []format.Format{test.FormatH264},
+	}
+	strm := &stream.Stream{
+		OrigDesc:          &description.Session{Medias: []*description.Media{media}},
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1462,
+		Parent:            test.NilLogger,
+	}
+	require.NoError(t, strm.Initialize())
+	defer strm.Close()
+
+	sub := &stream.SubStream{Stream: strm}
+	require.NoError(t, sub.Initialize())
+
+	store := &asc.Store{}
+	destConf := conf.ForwardDest{ASCURL: "https://example.com/asc"}
+
+	m := &forward.Manager{
+		PathName:     "live",
+		Forward:      conf.Forward{destConf},
+		ASCStore:     store,
+		ReadTimeout:  conf.Duration(2 * time.Second),
+		WriteTimeout: conf.Duration(2 * time.Second),
+		Parent:       test.NilLogger,
+	}
+	m.Initialize()
+	m.Start(strm)
+	defer m.Stop()
+
+	// Without an ASC handshake, state must stay idle (no error spam)
+	time.Sleep(150 * time.Millisecond)
+	items := m.APIList().Items
+	require.Len(t, items, 1)
+	require.Equal(t, defs.APIForwardDestStateIdle, items[0].State)
+	require.Empty(t, items[0].LastError)
+
+	// Pump periodic IDR frames so gortmplib.Reader finishes analyzing cleanly
+	pumpStop := make(chan struct{})
+	pumpDone := make(chan struct{})
+	go func() {
+		defer close(pumpDone)
+		ticker := time.NewTicker(40 * time.Millisecond)
+		defer ticker.Stop()
+		var pts int64
+		for {
+			select {
+			case <-ticker.C:
+				sub.WriteUnit(media, test.FormatH264, &unit.Unit{
+					PTS:     pts,
+					Payload: unit.PayloadH264{{5, 2, 3, 4}},
+				})
+				pts += 3600
+			case <-pumpStop:
+				return
+			}
+		}
+	}()
+	defer func() {
+		close(pumpStop)
+		<-pumpDone
+	}()
+
+	srv1, paths1 := startLocalRTMPReceiver(t)
+	srv2, paths2 := startLocalRTMPReceiver(t)
+
+	// First ASC handshake wakes the handler and connects to srv1
+	store.ReplacePath("live", map[conf.ForwardDest]asc.ResolvedDest{
+		destConf: {URL: srv1 + "/app#tok1?clientConfigId=cfg1", ConfigID: "cfg1"},
+	}, time.Minute)
+
+	select {
+	case reqURI := <-paths1:
+		require.Equal(t, "/app/tok1?clientConfigId=cfg1", reqURI)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first ASC forward connection")
+	}
+
+	// Second ASC handshake supersedes srv1 and switches immediately to srv2
+	store.ReplacePath("live", map[conf.ForwardDest]asc.ResolvedDest{
+		destConf: {URL: srv2 + "/app#tok2?clientConfigId=cfg2", ConfigID: "cfg2"},
+	}, time.Minute)
+
+	select {
+	case reqURI := <-paths2:
+		require.Equal(t, "/app/tok2?clientConfigId=cfg2", reqURI)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for superseded ASC forward connection")
 	}
 }

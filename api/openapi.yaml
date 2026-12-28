@@ -369,6 +369,20 @@ components:
           type: array
           items:
             type: string
+        asc:
+          type: boolean
+        ascAddress:
+          type: string
+        ascEncryption:
+          type: boolean
+        ascServerCert:
+          type: string
+        ascServerKey:
+          type: string
+        ascTrustedProxies:
+          type: array
+          items:
+            type: string
         authHTTPAddress:
           type: string
         authHTTPExclude:
@@ -1475,6 +1489,10 @@ components:
     PathConfForwardDest:
       type: object
       properties:
+        ascKey:
+          type: string
+        ascURL:
+          type: string
         dest:
           type: string
         destFingerprint:

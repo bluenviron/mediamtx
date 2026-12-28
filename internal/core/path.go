@@ -13,6 +13,7 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/google/uuid"
 
+	"github.com/bluenviron/mediamtx/internal/asc"
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/defs"
 	"github.com/bluenviron/mediamtx/internal/externalcmd"
@@ -127,6 +128,7 @@ type path struct {
 	matches            []string
 	wg                 *sync.WaitGroup
 	externalCmdPool    *externalcmd.Pool
+	ascStore           *asc.Store
 	parent             pathParent
 
 	// accessed by pathManager only
@@ -204,6 +206,7 @@ func (pa *path) initialize() {
 		PathName:          pa.name,
 		Matches:           pa.matches,
 		Forward:           pa.conf.Forward,
+		ASCStore:          pa.ascStore,
 		Parent:            pa,
 	}
 	pa.forwardManager.Initialize()
