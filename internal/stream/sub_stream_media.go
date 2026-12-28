@@ -6,9 +6,10 @@ import (
 )
 
 type subStreamMedia struct {
-	inMedia       *description.Media
-	streamMedia   *streamMedia
-	useRTPPackets bool
+	inMedia          *description.Media
+	streamMedia      *streamMedia
+	useRTPPackets    bool
+	skipInboundBytes bool
 
 	formats map[format.Format]*subStreamFormat
 }
@@ -20,9 +21,10 @@ func (ssm *subStreamMedia) initialize() error {
 		origFormat := ssm.streamMedia.origMedia.Formats[i]
 
 		ssf := &subStreamFormat{
-			inFormat:      inFormat,
-			streamFormat:  ssm.streamMedia.formats[origFormat],
-			useRTPPackets: ssm.useRTPPackets,
+			inFormat:         inFormat,
+			streamFormat:     ssm.streamMedia.formats[origFormat],
+			useRTPPackets:    ssm.useRTPPackets,
+			skipInboundBytes: ssm.skipInboundBytes,
 		}
 		err := ssf.initialize()
 		if err != nil {

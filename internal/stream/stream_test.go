@@ -172,6 +172,65 @@ func TestStreamSkipOutboundBytes(t *testing.T) {
 	require.Equal(t, uint64(0), strm.OutboundBytes())
 }
 
+func TestStreamAlwaysAvailableOfflineInboundBytes(t *testing.T) {
+	strm := &stream.Stream{
+		AlwaysAvailable:       true,
+		AlwaysAvailableTracks: []conf.AlwaysAvailableTrack{{Codec: conf.CodecH264}},
+		WriteQueueSize:        512,
+		UDPMaxPayloadSize:     1462,
+		ReplaceNTP:            true,
+		Parent:                test.NilLogger,
+	}
+	err := strm.Initialize()
+	require.NoError(t, err)
+	defer strm.Close()
+
+	media := strm.OrigDesc.Medias[0]
+	recv := make(chan struct{}, 1)
+
+	r := &stream.Reader{Parent: test.NilLogger}
+	r.OnData(media, media.Formats[0], func(u *unit.Unit) error {
+		if !u.NilPayload() {
+			select {
+			case recv <- struct{}{}:
+			default:
+			}
+		}
+		return nil
+	})
+	strm.AddReader(r)
+	defer strm.RemoveReader(r)
+
+	<-recv
+	<-recv
+
+	require.Equal(t, uint64(0), strm.InboundBytes())
+	require.NotEqual(t, uint64(0), strm.OutboundBytes())
+
+	desc := &description.Session{
+		Medias: []*description.Media{{
+			Type:    description.MediaTypeVideo,
+			Formats: []format.Format{&format.H264{PayloadTyp: 96, PacketizationMode: 1}},
+		}},
+	}
+
+	subStream := &stream.SubStream{
+		Stream: strm,
+		InDesc: desc,
+	}
+	err = subStream.Initialize()
+	require.NoError(t, err)
+
+	require.Equal(t, uint64(0), strm.InboundBytes())
+
+	subStream.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0], &unit.Unit{
+		PTS:     90000,
+		Payload: unit.PayloadH264{{5, 1}},
+	})
+
+	require.NotEqual(t, uint64(0), strm.InboundBytes())
+}
+
 func TestStreamResizeOversizedRTPPackets(t *testing.T) {
 	desc := &description.Session{Medias: []*description.Media{
 		{
@@ -510,9 +569,17 @@ func TestStreamAlwaysAvailableAbsoluteTimestamps(t *testing.T) {
 	require.NoError(t, err)
 	defer strm.Close()
 
-	require.Eventually(t, func() bool {
-		return strm.InboundBytes() > 0
-	}, time.Second, 10*time.Millisecond)
+	offline := &stream.Reader{Parent: test.NilLogger}
+	ready := make(chan struct{})
+	signalReady := sync.OnceFunc(func() { close(ready) })
+	offline.OnData(strm.OrigDesc.Medias[0], strm.OrigDesc.Medias[0].Formats[0], func(*unit.Unit) error {
+		signalReady()
+		return nil
+	})
+	strm.AddReader(offline)
+	defer strm.RemoveReader(offline)
+
+	<-ready
 
 	desc := &description.Session{
 		Medias: []*description.Media{
