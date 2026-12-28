@@ -1,0 +1,21 @@
+# The demo creates and removes gb/<device>/<channel> paths through the Control API.
+api: true
+apiAddress: 127.0.0.1:9997
+
+rtsp: true
+rtspAddress: 127.0.0.1:8554
+rtspTransports: [tcp]
+httpFLV: true
+httpFLVAddress: 127.0.0.1:8080
+httpFMP4: true
+httpFMP4Address: 127.0.0.1:8081
+hls: true
+hlsAddress: 127.0.0.1:8888
+rtmp: false
+webrtc: false
+srt: false
+moq: false
+
+pathDefaults:
+  gb28181Multiplex: true
+paths: {}

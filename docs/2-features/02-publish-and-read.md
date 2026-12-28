@@ -22,6 +22,8 @@ These are the protocols that are currently supported and their capabilities (pub
 
 - RTP ([publish from a server](../3-publish/13-rtp.md)): a packet format used for IP streaming. _MediaMTX_ is capable of pulling RTP streams from an IP address.
 
+- [GB/T 28181](../3-publish/23-gb28181.md) cameras and platforms can send MPEG-PS over RTP with UDP or TCP. An external service handles SIP signaling.
+
 We also provide instructions for ingesting streams from some devices:
 
 - [Raspberry Pi Cameras](../3-publish/14-raspberry-pi-cameras.md)

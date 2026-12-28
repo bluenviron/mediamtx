@@ -19,6 +19,16 @@ type APIStaticSourceTypeSpecific interface {
 	apiStaticSourceTypeSpecific()
 }
 
+// APIStaticSourceTypeSpecificGB28181 contains the bound media socket address.
+type APIStaticSourceTypeSpecificGB28181 struct {
+	LocalAddr string  `json:"localAddr"`
+	Multiplex bool    `json:"multiplex"`
+	SSRC      *uint32 `json:"ssrc"`
+	Transport string  `json:"transport"`
+}
+
+func (*APIStaticSourceTypeSpecificGB28181) apiStaticSourceTypeSpecific() {}
+
 // APIStaticSourceTypeSpecificRTMP contains type-specific state of RTMP static sources.
 type APIStaticSourceTypeSpecificRTMP struct {
 	RemoteAddr    string `json:"remoteAddr"`

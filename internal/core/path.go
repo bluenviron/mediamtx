@@ -22,6 +22,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/recorder"
 	"github.com/bluenviron/mediamtx/internal/staticsources"
+	"github.com/bluenviron/mediamtx/internal/staticsources/gb28181"
 	"github.com/bluenviron/mediamtx/internal/stream"
 )
 
@@ -111,6 +112,7 @@ type pathAPIStaticSourcesGetReq struct {
 
 type path struct {
 	parentCtx          context.Context
+	gbPool             *gb28181.Pool
 	logLevel           conf.LogLevel
 	dumpPackets        bool
 	rtspAddress        string
@@ -236,7 +238,7 @@ func (pa *path) isAvailable() bool {
 }
 
 func (pa *path) isOnline() bool {
-	return pa.onOfflineHook != nil || (pa.source != nil && !pa.conf.AlwaysAvailable)
+	return pa.isAvailable() && (!pa.conf.AlwaysAvailable || pa.onOfflineHook != nil)
 }
 
 func (pa *path) run() {
@@ -255,6 +257,7 @@ func (pa *path) run() {
 	} else if pa.conf.HasStaticSource() {
 		pa.source = &staticsources.Handler{
 			Conf:               pa.conf,
+			GB28181Pool:        pa.gbPool,
 			LogLevel:           pa.logLevel,
 			DumpPackets:        pa.dumpPackets,
 			ReadTimeout:        pa.readTimeout,

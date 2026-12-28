@@ -1540,6 +1540,17 @@ func TestPathDefaultsValidation(t *testing.T) {
 			"pathDefaults: 'rtspUDPSourcePortRange' must contain exactly two ports",
 		},
 		{
+			"GB28181 shared source without SSRC",
+			"paths:\n  camera:\n    source: udp+gb28181://127.0.0.1:30000\n    gb28181Multiplex: true\n",
+			"'gb28181Multiplex' requires a UDP or passive TCP source with an explicit SSRC",
+		},
+		{
+			"GB28181 shared source with active TCP",
+			"pathDefaults:\n  gb28181Multiplex: true\npaths:\n  camera:\n" +
+				"    source: tcp+gb28181://127.0.0.1:30000?mode=active&ssrc=1\n",
+			"'gb28181Multiplex' requires a UDP or passive TCP source with an explicit SSRC",
+		},
+		{
 			"missing UDP source port",
 			"pathDefaults:\n  source: udp+rtp://localhost\n",
 			"pathDefaults: 'source': missing port",

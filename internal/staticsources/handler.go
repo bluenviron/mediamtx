@@ -13,6 +13,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/defs"
 	"github.com/bluenviron/mediamtx/internal/logger"
+	ssgb28181 "github.com/bluenviron/mediamtx/internal/staticsources/gb28181"
 	sshls "github.com/bluenviron/mediamtx/internal/staticsources/hls"
 	ssmoq "github.com/bluenviron/mediamtx/internal/staticsources/moq"
 	ssmpegts "github.com/bluenviron/mediamtx/internal/staticsources/mpegts"
@@ -79,6 +80,7 @@ type Handler struct {
 	SupportsIPv6       bool
 	Matches            []string
 	PathManager        handlerPathManager
+	GB28181Pool        *ssgb28181.Pool
 	Parent             handlerParent
 
 	ctx       context.Context
@@ -92,8 +94,9 @@ type Handler struct {
 	lastError string
 
 	// in
-	chReloadConf       chan *conf.Path
-	chInstanceSetReady chan defs.PathSourceStaticSetReadyReq
+	chReloadConf          chan *conf.Path
+	chInstanceSetReady    chan defs.PathSourceStaticSetReadyReq
+	chInstanceSetNotReady chan struct{}
 
 	// out
 	done chan struct{}
@@ -103,6 +106,7 @@ type Handler struct {
 func (s *Handler) Initialize() {
 	s.chReloadConf = make(chan *conf.Path)
 	s.chInstanceSetReady = make(chan defs.PathSourceStaticSetReadyReq)
+	s.chInstanceSetNotReady = make(chan struct{})
 	s.created = time.Now()
 	s.state = defs.APIStaticSourceStateIdle
 
@@ -176,6 +180,16 @@ func (s *Handler) Initialize() {
 			UDPWriteBufferSize: s.UDPWriteBufferSize,
 			SupportsIPv6:       s.SupportsIPv6,
 			Parent:             s,
+		}
+
+	case strings.HasPrefix(s.Conf.Source, "udp+gb28181://") ||
+		strings.HasPrefix(s.Conf.Source, "tcp+gb28181://"):
+		s.instance = &ssgb28181.Source{
+			Pool:              s.GB28181Pool,
+			DumpPackets:       s.DumpPackets,
+			ReadTimeout:       s.ReadTimeout,
+			UDPReadBufferSize: s.UDPReadBufferSize,
+			Parent:            s,
 		}
 
 	case strings.HasPrefix(s.Conf.Source, "udp+rtp://") ||
@@ -318,6 +332,12 @@ func (s *Handler) run() {
 			}
 			req.Res <- res
 
+		case <-s.chInstanceSetNotReady:
+			if state == runStateReady {
+				s.Parent.StaticSourceHandlerSetNotReady(s.ctx)
+				state = runStateStarting
+			}
+
 		case newConf := <-s.chReloadConf:
 			s.Conf = newConf
 			if state != runStateRecreating {
@@ -391,6 +411,14 @@ func (s *Handler) SetReady(req defs.PathSourceStaticSetReadyReq) defs.PathSource
 
 	case <-s.ctx.Done():
 		return defs.PathSourceStaticSetReadyRes{Err: fmt.Errorf("terminated")}
+	}
+}
+
+// SetNotReady ends a session while keeping the source listener open.
+func (s *Handler) SetNotReady() {
+	select {
+	case s.chInstanceSetNotReady <- struct{}{}:
+	case <-s.ctx.Done():
 	}
 }
 

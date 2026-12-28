@@ -17,6 +17,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/metrics"
 	"github.com/bluenviron/mediamtx/internal/servers/hls"
+	"github.com/bluenviron/mediamtx/internal/staticsources/gb28181"
 )
 
 func pathConfCanBeUpdated(oldPathConf *conf.Path, newPathConf *conf.Path) bool {
@@ -106,6 +107,7 @@ type pathManager struct {
 	wg        sync.WaitGroup
 	hlsServer *hls.Server
 	paths     map[string]*path
+	gbPool    gb28181.Pool
 
 	// in
 	chReloadConf          chan map[string]*conf.Path
@@ -517,6 +519,7 @@ func (pm *pathManager) createPath(
 ) {
 	pa := &path{
 		parentCtx:          pm.ctx,
+		gbPool:             &pm.gbPool,
 		logLevel:           pm.logLevel,
 		dumpPackets:        pm.dumpPackets,
 		rtspAddress:        pm.rtspAddress,

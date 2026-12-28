@@ -23,6 +23,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/conf/env"
 	"github.com/bluenviron/mediamtx/internal/conf/yamlwrapper"
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/protocols/gb28181"
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 )
 
@@ -1285,11 +1286,27 @@ func (conf *Conf) validate(l logger.Writer) error {
 	}
 
 	digest := rtspDigestEnabled(conf)
+	gbRoutes := make(map[gb28181.ListenerKey]map[uint32]string)
 
 	for _, name := range pathNames {
-		err := conf.Paths[name].validate(conf, name, digest, l)
-		if err != nil {
+		path := conf.Paths[name]
+		if err := path.validate(conf, name, digest, l); err != nil {
 			return err
+		}
+		if path.GB28181Multiplex && path.Regexp == nil &&
+			(strings.HasPrefix(path.Source, "udp+gb28181://") || strings.HasPrefix(path.Source, "tcp+gb28181://")) {
+			u, err := gb28181.ParseURL(path.Source)
+			if err != nil {
+				return err
+			}
+			key := u.ListenerKey()
+			if gbRoutes[key] == nil {
+				gbRoutes[key] = make(map[uint32]string)
+			}
+			if prev, exists := gbRoutes[key][*u.SSRC]; exists {
+				return fmt.Errorf("duplicate GB28181 SSRC %d on %s in paths '%s' and '%s'", *u.SSRC, u.Address, prev, name)
+			}
+			gbRoutes[key][*u.SSRC] = name
 		}
 	}
 
