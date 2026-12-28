@@ -413,6 +413,17 @@ components:
           deprecated: true
           items:
             $ref: "#/components/schemas/RTSPAuthMethod"
+        dashboard:
+          type: boolean
+          description: Dashboard
+        dashboardAddress:
+          type: string
+        dashboardEncryption:
+          type: boolean
+        dashboardServerCert:
+          type: string
+        dashboardServerKey:
+          type: string
         dumpPackets:
           type: boolean
         encryption:

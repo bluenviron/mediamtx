@@ -96,7 +96,8 @@ func stripPrefix(r *http.Request, prefix string) *http.Request {
 	return r
 }
 
-func mount(prefix string, handler http.Handler) http.Handler {
+// Mount serves a handler under a prefix and rewrites its redirects.
+func Mount(prefix string, handler http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mounted := stripPrefix(r, prefix)
 		if mounted == nil {
@@ -161,17 +162,17 @@ type Server struct {
 // Initialize initializes the UI server.
 func (s *Server) Initialize() error {
 	s.routes = map[string]http.Handler{
-		"api":      mount("/api", s.API.HTTPHandler()),
-		"playback": mount("/playback", s.Playback.HTTPHandler()),
-		"pprof":    mount("/pprof", s.PPROF.HTTPHandler()),
+		"api":      Mount("/api", s.API.HTTPHandler()),
+		"playback": Mount("/playback", s.Playback.HTTPHandler()),
+		"pprof":    Mount("/pprof", s.PPROF.HTTPHandler()),
 	}
 
 	if s.HLS != nil {
-		s.routes["hls"] = mount("/hls", s.HLS.HTTPHandler())
+		s.routes["hls"] = Mount("/hls", s.HLS.HTTPHandler())
 	}
 
 	if s.WebRTC != nil {
-		s.routes["webrtc"] = mount("/webrtc", s.WebRTC.HTTPHandler())
+		s.routes["webrtc"] = Mount("/webrtc", s.WebRTC.HTTPHandler())
 	}
 
 	if s.MoQ != nil {
@@ -189,7 +190,7 @@ func (s *Server) Initialize() error {
 			return err
 		}
 
-		s.routes["moq"] = mount("/moq", s.MoQ.HTTPHandlerForWebTransport(s.http3Server))
+		s.routes["moq"] = Mount("/moq", s.MoQ.HTTPHandlerForWebTransport(s.http3Server))
 	}
 
 	s.assets = embeddedAssets()

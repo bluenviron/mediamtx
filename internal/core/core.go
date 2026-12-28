@@ -26,6 +26,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/auth"
 	"github.com/bluenviron/mediamtx/internal/conf"
 	"github.com/bluenviron/mediamtx/internal/confwatcher"
+	"github.com/bluenviron/mediamtx/internal/dashboard"
 	"github.com/bluenviron/mediamtx/internal/externalcmd"
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/metrics"
@@ -258,6 +259,7 @@ type Core struct {
 	srtServer       *srt.Server
 	moqServer       *moq.Server
 	api             *api.API
+	dashboard       *dashboard.Server
 	ui              *ui.Server
 	confWatcher     *confwatcher.ConfWatcher
 
@@ -1110,6 +1112,24 @@ func (p *Core) createResources(initial bool) error {
 		p.api = i
 	}
 
+	if p.conf.Dashboard && p.dashboard == nil {
+		i := &dashboard.Server{
+			Conf:        p.conf,
+			Version:     string(version),
+			Started:     started,
+			AuthManager: p.authManager,
+			PathManager: p.pathManager,
+			HTTPFLV:     p.httpFLVServer,
+			HLS:         p.hlsServer,
+			WebRTC:      p.webRTCServer,
+			Parent:      p,
+		}
+		if err = i.Initialize(); err != nil {
+			return err
+		}
+		p.dashboard = i
+	}
+
 	if p.conf.UI && p.ui == nil {
 		i := &ui.Server{
 			Address:            p.conf.UIAddress,
@@ -1487,6 +1507,15 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		closeSRTServer ||
 		closeMoQServer
 
+	closeDashboard := newConf == nil ||
+		newConf.Dashboard != p.conf.Dashboard ||
+		newConf.DashboardAddress != p.conf.DashboardAddress ||
+		newConf.DashboardEncryption != p.conf.DashboardEncryption ||
+		newConf.DashboardServerKey != p.conf.DashboardServerKey ||
+		newConf.DashboardServerCert != p.conf.DashboardServerCert ||
+		closePathManager || closeHTTPFLVServer || closeHLSServer || closeWebRTCServer ||
+		closeRTSPServer || closeRTSPSServer || closeRTMPServer || closeRTMPSServer || closeSRTServer
+
 	closeUI := newConf == nil ||
 		newConf.UI != p.conf.UI ||
 		newConf.UIAddress != p.conf.UIAddress ||
@@ -1513,6 +1542,11 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 	if newConf == nil && p.confWatcher != nil {
 		p.confWatcher.Close()
 		p.confWatcher = nil
+	}
+
+	if closeDashboard && p.dashboard != nil {
+		p.dashboard.Close()
+		p.dashboard = nil
 	}
 
 	if closeUI && p.ui != nil {

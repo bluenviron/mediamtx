@@ -27,7 +27,7 @@ _MediaMTX_ is a ready-to-use and zero-dependency live media server and media pro
 
 ## HTTP-FLV playback in this fork
 
-Build this fork from source with the Go version specified in [go.mod](go.mod). HTTP-FLV is disabled by default and runs independently of HLS and RTMP.
+Build this fork from source with the Go version specified in [go.mod](go.mod), Node.js 22.12+ and npm. The frontend is compiled during `go generate` and embedded in the binary. Running MediaMTX does not require Node.js. HTTP-FLV is disabled by default and runs independently of HLS and RTMP.
 
 ```sh
 go generate ./...
@@ -58,9 +58,28 @@ ffplay http://127.0.0.1:8080/live/cam.flv
 - The listener uses the existing `read` permission, HTTP Basic or Bearer credentials, and `runOnRead` / `runOnUnread` hooks. External authentication receives protocol `httpflv`. Path readers appear as `httpFlvConn`.
 - For remote access, set `httpFLVAddress` to the desired interface (`:8080` listens on all interfaces). Configure read permissions and HTTPS with `httpFLVEncryption`, `httpFLVServerCert` and `httpFLVServerKey`. Set `httpFLVAllowOrigins` for browser clients and `httpFLVTrustedProxies` for trusted reverse proxies. Disable proxy response buffering for live playback.
 
-### Syncing with upstream MediaMTX
+## Dashboard in this fork
 
-Rebuild this fork after syncing. The built-in `--upgrade` command targets official binaries, which lack this extension.
+After building as above, start the server and open [http://127.0.0.1:8088](http://127.0.0.1:8088). The dashboard is disabled by default and runs independently of the upstream Web UI and Control API.
+
+```sh
+MTX_DASHBOARD=true MTX_HTTPFLV=true MTX_HTTPFLVADDRESS=127.0.0.1:8080 ./tmp/mediamtx mediamtx.yml
+```
+
+For persistent settings, set `dashboard: true` in [mediamtx.yml](mediamtx.yml). The default `dashboardAddress` is `127.0.0.1:8088`.
+
+- **Overview** shows online streams, readers, uptime, CPU (100% per core), Go heap and goroutines. The page refreshes every three seconds. Bandwidth is estimated from path byte counters. Up to 15 minutes of samples are kept in memory while the dashboard is open. Sampling starts over after 10 seconds without requests.
+- **Streams** lets you search paths, inspect codecs and copy playback URLs. URLs use the browser hostname and configured listener ports. Adjust them for proxies or port mappings.
+- **Preview** plays one or four available streams with HTTP-FLV, WebRTC or HLS. Enable the desired protocols in MediaMTX. Browser codec support varies. Previews count as readers.
+- **Connections** lists publisher and reader IDs by path and protocol. The dashboard has no configuration or disconnect controls.
+
+Access requires the `api` permission. Preview additionally requires `read` on the selected path. The default configuration grants anonymous API access from loopback. Before sharing the dashboard or putting it behind a local reverse proxy, remove that anonymous grant and restrict access to trusted users. The dashboard uses the direct peer address for authentication. For HTTPS, set `dashboardEncryption: true`, `dashboardServerCert` and `dashboardServerKey`.
+
+To rebuild just the frontend, run `go generate ./internal/dashboard` followed by `go build -o ./tmp/mediamtx .`.
+
+## Syncing with upstream MediaMTX
+
+Rebuild this fork after syncing. The built-in `--upgrade` command targets official binaries, which lack these extensions.
 
 Start on a clean fork branch with your local changes committed. The [sync script](scripts/sync-upstream.sh) adds the official `bluenviron/mediamtx` remote as `upstream` if missing, fetches its `main` branch without tags, and prepares a local merge for review. It leaves `origin` and the fork's commit history intact and never pushes.
 
@@ -76,7 +95,8 @@ If already up to date, there is nothing to commit. Otherwise, resolve any confli
 git diff --cached --stat
 go generate ./...
 go test ./internal/servers/httpflv ./internal/conf ./internal/auth
-go test ./internal/core -run '^TestHTTPFLV$'
+go test ./internal/dashboard
+go test ./internal/core -run '^Test(HTTPFLV|Dashboard)$'
 go run ./internal/apidocsgen --check
 git commit --no-edit
 git push origin main
