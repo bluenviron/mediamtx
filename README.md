@@ -117,9 +117,49 @@ For persistent settings, set `dashboard: true` in [mediamtx.yml](mediamtx.yml). 
 - **Overview** shows online streams, readers, uptime, CPU (100% per core), Go heap and goroutines. The page refreshes every three seconds. Bandwidth is estimated from path byte counters. Up to 15 minutes of samples are kept in memory while the dashboard is open. Sampling starts over after 10 seconds without requests.
 - **Streams** lets you search paths, inspect codecs and copy playback URLs. URLs use the browser hostname and configured listener ports. Adjust them for proxies or port mappings.
 - **Preview** plays one or four available streams with HTTP-FLV, HTTP-fMP4, WebRTC or HLS. Enable the desired protocols in MediaMTX. Browser codec support varies. Previews count as readers.
-- **Connections** lists publisher and reader IDs by path and protocol. The dashboard has no configuration or disconnect controls.
+- **Connections** lists publisher and reader IDs by path and protocol.
+- **Configuration** (`配置管理`) shows the active YAML file and the effective running configuration. Editing is disabled by default.
 
 Access requires the `api` permission. Preview additionally requires `read` on the selected path. The default configuration grants anonymous API access from loopback. Before sharing the dashboard or putting it behind a local reverse proxy, remove that anonymous grant and restrict access to trusted users. The dashboard uses the direct peer address for authentication. For HTTPS, set `dashboardEncryption: true`, `dashboardServerCert` and `dashboardServerKey`.
+
+### Editing configuration from the dashboard
+
+Open [Configuration](http://127.0.0.1:8088/#config) to inspect the settings. **Form** (`表单`) and **YAML** share one draft. The form covers common settings, protocol listeners including HTTP-FLV, HTTP-fMP4 and unified HTTP, paths, recording and authentication. **Running** (`运行中`) includes defaults and environment overrides. The page lists override names and warns if the file and running settings differ.
+
+**Only grant editing to trusted server administrators.** A configuration can change credentials, expose network services and run shell hooks with the server's privileges. Keep the dashboard on loopback or use HTTPS with restricted access. The upstream Control API remains a separate privileged interface.
+
+To enable editing, set these keys in the file passed to MediaMTX and replace the default loopback `any` administrator entry in `authInternalUsers` with a named user. Keep any required streaming users and permissions. Replace the example password before starting the server.
+
+```yaml
+dashboard: true
+dashboardAddress: 127.0.0.1:8088
+dashboardConfigWrite: true
+dashboardConfigBackup: true
+
+authInternalUsers:
+  - user: admin
+    pass: "REPLACE-WITH-A-STRONG-PASSWORD"
+    ips: ["127.0.0.1", "::1"]
+    permissions:
+      - action: api
+      - action: dashboardConfig
+      - action: read
+```
+
+Both `api` and `dashboardConfig` are required for writes. Internal authentication requires a named user with a password. Remove overlapping anonymous `api` grants so the browser prompts for credentials. External authentication must explicitly allow the new action. The dashboard does not require the Control API listener.
+
+| Action | Effect |
+| --- | --- |
+| 校验 | Checks the draft with the server's configuration loader, including environment overrides. No listeners change. |
+| 仅应用 | Reloads the complete draft in memory. Restarting or reloading from disk replaces temporary changes. |
+| 保存并应用 | Reloads and atomically replaces the file. The server checks for stale versions and attempts to roll back on reload or write failure. |
+| 备份 → 恢复配置 | Validates the selected backup, shows a diff and applies it to both disk and memory. |
+
+Review the diff before confirming. Applying a full file replaces temporary Control API changes. Listener and path changes can disconnect clients. Authentication changes can require a new login. Edit the dashboard's own listener and TLS settings directly on the server.
+
+- The editor masks known credential fields, credential-bearing URLs and hook commands. Keep `<redacted>` in its original location to retain a value. New values are visible in the draft. Avoid storing secrets in comments, which administrators can read. Ordinary viewers receive a normalized file without comments.
+- Saving requires a writable parent directory and a regular, unencrypted YAML file up to 2 MiB. For containers, mount the directory to allow atomic replacement. If the file is unavailable, symlinked or uses unsupported YAML such as aliases or multiline secrets, only the running configuration is shown.
+- Backups are enabled by default. The last 10 file versions are kept in `<config-file>.backups/`. Replacements and backups are created with owner-only permissions on Unix. Backups contain the original secrets. Protect the directory and exclude it from source control.
 
 To rebuild just the frontend, run `go generate ./internal/dashboard` followed by `go build -o ./tmp/mediamtx .`.
 
@@ -142,7 +182,7 @@ git diff --cached --stat
 go generate ./...
 go test ./internal/servers/httpflv ./internal/servers/httpfmp4 ./internal/conf ./internal/auth
 go test ./internal/dashboard
-go test ./internal/core -run '^Test(HTTPFLV|HTTPFMP4|Dashboard)$'
+go test ./internal/core -run '^Test(HTTPFLV|HTTPFMP4|Dashboard|DashboardConfig)$'
 go run ./internal/apidocsgen --check
 git commit --no-edit
 git push origin main

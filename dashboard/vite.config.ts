@@ -19,6 +19,7 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      "/config": "http://127.0.0.1:8088",
       "/status": "http://127.0.0.1:8088",
       "/media": "http://127.0.0.1:8088",
     },

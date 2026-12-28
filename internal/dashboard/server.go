@@ -1,4 +1,4 @@
-// Package dashboard serves the embedded, read-only MediaMTX dashboard.
+// Package dashboard serves the embedded MediaMTX dashboard.
 package dashboard
 
 import (
@@ -34,8 +34,9 @@ type pathManager interface {
 	APIPathsList() (*defs.APIPathList, error)
 }
 
-// Server exposes monitoring data and the enabled playback handlers.
+// Server exposes monitoring, configuration and playback handlers.
 type Server struct {
+	Editor      *Editor
 	Conf        *conf.Conf
 	Started     time.Time
 	Version     string
@@ -169,6 +170,18 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			auth.LogAndDelayError(&logger.InlineWriter{Parent: s, Prefix: fmt.Sprintf("[conn %s]", r.RemoteAddr)}, authErr)
 		}
 		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+
+	if r.URL.Path == "/config" && s.Editor != nil {
+		admin := false
+		if creds.User != "" || creds.Token != "" {
+			_, err := s.AuthManager.Authenticate(&auth.Request{
+				Action: conf.AuthActionDashboardConfig, Credentials: creds, IP: net.ParseIP(host), UserAgent: r.UserAgent(),
+			})
+			admin = err == nil
+		}
+		s.Editor.serve(w, r, admin)
 		return
 	}
 

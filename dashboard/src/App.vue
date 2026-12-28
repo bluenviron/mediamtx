@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  defineAsyncComponent,
   nextTick,
   onMounted,
   onUnmounted,
@@ -30,6 +31,7 @@ import {
   Radio,
   RefreshCw,
   Search,
+  Settings2,
   Server,
   Square,
   Sun,
@@ -52,11 +54,14 @@ import {
 import Trend from "./Trend.vue";
 import Player from "./Player.vue";
 
+const ConfigPanel = defineAsyncComponent(() => import("./ConfigPanel.vue"));
+const configPanel = ref<InstanceType<typeof ConfigPanel>>();
 const nav = [
   { id: "overview", label: "概览", title: "系统概览", icon: LayoutDashboard },
   { id: "streams", label: "直播流", title: "直播流", icon: ListVideo },
   { id: "preview", label: "直播预览", title: "直播预览", icon: Grid2x2 },
   { id: "connections", label: "连接管理", title: "连接管理", icon: Cable },
+  { id: "config", label: "配置管理", title: "配置管理", icon: Settings2 },
 ];
 const hash = ref(location.hash.slice(1));
 const page = computed(() => nav.find((n) => n.id === hash.value) || nav[0]);
@@ -110,6 +115,14 @@ async function refresh() {
   }
 }
 function hashChanged() {
+  if (
+    page.value.id === "config" &&
+    location.hash !== "#config" &&
+    configPanel.value?.canLeave() === false
+  ) {
+    history.replaceState(null, "", "#config");
+    return;
+  }
   hash.value = location.hash.slice(1);
   search.value = "";
   filter.value = "全部";
@@ -290,13 +303,13 @@ async function copy(value: string) {
       <div class="mast flex items-center justify-between">
         <h1>{{ page.title }}</h1>
         <div class="tools flex items-center">
-          <span class="updated" v-if="last && !failure"
+          <span class="updated" v-if="last && !failure && page.id !== 'config'"
             >{{ time(last.time) }} 更新</span
           >
           <button
             class="icon"
             :disabled="busy"
-            @click="refresh"
+            @click="page.id === 'config' ? configPanel?.reload() : refresh()"
             title="刷新数据"
             aria-label="刷新数据"
           >
@@ -325,7 +338,12 @@ async function copy(value: string) {
       <div v-if="!dashboard && !failure" class="empty">
         <RefreshCw class="spin" />正在连接 MediaMTX…
       </div>
-      <template v-if="dashboard && last">
+      <ConfigPanel
+        v-if="dashboard && page.id === 'config'"
+        ref="configPanel"
+        :dark="dark"
+      />
+      <template v-else-if="dashboard && last">
         <template v-if="home">
           <section class="metrics">
             <div

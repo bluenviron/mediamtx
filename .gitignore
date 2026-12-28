@@ -13,3 +13,5 @@
 /internal/core/auto.key
 /dashboard/node_modules/
 /internal/dashboard/dist/
+*.backups/
+.mediamtx-*.tmp
