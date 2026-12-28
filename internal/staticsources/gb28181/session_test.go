@@ -78,6 +78,27 @@ func TestSessionAAC(t *testing.T) {
 	require.Equal(t, int64(32000), audio.PTS)
 }
 
+func TestSessionInitialAudioMapChange(t *testing.T) {
+	p := &testParent{t: t, units: make(chan *unit.Unit, 2)}
+	s := &session{setReady: p.SetReady, onError: func(err error) { t.Fatal(err) }}
+	require.NoError(t, s.write(gb28181.Pack{
+		VideoType: gb28181.H264, AudioType: gb28181.PCMA,
+		Video: gb28181.Frame{Data: []byte{0, 0, 1, 0x65, 1}},
+	}))
+	require.Nil(t, s.stream)
+
+	adts, err := (mpeg4audio.ADTSPackets{
+		{Type: 2, SampleRate: 8000, ChannelConfig: 1, AU: []byte{2, 3}},
+	}).Marshal()
+	require.NoError(t, err)
+	require.NoError(t, s.write(gb28181.Pack{
+		VideoType: gb28181.H264, AudioType: gb28181.AAC,
+		Audio: []gb28181.Frame{{Data: adts}},
+	}))
+	require.Equal(t, unit.PayloadH264{{0x65, 1}}, p.next().Payload)
+	require.Equal(t, unit.PayloadMPEG4Audio{{2, 3}}, p.next().Payload)
+}
+
 func TestSessionG711(t *testing.T) {
 	for _, typ := range []byte{gb28181.PCMA, gb28181.PCMU} {
 		p := &testParent{t: t, units: make(chan *unit.Unit, 1)}

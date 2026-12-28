@@ -67,6 +67,28 @@ func TestDecoder(t *testing.T) {
 	}, packs)
 }
 
+func TestDecoderAudioPESAfterMarker(t *testing.T) {
+	var d Decoder
+	decode := func(seq uint16, marker bool, data []byte) []Pack {
+		t.Helper()
+		packs, err := d.Decode(&rtp.Packet{
+			Header:  rtp.Header{SequenceNumber: seq, Marker: marker},
+			Payload: data,
+		})
+		require.NoError(t, err)
+		return packs
+	}
+	first := bytes.Join([][]byte{testHeader, testMap, testPES(0xe1, 0, []byte{1})}, nil)
+	require.Len(t, decode(1, true, first), 1)
+
+	audio := testPES(0xc0, 9000, []byte{2, 3})
+	require.Empty(t, decode(2, false, audio[:2]))
+	require.Equal(t, []Pack{{
+		VideoType: H265, AudioType: PCMA, Audio: []Frame{{PTS: 9000, Data: []byte{2, 3}}},
+	}}, decode(3, true, audio[2:]))
+	require.Len(t, decode(4, true, audio), 1)
+}
+
 func TestDecoderRecovery(t *testing.T) {
 	var d Decoder
 	data := bytes.Join([][]byte{testHeader, testMap, testPES(0xe1, -1, []byte{1, 2, 3})}, nil)

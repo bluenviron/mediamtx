@@ -89,9 +89,13 @@ type Decoder struct {
 }
 
 func (d *Decoder) resetPack() {
-	d.synced = false
 	d.pack = Pack{}
 	d.audioSize = 0
+}
+
+func (d *Decoder) loseSync() {
+	d.synced = false
+	d.resetPack()
 }
 
 func (d *Decoder) flush(packs *[]Pack) {
@@ -182,6 +186,7 @@ func (d *Decoder) consume(b []byte, ts uint32, packs *[]Pack) (int, error) {
 
 	case 0xb9:
 		d.flush(packs)
+		d.synced = false
 		return 4, nil
 	}
 
@@ -215,7 +220,7 @@ func (d *Decoder) Decode(pkt *rtp.Packet) ([]Pack, error) {
 	var lastErr error
 	if d.started && pkt.SequenceNumber != d.lastSeq+1 {
 		d.pending = nil
-		d.resetPack()
+		d.loseSync()
 		lastErr = fmt.Errorf("RTP sequence discontinuity")
 	}
 	d.started, d.lastSeq = true, pkt.SequenceNumber
@@ -230,7 +235,7 @@ func (d *Decoder) Decode(pkt *rtp.Packet) ([]Pack, error) {
 		n, err := d.consume(b, pkt.Timestamp, &packs)
 		if err != nil {
 			lastErr = err
-			d.resetPack()
+			d.loseSync()
 			b = b[1:]
 			continue
 		}
@@ -248,9 +253,11 @@ func (d *Decoder) Decode(pkt *rtp.Packet) ([]Pack, error) {
 	if pkt.Marker {
 		if len(d.pending) != 0 {
 			d.pending = nil
-			d.resetPack()
+			d.loseSync()
 			lastErr = fmt.Errorf("truncated PS pack")
 		} else {
+			// A marker ends the frame. Some cameras send subsequent audio
+			// PES packets without repeating the PS pack header.
 			d.flush(&packs)
 		}
 	}

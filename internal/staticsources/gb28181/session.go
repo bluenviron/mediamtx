@@ -109,8 +109,10 @@ func (s *session) write(pack gb28181.Pack) error {
 		if s.stream != nil {
 			return fmt.Errorf("GB28181 stream codecs changed")
 		}
+		if s.videoType != pack.VideoType {
+			s.pending, s.pendingSize = nil, 0
+		}
 		s.videoType, s.audioType = pack.VideoType, pack.AudioType
-		s.pending, s.pendingSize = nil, 0
 	}
 
 	var video *unit.Unit
@@ -146,9 +148,9 @@ func (s *session) write(pack gb28181.Pack) error {
 	}
 
 	if s.stream == nil {
-		// The PSM has no AAC sample rate or channel count. Preserve the first
-		// keyframe while waiting for ADTS, but do not stall on a silent track.
-		if s.audioType == gb28181.AAC && aac == nil && len(s.pending) < 32 &&
+		// Some cameras initially announce G.711 and switch to AAC on the first
+		// audio PES. Keep the keyframe until audio arrives or the buffer fills.
+		if s.audioType != 0 && len(audio) == 0 && len(s.pending) < 32 &&
 			s.pendingSize+len(pack.Video.Data) <= h264.MaxAccessUnitSize {
 			s.pending = append(s.pending, video)
 			s.pendingSize += len(pack.Video.Data)
