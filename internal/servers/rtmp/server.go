@@ -76,6 +76,7 @@ type serverParent interface {
 
 // Server is a RTMP server.
 type Server struct {
+	HEVCMode            func() string
 	Address             string
 	DumpPackets         bool
 	ReadTimeout         conf.Duration
@@ -111,6 +112,10 @@ type Server struct {
 
 // Initialize initializes the server.
 func (s *Server) Initialize() error {
+	if s.HEVCMode == nil {
+		s.HEVCMode = func() string { return "auto" }
+	}
+
 	listen := func(network, address string) (net.Listener, error) {
 		ln, err := net.Listen(network, address)
 		if err != nil {

@@ -25,6 +25,7 @@ import (
 
 	"github.com/bluenviron/mediamtx/internal/formatlabel"
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/protocols/flv"
 	"github.com/bluenviron/mediamtx/internal/stream"
 	"github.com/bluenviron/mediamtx/internal/unit"
 )
@@ -52,10 +53,17 @@ func FromStream(
 	nconn net.Conn,
 	writeTimeout time.Duration,
 	fourCcList amf0.StrictArray,
+	hevcMode string,
 ) (*gortmplib.Writer, error) {
 	var tracks []*gortmplib.Track
 	var w *gortmplib.Writer
 
+	legacyHEVC, enhancedHEVC := hevcOutput(origDesc, fourCcList, hevcMode)
+	sendHEVC := legacyHEVC || enhancedHEVC
+	if legacyHEVC {
+		// No multitrack or enhanced audio messages in a legacy FLV stream.
+		fourCcList = nil
+	}
 	isEnhanced := len(fourCcList) != 0
 	legacyVideoTrackCount := 0
 	legacyAudioTrackCount := 0
@@ -110,7 +118,7 @@ func FromStream(
 				}
 
 			case *format.H265:
-				if slices.Contains(fourCcList, any(fourCCToString(message.FourCCHEVC))) {
+				if sendHEVC && (isEnhanced || legacyVideoTrackCount == 0) {
 					outFormat := outDesc.Medias[i].Formats[j].(*format.H265)
 
 					track := &gortmplib.Track{
@@ -122,6 +130,17 @@ func FromStream(
 					}
 					tracks = append(tracks, track)
 
+					var legacy *legacyHEVCConn
+					if !isEnhanced {
+						legacyVideoTrackCount++
+					}
+					if legacyHEVC {
+						legacy = &legacyHEVCConn{
+							Conn:   conn,
+							params: flv.HEVCParams{outFormat.VPS, outFormat.SPS, outFormat.PPS},
+						}
+						conn = legacy
+					}
 					var videoDTSExtractor *h265.DTSExtractor
 
 					r.OnData(
@@ -132,8 +151,9 @@ func FromStream(
 								return nil
 							}
 
+							au := u.Payload.(unit.PayloadH265)
 							if videoDTSExtractor == nil {
-								if !h265.IsRandomAccess(u.Payload.(unit.PayloadH265)) {
+								if !h265.IsRandomAccess(au) {
 									return nil
 								}
 
@@ -141,22 +161,28 @@ func FromStream(
 								videoDTSExtractor.Initialize()
 							}
 
-							dts, err := videoDTSExtractor.Extract(u.Payload.(unit.PayloadH265), u.PTS)
+							dts, err := videoDTSExtractor.Extract(au, u.PTS)
 							if err != nil {
 								return err
 							}
 
 							nconn.SetWriteDeadline(time.Now().Add(writeTimeout))
+							decodeTime := timestampToDuration(dts, origFormat.ClockRate())
+							if legacy != nil {
+								if err = legacy.updateConfig(au, decodeTime); err != nil {
+									return err
+								}
+							}
 							return (*w).WriteH265(
 								track,
 								timestampToDuration(u.PTS, origFormat.ClockRate()),
-								timestampToDuration(dts, origFormat.ClockRate()),
-								u.Payload.(unit.PayloadH265))
+								decodeTime,
+								au)
 						})
 				}
 
 			case *format.H264:
-				if isEnhanced || legacyVideoTrackCount == 0 {
+				if isEnhanced || (!sendHEVC && legacyVideoTrackCount == 0) {
 					legacyVideoTrackCount++
 
 					outFormat := outDesc.Medias[i].Formats[j].(*format.H264)

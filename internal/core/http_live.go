@@ -60,7 +60,9 @@ func (p *Core) startLiveFormats() error {
 		*server = s
 		return nil
 	}
-	if err := start(&p.httpFLVServer, httpflv.Format, flvConfig(p.conf)); err != nil {
+	// Read the mode once per playback session so mode changes do not disconnect existing clients.
+	flvFormat := httpflv.NewFormat(func() string { return p.apiConfigSnapshot().HTTPFLVHEVCMode })
+	if err := start(&p.httpFLVServer, flvFormat, flvConfig(p.conf)); err != nil {
 		return err
 	}
 	return start(&p.httpFMP4Server, httpfmp4.Format, fmp4Config(p.conf))

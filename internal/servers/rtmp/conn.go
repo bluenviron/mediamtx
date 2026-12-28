@@ -226,7 +226,8 @@ func (c *conn) runRead(errGroupCtx context.Context, errGroup *errgroup.Group) er
 		c.rconn,
 		c.nconn,
 		time.Duration(c.writeTimeout),
-		c.rconn.FourCcList)
+		c.rconn.FourCcList,
+		c.parent.HEVCMode())
 	if err != nil {
 		return err
 	}

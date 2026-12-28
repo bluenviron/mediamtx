@@ -333,6 +333,8 @@ rtmp: true
 rtmpEncryption: "no"
 # Address of the TCP/RTMP listener. This is needed only when encryption is "no" or "optional".
 rtmpAddress: :1935
+# HEVC playback framing: auto (negotiate), legacy (CodecID 12), enhanced (hvc1).
+rtmpHEVCMode: auto
 # Address of the TCP/RTMPS listener. This is needed only when encryption is "strict" or "optional".
 rtmpsAddress: :1936
 # Path to the server key. This is needed only when encryption is "strict" or "optional".
@@ -361,10 +363,12 @@ httpLiveServerCert: server.crt
 ###############################################
 # Global settings -> HTTP-FLV server
 
-# Serve live streams at http://host:8080/<path>.flv (H264 and/or AAC).
+# Serve live streams at http://host:8080/<path>.flv (H264 or H265 and/or AAC).
 httpFLV: false
 # Address of the TCP/HTTP listener.
 httpFLVAddress: :8080
+# HEVC playback framing: legacy (CodecID 12) or enhanced (hvc1).
+httpFLVHEVCMode: legacy
 # Enable HTTPS and supply the TLS key and certificate.
 httpFLVEncryption: false
 httpFLVServerKey: server.key
@@ -657,6 +661,8 @@ pathDefaults:
     #   #   | openssl x509 -noout -fingerprint -sha256 | cut -d '=' -f 2 | tr -d ':'
     #   # For Media-over-QUIC, see the QUIC command in the MoQ forwarding guide.
     #   destFingerprint:
+    #   # HEVC framing for this RTMP or RTMPS destination: enhanced (default) or legacy (CodecID 12).
+    #   rtmpHEVCMode: enhanced
     #   # Transport protocol used when forwarding with Media-over-QUIC. available values are "quic", "webtransport".
     #   moqTransport: quic
     #   # Token to insert in the Authorization: Bearer header when using WHIP.

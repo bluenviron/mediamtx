@@ -9,6 +9,7 @@ import (
 type ForwardDest struct {
 	Dest            string       `json:"dest"`
 	DestFingerprint string       `json:"destFingerprint"`
+	RTMPHEVCMode    string       `json:"rtmpHEVCMode,omitempty"`
 	MoQTransport    MoQTransport `json:"moqTransport"`
 	WHIPBearerToken string       `json:"whipBearerToken"`
 }
@@ -26,6 +27,14 @@ func (p *ForwardDest) validate() error {
 		return fmt.Errorf("'dest' %w", err)
 	}
 
+	if p.RTMPHEVCMode != "" {
+		if !strings.HasPrefix(p.Dest, "rtmp://") && !strings.HasPrefix(p.Dest, "rtmps://") {
+			return fmt.Errorf("'rtmpHEVCMode' requires an RTMP or RTMPS destination")
+		}
+		if p.RTMPHEVCMode != "legacy" && p.RTMPHEVCMode != "enhanced" {
+			return fmt.Errorf("forward destination 'rtmpHEVCMode' must be legacy or enhanced")
+		}
+	}
 	dest := strings.ReplaceAll(p.Dest, "$MTX_PATH", "path")
 	dest = replaceURLPlaceholders(dest)
 

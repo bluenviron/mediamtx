@@ -70,6 +70,7 @@ func fourCCList(desc *description.Session) amf0.StrictArray {
 
 // Dest is a RTMP forward destination.
 type Dest struct {
+	HEVCMode        string
 	Stream          *stream.Stream
 	Dest            string
 	DestFingerprint string
@@ -155,7 +156,7 @@ func (d *Dest) runInner(conn *gortmplib.Client, terminate <-chan struct{}) error
 		conn,
 		conn.NetConn(),
 		time.Duration(d.WriteTimeout),
-		fourCCList(outDesc))
+		fourCCList(outDesc), d.HEVCMode)
 	if err != nil {
 		return fmt.Errorf("initialize RTMP destination writer: %w", err)
 	}

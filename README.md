@@ -54,9 +54,45 @@ Read it with FFplay or a browser player such as mpegts.js in live FLV mode.
 ffplay http://127.0.0.1:8080/live/cam.flv
 ```
 
-- `GET /<path>.flv` streams the first H.264 track and the first AAC (MPEG4Audio) track without transcoding. Video-only and audio-only streams work. Video playback starts at the next keyframe. Other tracks are skipped. A stream with no compatible tracks returns HTTP 415.
+- `GET /<path>.flv` streams the first H.264 track (falling back to H.265) and the first AAC (MPEG4Audio) track without transcoding. Video-only and audio-only streams work. Video playback starts at the next keyframe. Other tracks are skipped. A stream with no compatible tracks returns HTTP 415.
 - The listener uses the existing `read` permission, HTTP Basic or Bearer credentials, and `runOnRead` / `runOnUnread` hooks. External authentication receives protocol `httpflv`. Path readers appear as `httpFlvConn`.
 - For remote access, set `httpFLVAddress` to the desired interface (`:8080` listens on all interfaces). Configure read permissions and HTTPS with `httpFLVEncryption`, `httpFLVServerCert` and `httpFLVServerKey`. Set `httpFLVAllowOrigins` for browser clients and `httpFLVTrustedProxies` for trusted reverse proxies. Disable proxy response buffering for live playback.
+
+### HEVC over RTMP and HTTP-FLV
+
+This fork accepts both the unofficial **CodecID 12** convention and Enhanced RTMP (`hvc1`) on RTMP input. Choose the output framing independently of the source. The server repackages compressed HEVC without transcoding. The existing upstream `gortmplib` dependency is used unchanged.
+
+```yaml
+rtmp: true
+rtmpHEVCMode: auto
+httpFLV: true
+httpFLVHEVCMode: legacy
+```
+
+| Setting | Mode | Behavior |
+| --- | --- | --- |
+| `rtmpHEVCMode` | `auto` (default) | Use Enhanced RTMP if the player advertises `hvc1`. Without a FourCC list, prefer H.264 if available, otherwise use CodecID 12 for HEVC. An explicit list without `hvc1` excludes HEVC. |
+| `rtmpHEVCMode` | `legacy` | Force CodecID 12 when HEVC is present. Select a single HEVC track and at most one legacy-compatible audio track. |
+| `rtmpHEVCMode` | `enhanced` | Send HEVC as `hvc1` even if the client omits it from its capabilities. |
+| `httpFLVHEVCMode` | `legacy` (default) or `enhanced` | Send HEVC as CodecID 12 or `hvc1` respectively. Applies to the dedicated listener, unified HTTP route and dashboard preview. |
+
+For clients that specifically require CodecID 12, set both modes to `legacy`. Players must support the chosen framing and HEVC profile. Some FFmpeg builds support only Enhanced FLV for HEVC. The dashboard checks browser HEVC playback support before starting an HEVC-only video preview. In **配置管理 → 协议设置**, change either mode and reconnect the player. Mode-only changes apply to new sessions and keep current publishers and readers connected.
+
+RTMP and RTMPS **forwarding** use Enhanced HEVC by default. Configure individual destinations that require CodecID 12 under the relevant path.
+
+```yaml
+paths:
+  live/cam:
+    forward:
+      - dest: rtmp://relay.example.com/live/cam
+        rtmpHEVCMode: legacy
+```
+
+For a quick test with an FFmpeg build that supports publishing HEVC over Enhanced RTMP, publish an HEVC file and open `http://127.0.0.1:8080/live/cam.flv` in a CodecID 12 player. Use `rtmp://127.0.0.1/live/cam` to test RTMP playback.
+
+```sh
+ffmpeg -re -stream_loop -1 -i hevc.mp4 -c:v copy -c:a aac -f flv rtmp://127.0.0.1/live/cam
+```
 
 ## HTTP-fMP4 live playback in this fork
 
@@ -181,8 +217,8 @@ If already up to date, there is nothing to commit. Otherwise, resolve any confli
 git diff --cached --stat
 go generate ./...
 go test ./internal/servers/httpflv ./internal/servers/httpfmp4 ./internal/conf ./internal/auth
-go test ./internal/dashboard
-go test ./internal/core -run '^Test(HTTPFLV|HTTPFMP4|Dashboard|DashboardConfig)$'
+go test ./internal/dashboard ./internal/protocols/rtmp ./internal/servers/rtmp ./internal/forward/rtmp
+go test ./internal/core -run '^Test(HTTPFLV|HTTPFMP4|HEVCLegacy|Dashboard|DashboardConfig)$'
 go run ./internal/apidocsgen --check
 git commit --no-edit
 git push origin main
