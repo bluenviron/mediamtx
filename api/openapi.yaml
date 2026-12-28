@@ -114,6 +114,7 @@ components:
         - publish
         - read
         - playback
+        - dashboardConfig
         - api
         - metrics
         - pprof
@@ -419,6 +420,10 @@ components:
           description: Dashboard
         dashboardAddress:
           type: string
+        dashboardConfigBackup:
+          type: boolean
+        dashboardConfigWrite:
+          type: boolean
         dashboardEncryption:
           type: boolean
         dashboardServerCert:

@@ -311,11 +311,13 @@ type Conf struct {
 	AuthJWTAudience           string                        `json:"authJWTAudience"`
 
 	// Dashboard
-	Dashboard           bool   `json:"dashboard"`
-	DashboardAddress    string `json:"dashboardAddress"`
-	DashboardEncryption bool   `json:"dashboardEncryption"`
-	DashboardServerKey  string `json:"dashboardServerKey"`
-	DashboardServerCert string `json:"dashboardServerCert"`
+	Dashboard             bool   `json:"dashboard"`
+	DashboardAddress      string `json:"dashboardAddress"`
+	DashboardEncryption   bool   `json:"dashboardEncryption"`
+	DashboardServerKey    string `json:"dashboardServerKey"`
+	DashboardServerCert   string `json:"dashboardServerCert"`
+	DashboardConfigWrite  bool   `json:"dashboardConfigWrite"`
+	DashboardConfigBackup bool   `json:"dashboardConfigBackup"`
 
 	// Web UI
 	UI               bool     `json:"ui"`
@@ -533,6 +535,7 @@ func (conf *Conf) setDefaults() {
 	conf.DashboardAddress = "127.0.0.1:8088"
 	conf.DashboardServerKey = "server.key"
 	conf.DashboardServerCert = "server.crt"
+	conf.DashboardConfigBackup = true
 
 	// Web UI
 	conf.UIAddress = ":8050"
@@ -664,25 +667,40 @@ func Load(fpath string, defaultConfPaths []string, l logger.Writer) (*Conf, stri
 		return nil, "", err
 	}
 
-	err = env.Load("RTSP", conf) // legacy prefix
-	if err != nil {
+	if err := conf.finalize(l); err != nil {
 		return nil, "", err
+	}
+	return conf, fpath, nil
+}
+
+// LoadBytes validates a plaintext draft with the same defaults and overrides as Load.
+func LoadBytes(data []byte, l logger.Writer) (*Conf, error) {
+	c := &Conf{}
+	c.setDefaults()
+	if err := yamlwrapper.Unmarshal(data, c); err != nil {
+		return nil, err
+	}
+	if err := c.finalize(l); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (conf *Conf) finalize(l logger.Writer) error {
+	err := env.Load("RTSP", conf) // legacy prefix
+	if err != nil {
+		return err
 	}
 
 	err = env.Load("MTX", conf)
 	if err != nil {
-		return nil, "", err
+		return err
 	}
 
 	// disallow nil slices for ease of use and compatibility
 	setAllNilSlicesToEmptyRecursive(reflect.ValueOf(conf))
 
-	err = conf.validate(l)
-	if err != nil {
-		return nil, "", err
-	}
-
-	return conf, fpath, nil
+	return conf.validate(l)
 }
 
 func (conf *Conf) loadFromFile(fpath string, defaultConfPaths []string) (string, error) {

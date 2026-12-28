@@ -263,6 +263,7 @@ type Core struct {
 	moqServer       *moq.Server
 	api             *api.API
 	dashboard       *dashboard.Server
+	editor          *dashboard.Editor
 	ui              *ui.Server
 	confWatcher     *confwatcher.ConfWatcher
 
@@ -396,6 +397,7 @@ func New(args []string) (*Core, bool) {
 	}
 
 	p.confPath = confPath
+	p.editor = dashboard.NewEditor(confPath)
 	p.conf = loadedConf
 	p.internalUserIDs = newInternalUserIDs(len(loadedConf.AuthInternalUsers))
 
@@ -453,7 +455,13 @@ outer:
 		case <-p.chFatalError:
 			break outer
 
+		case req := <-p.editor.Requests:
+			p.editor.Handle(req, p.conf, p.applyConf)
+
 		case <-confChanged:
+			if p.editor.OwnWrite() {
+				continue
+			}
 			p.Log(logger.Info, "reloading configuration (file changed)")
 
 			newConf, _, err := conf.Load(p.confPath, nil, p.logger)
@@ -1105,6 +1113,7 @@ func (p *Core) createResources(initial bool) error {
 
 	if p.conf.Dashboard && p.dashboard == nil {
 		i := &dashboard.Server{
+			Editor:      p.editor,
 			Conf:        p.conf,
 			Version:     string(version),
 			Started:     started,

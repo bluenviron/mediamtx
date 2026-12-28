@@ -73,7 +73,7 @@ authInternalUsers:
     ips: []
     # Permissions.
     permissions:
-      # Available actions are: publish, read, playback, api, metrics, pprof, ui.
+      # Available actions are: publish, read, playback, api, dashboardConfig, metrics, pprof, ui.
       - action: publish
         # Paths can be set to further restrict access to a specific path.
         # An empty path means any path.
@@ -141,13 +141,17 @@ authJWTAudience:
 ###############################################
 # Global settings -> Dashboard
 
-# Embedded read-only dashboard. Requires the api permission and read for preview.
+# Embedded dashboard. Requires the api permission and read for preview.
 # Keep the default loopback address unless access is restricted to trusted users.
 dashboard: false
 dashboardAddress: 127.0.0.1:8088
 dashboardEncryption: false
 dashboardServerKey: server.key
 dashboardServerCert: server.crt
+# Allow trusted administrators with api and dashboardConfig permissions to edit the file.
+dashboardConfigWrite: false
+# Keep the last 10 versions alongside the configuration file when saving.
+dashboardConfigBackup: true
 
 ###############################################
 # Global settings -> Web UI

@@ -54,6 +54,7 @@ func isHTTP(req *Request) bool {
 		req.Protocol == ProtocolWebRTC ||
 		req.Action == conf.AuthActionPlayback ||
 		req.Action == conf.AuthActionAPI ||
+		req.Action == conf.AuthActionDashboardConfig ||
 		req.Action == conf.AuthActionMetrics ||
 		req.Action == conf.AuthActionPprof ||
 		req.Action == conf.AuthActionUI
@@ -280,6 +281,9 @@ func (m *Manager) authenticateInternal(req *Request) (*Result, error) {
 	defer m.mutex.RUnlock()
 
 	for _, u := range m.InternalUsers {
+		if req.Action == conf.AuthActionDashboardConfig && (u.User == "any" || u.Pass == "") {
+			continue
+		}
 		if (len(u.IPs) == 0 || u.IPs.Contains(req.IP)) &&
 			matchesPermission(u.Permissions, req) && verifyCredentials(req, u.User, u.Pass) {
 			return &Result{User: req.Credentials.User}, nil
@@ -315,7 +319,7 @@ func (m *Manager) authenticateLegacy(req *Request) (*Result, error) {
 }
 
 func (m *Manager) authenticateHTTP(req *Request, token string) (*Result, error) {
-	if matchesPermission(m.HTTPExclude, req) {
+	if req.Action != conf.AuthActionDashboardConfig && matchesPermission(m.HTTPExclude, req) {
 		return &Result{User: req.Credentials.User}, nil
 	}
 
@@ -394,7 +398,7 @@ func (m *Manager) authenticateHTTP(req *Request, token string) (*Result, error) 
 }
 
 func (m *Manager) authenticateJWT(req *Request, token string) (*Result, error) {
-	if matchesPermission(m.JWTExclude, req) {
+	if req.Action != conf.AuthActionDashboardConfig && matchesPermission(m.JWTExclude, req) {
 		return &Result{User: req.Credentials.User}, nil
 	}
 

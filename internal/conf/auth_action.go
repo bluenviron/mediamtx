@@ -11,13 +11,14 @@ type AuthAction string
 
 // auth actions
 const (
-	AuthActionPublish  AuthAction = "publish"
-	AuthActionRead     AuthAction = "read"
-	AuthActionPlayback AuthAction = "playback"
-	AuthActionAPI      AuthAction = "api"
-	AuthActionMetrics  AuthAction = "metrics"
-	AuthActionPprof    AuthAction = "pprof"
-	AuthActionUI       AuthAction = "ui"
+	AuthActionPublish         AuthAction = "publish"
+	AuthActionRead            AuthAction = "read"
+	AuthActionPlayback        AuthAction = "playback"
+	AuthActionDashboardConfig AuthAction = "dashboardConfig"
+	AuthActionAPI             AuthAction = "api"
+	AuthActionMetrics         AuthAction = "metrics"
+	AuthActionPprof           AuthAction = "pprof"
+	AuthActionUI              AuthAction = "ui"
 )
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -32,6 +33,7 @@ func (d *AuthAction) UnmarshalJSON(b []byte) error {
 		string(AuthActionRead),
 		string(AuthActionPlayback),
 		string(AuthActionAPI),
+		string(AuthActionDashboardConfig),
 		string(AuthActionMetrics),
 		string(AuthActionPprof),
 		string(AuthActionUI):
