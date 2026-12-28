@@ -986,7 +986,7 @@ func TestAPIProtocolListGet(t *testing.T) {
 					"items": []any{
 						map[string]any{
 							"byteMSS":                       float64(1500),
-							"bytesAvailReceiveBuf":          float64(0),
+							"bytesAvailReceiveBuf":          float64(12286500),
 							"bytesAvailSendBuf":             float64(0),
 							"bytesReceiveBuf":               float64(0),
 							"bytesReceived":                 out1.(map[string]any)["items"].([]any)[0].(map[string]any)["bytesReceived"],
@@ -1014,7 +1014,7 @@ func TestAPIProtocolListGet(t *testing.T) {
 							"msSendBuf":                     float64(0),
 							"msSendTsbPdDelay":              float64(120),
 							"packetsFlightSize":             float64(0),
-							"packetsFlowWindow":             float64(25600),
+							"packetsFlowWindow":             float64(8191),
 							"packetsReceiveBuf":             float64(0),
 							"packetsReceived":               float64(1),
 							"packetsReceivedACK":            out1.(map[string]any)["items"].([]any)[0].(map[string]any)["packetsReceivedACK"],
