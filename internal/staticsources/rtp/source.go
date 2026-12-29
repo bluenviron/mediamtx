@@ -38,8 +38,8 @@ type Source struct {
 }
 
 // Log implements logger.Writer.
-func (s *Source) Log(level logger.Level, format string, args ...any) {
-	s.Parent.Log(level, "[RTP source] "+format, args...)
+func (s *Source) Log(level logger.Level, tags []string, format string, args ...any) {
+	s.Parent.Log(level, append([]string{"RTP source"}, tags...), format, args...)
 }
 
 // Info returns runtime information.
@@ -60,7 +60,7 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 		return err
 	}
 
-	s.Log(logger.Debug, "connecting")
+	s.Log(logger.Debug, nil, "connecting")
 
 	u, err := url.Parse(params.ResolvedSource)
 	if err != nil {
@@ -150,7 +150,7 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 func (s *Source) runReader(desc *description.Session, nc net.Conn) error {
 	packetsLost := &counterdumper.Dumper{
 		OnReport: func(val uint64) {
-			s.Log(logger.Warn, "%d RTP %s lost",
+			s.Log(logger.Warn, nil, "%d RTP %s lost",
 				val,
 				func() string {
 					if val == 1 {
@@ -167,9 +167,9 @@ func (s *Source) runReader(desc *description.Session, nc net.Conn) error {
 	decodeErrors := &errordumper.Dumper{
 		OnReport: func(val uint64, last error) {
 			if val == 1 {
-				s.Log(logger.Warn, "decode error: %v", last)
+				s.Log(logger.Warn, nil, "decode error: %v", last)
 			} else {
-				s.Log(logger.Warn, "%d decode errors, last was: %v", val, last)
+				s.Log(logger.Warn, nil, "%d decode errors, last was: %v", val, last)
 			}
 		},
 	}

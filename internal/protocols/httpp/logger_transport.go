@@ -49,15 +49,15 @@ func (t *LoggerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	// RoundTrippers must not modify the request
 	req = req.Clone(req.Context())
 
-	t.Log.Log(logger.Debug, "[c->s] %s", RequestForLog(req))
+	t.Log.Log(logger.Debug, []string{"c->s"}, "%s", RequestForLog(req))
 
 	res, err := t.Transport.RoundTrip(req)
 	if err != nil {
-		t.Log.Log(logger.Debug, "[s->c] request failed: %v", err)
+		t.Log.Log(logger.Debug, []string{"s->c"}, "request failed: %v", err)
 		return nil, err
 	}
 
-	t.Log.Log(logger.Debug, "[s->c] %s", t.responseForLog(res))
+	t.Log.Log(logger.Debug, []string{"s->c"}, "%s", t.responseForLog(res))
 
 	return res, nil
 }

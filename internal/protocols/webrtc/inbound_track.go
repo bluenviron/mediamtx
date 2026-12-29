@@ -329,7 +329,7 @@ func (*InboundTrack) PTSEqualsDTS(*rtp.Packet) bool {
 func (t *InboundTrack) start() {
 	t.inboundRTPPacketsLost = &counterdumper.Dumper{
 		OnReport: func(val uint64) {
-			t.log.Log(logger.Warn, "%d RTP %s lost",
+			t.log.Log(logger.Warn, nil, "%d RTP %s lost",
 				val,
 				func() string {
 					if val == 1 {

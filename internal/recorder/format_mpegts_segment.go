@@ -34,7 +34,7 @@ func (s *formatMPEGTSSegment) close() error {
 	err := s.flush()
 
 	if s.fi != nil {
-		s.log.Log(logger.Debug, "closing segment %s", s.path)
+		s.log.Log(logger.Debug, nil, "closing segment %s", s.path)
 		err2 := s.fi.Close()
 		if err == nil {
 			err = err2
@@ -52,7 +52,7 @@ func (s *formatMPEGTSSegment) close() error {
 func (s *formatMPEGTSSegment) Write(p []byte) (int, error) {
 	if s.fi == nil {
 		s.path = recordstore.Path{Start: s.startNTP}.EncodeWithLocation(s.pathFormat2, s.location)
-		s.log.Log(logger.Debug, "creating segment %s", s.path)
+		s.log.Log(logger.Debug, nil, "creating segment %s", s.path)
 
 		err := os.MkdirAll(filepath.Dir(s.path), 0o755)
 		if err != nil {

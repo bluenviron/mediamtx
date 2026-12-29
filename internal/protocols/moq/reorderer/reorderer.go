@@ -80,7 +80,7 @@ func (r *Reorderer) push(sg pendingSubGroup) []pendingSubGroup {
 
 	switch {
 	case groupID <= r.curGroupID:
-		r.Parent.Parent.Log(logger.Warn, "skipping out-of-order subgroup")
+		r.Parent.Parent.Log(logger.Warn, nil, "skipping out-of-order subgroup")
 
 	case groupID == r.curGroupID+1 && len(r.pending) == 0:
 		r.curGroupID = groupID
@@ -107,11 +107,11 @@ func (r *Reorderer) push(sg pendingSubGroup) []pendingSubGroup {
 			return r.flushUpTo(groupID)
 
 		case len(r.pending) > r.maxPendingSubGroups:
-			r.Parent.Parent.Log(logger.Warn, "too many reordered subgroups, flushing")
+			r.Parent.Parent.Log(logger.Warn, nil, "too many reordered subgroups, flushing")
 			return r.flushUpTo(groupID)
 
 		case !withinLimit:
-			r.Parent.Parent.Log(logger.Warn, "too many reordered bytes, flushing")
+			r.Parent.Parent.Log(logger.Warn, nil, "too many reordered bytes, flushing")
 			return r.flushUpTo(groupID)
 		}
 	}

@@ -80,13 +80,13 @@ func (r *Recorder) Initialize() {
 }
 
 // Log implements logger.Writer.
-func (r *Recorder) Log(level logger.Level, format string, args ...any) {
-	r.Parent.Log(level, "[recorder] "+format, args...)
+func (r *Recorder) Log(level logger.Level, tags []string, format string, args ...any) {
+	r.Parent.Log(level, append([]string{"recorder"}, tags...), format, args...)
 }
 
 // Close closes the agent.
 func (r *Recorder) Close() {
-	r.Log(logger.Info, "recording stopped")
+	r.Log(logger.Info, nil, "recording stopped")
 	close(r.terminate)
 	<-r.done
 }

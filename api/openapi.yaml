@@ -481,6 +481,8 @@ components:
           description: General
         logStructured:
           type: boolean
+        logStructuredSeparateTags:
+          type: boolean
         metrics:
           type: boolean
           description: Metrics

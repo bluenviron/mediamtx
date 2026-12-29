@@ -216,7 +216,7 @@ func (s *Handler) Start(onDemand bool, query string) {
 	s.ctx, s.ctxCancel = context.WithCancel(context.Background())
 	s.done = make(chan struct{})
 
-	s.instance.Log(logger.Info, "started%s",
+	s.instance.Log(logger.Info, nil, "started%s",
 		func() string {
 			if onDemand {
 				return " on demand"
@@ -235,7 +235,7 @@ func (s *Handler) Stop(reason string) {
 
 	s.running = false
 
-	s.instance.Log(logger.Info, "stopped: %s", reason)
+	s.instance.Log(logger.Info, nil, "stopped: %s", reason)
 
 	s.ctxCancel()
 
@@ -249,8 +249,8 @@ func (s *Handler) Stop(reason string) {
 }
 
 // Log implements logger.Writer.
-func (s *Handler) Log(level logger.Level, format string, args ...any) {
-	s.Parent.Log(level, format, args...)
+func (s *Handler) Log(level logger.Level, tags []string, format string, args ...any) {
+	s.Parent.Log(level, tags, format, args...)
 }
 
 func (s *Handler) run() {
@@ -297,7 +297,7 @@ func (s *Handler) run() {
 		select {
 		case err := <-runErr:
 			runCtxCancel()
-			s.instance.Log(logger.Error, err.Error())
+			s.instance.Log(logger.Error, nil, "%s", err.Error())
 
 			s.mutex.Lock()
 			s.state = defs.APIStaticSourceStateError

@@ -233,7 +233,7 @@ func deepClone(rv reflect.Value) reflect.Value {
 
 type nilLogger struct{}
 
-func (nilLogger) Log(_ logger.Level, _ string, _ ...any) {
+func (nilLogger) Log(_ logger.Level, _ []string, _ string, _ ...any) {
 }
 
 // defaultAuthInternalUsers is kept in the form produced by setAllNilSlicesToEmptyRecursive
@@ -278,22 +278,23 @@ type Conf struct {
 	// Groups are the ones of mediamtx.yml, in that order.
 
 	// General
-	LogLevel            LogLevel        `json:"logLevel"`
-	LogDestinations     LogDestinations `json:"logDestinations"`
-	LogStructured       bool            `json:"logStructured"`
-	LogFile             string          `json:"logFile"`
-	SysLogPrefix        string          `json:"sysLogPrefix"`
-	DumpPackets         bool            `json:"dumpPackets"`
-	ReadTimeout         Duration        `json:"readTimeout"`
-	WriteTimeout        Duration        `json:"writeTimeout"`
-	ReadBufferCount     *uint64         `json:"readBufferCount,omitempty" deprecated:"true"`
-	WriteQueueSize      uint64          `json:"writeQueueSize"`
-	UDPMaxPayloadSize   uint64          `json:"udpMaxPayloadSize"`
-	UDPReadBufferSize   uint64          `json:"udpReadBufferSize"`
-	UDPWriteBufferSize  uint64          `json:"udpWriteBufferSize"`
-	RunOnConnect        string          `json:"runOnConnect"`
-	RunOnConnectRestart bool            `json:"runOnConnectRestart"`
-	RunOnDisconnect     string          `json:"runOnDisconnect"`
+	LogLevel                  LogLevel        `json:"logLevel"`
+	LogDestinations           LogDestinations `json:"logDestinations"`
+	LogStructured             bool            `json:"logStructured"`
+	LogStructuredSeparateTags bool            `json:"logStructuredSeparateTags"`
+	LogFile                   string          `json:"logFile"`
+	SysLogPrefix              string          `json:"sysLogPrefix"`
+	DumpPackets               bool            `json:"dumpPackets"`
+	ReadTimeout               Duration        `json:"readTimeout"`
+	WriteTimeout              Duration        `json:"writeTimeout"`
+	ReadBufferCount           *uint64         `json:"readBufferCount,omitempty" deprecated:"true"`
+	WriteQueueSize            uint64          `json:"writeQueueSize"`
+	UDPMaxPayloadSize         uint64          `json:"udpMaxPayloadSize"`
+	UDPReadBufferSize         uint64          `json:"udpReadBufferSize"`
+	UDPWriteBufferSize        uint64          `json:"udpWriteBufferSize"`
+	RunOnConnect              string          `json:"runOnConnect"`
+	RunOnConnectRestart       bool            `json:"runOnConnectRestart"`
+	RunOnDisconnect           string          `json:"runOnDisconnect"`
 
 	// Authentication
 	AuthMethod                AuthMethod                    `json:"authMethod"`
@@ -485,6 +486,7 @@ func (conf *Conf) setDefaults() {
 	conf.LogLevel = LogLevel(logger.Info)
 	conf.LogDestinations = LogDestinations{LogDestination(logger.DestinationStdout)}
 	conf.LogStructured = false
+	conf.LogStructuredSeparateTags = false
 	conf.LogFile = "mediamtx.log"
 	conf.SysLogPrefix = "mediamtx"
 	conf.ReadTimeout = 10 * Duration(time.Second)
@@ -687,7 +689,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 	// General (deprecated params)
 
 	if conf.ReadBufferCount != nil {
-		l.Log(logger.Warn, "parameter 'readBufferCount' is deprecated and has been replaced with 'writeQueueSize'")
+		l.Log(logger.Warn, nil, "parameter 'readBufferCount' is deprecated and has been replaced with 'writeQueueSize'")
 		conf.WriteQueueSize = *conf.ReadBufferCount
 	}
 
@@ -738,7 +740,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 	// Authentication (deprecated params)
 
 	if conf.ExternalAuthenticationURL != nil {
-		l.Log(logger.Warn, "parameter 'externalAuthenticationURL' is deprecated "+
+		l.Log(logger.Warn, nil, "parameter 'externalAuthenticationURL' is deprecated "+
 			"and has been replaced with 'authMethod' and 'authHTTPAddress'")
 		conf.AuthMethod = AuthMethodHTTP
 		conf.AuthHTTPAddress = *conf.ExternalAuthenticationURL
@@ -754,7 +756,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 		if conf.AuthMethod != AuthMethodInternal {
 			notice = "These are ignored with 'authMethod: " + string(conf.AuthMethod) + "'"
 		}
-		l.Log(logger.Warn, "you are using one or more authentication-related deprecated parameters "+
+		l.Log(logger.Warn, nil, "you are using one or more authentication-related deprecated parameters "+
 			"(publishUser, publishPass, publishIPs, readUser, readPass, readIPs). %s", notice)
 
 		conf.HasDeprecatedCredentials = true
@@ -845,11 +847,11 @@ func (conf *Conf) validate(l logger.Writer) error {
 	// Control API (deprecated params)
 
 	if conf.APIAllowOrigins != nil && len(*conf.APIAllowOrigins) != 0 {
-		l.Log(logger.Warn, "parameter 'apiAllowOrigins' is deprecated and will be removed in a future release")
+		l.Log(logger.Warn, nil, "parameter 'apiAllowOrigins' is deprecated and will be removed in a future release")
 	}
 
 	if conf.APIAllowOrigin != nil {
-		l.Log(logger.Warn, "parameter 'apiAllowOrigin' is deprecated and will be removed in a future release")
+		l.Log(logger.Warn, nil, "parameter 'apiAllowOrigin' is deprecated and will be removed in a future release")
 		conf.APIAllowOrigins = &[]string{*conf.APIAllowOrigin}
 	}
 
@@ -864,11 +866,11 @@ func (conf *Conf) validate(l logger.Writer) error {
 	// Metrics server (deprecated params)
 
 	if conf.MetricsAllowOrigins != nil && len(*conf.MetricsAllowOrigins) != 0 {
-		l.Log(logger.Warn, "parameter 'metricsAllowOrigins' is deprecated and will be removed in a future release")
+		l.Log(logger.Warn, nil, "parameter 'metricsAllowOrigins' is deprecated and will be removed in a future release")
 	}
 
 	if conf.MetricsAllowOrigin != nil {
-		l.Log(logger.Warn, "parameter 'metricsAllowOrigin' is deprecated and will be removed in a future release")
+		l.Log(logger.Warn, nil, "parameter 'metricsAllowOrigin' is deprecated and will be removed in a future release")
 		conf.MetricsAllowOrigins = &[]string{*conf.MetricsAllowOrigin}
 	}
 
@@ -883,11 +885,11 @@ func (conf *Conf) validate(l logger.Writer) error {
 	// PPROF server (deprecated params)
 
 	if conf.PPROFAllowOrigins != nil && len(*conf.PPROFAllowOrigins) != 0 {
-		l.Log(logger.Warn, "parameter 'pprofAllowOrigins' is deprecated and will be removed in a future release")
+		l.Log(logger.Warn, nil, "parameter 'pprofAllowOrigins' is deprecated and will be removed in a future release")
 	}
 
 	if conf.PPROFAllowOrigin != nil {
-		l.Log(logger.Warn, "parameter 'pprofAllowOrigin' is deprecated and will be removed in a future release")
+		l.Log(logger.Warn, nil, "parameter 'pprofAllowOrigin' is deprecated and will be removed in a future release")
 		conf.PPROFAllowOrigins = &[]string{*conf.PPROFAllowOrigin}
 	}
 
@@ -902,7 +904,8 @@ func (conf *Conf) validate(l logger.Writer) error {
 	// Playback server (deprecated params)
 
 	if conf.PlaybackAllowOrigin != nil {
-		l.Log(logger.Warn, "parameter 'playbackAllowOrigin' is deprecated and has been replaced with 'playbackAllowOrigins'")
+		l.Log(logger.Warn, nil,
+			"parameter 'playbackAllowOrigin' is deprecated and has been replaced with 'playbackAllowOrigins'")
 		conf.PlaybackAllowOrigins = []string{*conf.PlaybackAllowOrigin}
 	}
 
@@ -917,39 +920,39 @@ func (conf *Conf) validate(l logger.Writer) error {
 	// RTSP server (deprecated params)
 
 	if conf.RTSPDisable != nil {
-		l.Log(logger.Warn, "parameter 'rtspDisabled' is deprecated and has been replaced with 'rtsp'")
+		l.Log(logger.Warn, nil, "parameter 'rtspDisabled' is deprecated and has been replaced with 'rtsp'")
 		conf.RTSP = !*conf.RTSPDisable
 	}
 
 	if conf.Protocols != nil {
-		l.Log(logger.Warn, "parameter 'protocols' is deprecated and has been replaced with 'rtspTransports'")
+		l.Log(logger.Warn, nil, "parameter 'protocols' is deprecated and has been replaced with 'rtspTransports'")
 		conf.RTSPTransports = *conf.Protocols
 	}
 
 	if conf.Encryption != nil {
-		l.Log(logger.Warn, "parameter 'encryption' is deprecated and has been replaced with 'rtspEncryption'")
+		l.Log(logger.Warn, nil, "parameter 'encryption' is deprecated and has been replaced with 'rtspEncryption'")
 		conf.RTSPEncryption = *conf.Encryption
 	}
 
 	if conf.AuthMethods != nil {
-		l.Log(logger.Warn, "parameter 'authMethods' is deprecated and has been replaced with 'rtspAuthMethods'")
+		l.Log(logger.Warn, nil, "parameter 'authMethods' is deprecated and has been replaced with 'rtspAuthMethods'")
 		conf.RTSPAuthMethods = *conf.AuthMethods
 	}
 
 	if conf.ServerCert != nil {
-		l.Log(logger.Warn, "parameter 'serverCert' is deprecated and has been replaced with 'rtspServerCert'")
+		l.Log(logger.Warn, nil, "parameter 'serverCert' is deprecated and has been replaced with 'rtspServerCert'")
 		conf.RTSPServerCert = *conf.ServerCert
 	}
 
 	if conf.ServerKey != nil {
-		l.Log(logger.Warn, "parameter 'serverKey' is deprecated and has been replaced with 'rtspServerKey'")
+		l.Log(logger.Warn, nil, "parameter 'serverKey' is deprecated and has been replaced with 'rtspServerKey'")
 		conf.RTSPServerKey = *conf.ServerKey
 	}
 
 	// RTMP server (deprecated params)
 
 	if conf.RTMPDisable != nil {
-		l.Log(logger.Warn, "parameter 'rtmpDisabled' is deprecated and has been replaced with 'rtmp'")
+		l.Log(logger.Warn, nil, "parameter 'rtmpDisabled' is deprecated and has been replaced with 'rtmp'")
 		conf.RTMP = !*conf.RTMPDisable
 	}
 
@@ -964,12 +967,12 @@ func (conf *Conf) validate(l logger.Writer) error {
 	// HLS server (deprecated params)
 
 	if conf.HLSDisable != nil {
-		l.Log(logger.Warn, "parameter 'hlsDisable' is deprecated and has been replaced with 'hls'")
+		l.Log(logger.Warn, nil, "parameter 'hlsDisable' is deprecated and has been replaced with 'hls'")
 		conf.HLS = !*conf.HLSDisable
 	}
 
 	if conf.HLSAllowOrigin != nil {
-		l.Log(logger.Warn, "parameter 'hlsAllowOrigin' is deprecated and has been replaced with 'hlsAllowOrigins'")
+		l.Log(logger.Warn, nil, "parameter 'hlsAllowOrigin' is deprecated and has been replaced with 'hlsAllowOrigins'")
 		conf.HLSAllowOrigins = []string{*conf.HLSAllowOrigin}
 	}
 
@@ -1012,24 +1015,24 @@ func (conf *Conf) validate(l logger.Writer) error {
 	// WebRTC server (deprecated params)
 
 	if conf.WebRTCDisable != nil {
-		l.Log(logger.Warn, "parameter 'webrtcDisable' is deprecated and has been replaced with 'webrtc'")
+		l.Log(logger.Warn, nil, "parameter 'webrtcDisable' is deprecated and has been replaced with 'webrtc'")
 		conf.WebRTC = !*conf.WebRTCDisable
 	}
 
 	if conf.WebRTCICEUDPMuxAddress != nil {
-		l.Log(logger.Warn, "parameter 'webrtcICEUDPMuxAdderss' is deprecated "+
+		l.Log(logger.Warn, nil, "parameter 'webrtcICEUDPMuxAdderss' is deprecated "+
 			"and has been replaced with 'webrtcLocalUDPAddress'")
 		conf.WebRTCLocalUDPAddress = *conf.WebRTCICEUDPMuxAddress
 	}
 
 	if conf.WebRTCICETCPMuxAddress != nil {
-		l.Log(logger.Warn, "parameter 'webrtcICETCPMuxAddress' is deprecated "+
+		l.Log(logger.Warn, nil, "parameter 'webrtcICETCPMuxAddress' is deprecated "+
 			"and has been replaced with 'webrtcLocalTCPAddress'")
 		conf.WebRTCLocalTCPAddress = *conf.WebRTCICETCPMuxAddress
 	}
 
 	if conf.WebRTCICEHostNAT1To1IPs != nil {
-		l.Log(logger.Warn, "parameter 'webrtcICEHostNAT1To1IPs' is deprecated "+
+		l.Log(logger.Warn, nil, "parameter 'webrtcICEHostNAT1To1IPs' is deprecated "+
 			"and has been replaced with 'webrtcAdditionalHosts'")
 		conf.WebRTCAdditionalHosts = *conf.WebRTCICEHostNAT1To1IPs
 	}
@@ -1039,7 +1042,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 			return fmt.Errorf("'webrtcICEServers' cannot be used together with 'webrtcICEServers2'")
 		}
 
-		l.Log(logger.Warn, "parameter 'webrtcICEServers' is deprecated "+
+		l.Log(logger.Warn, nil, "parameter 'webrtcICEServers' is deprecated "+
 			"and has been replaced with 'webrtcICEServers2'")
 
 		conf.WebRTCICEServers2Computed = make([]WebRTCICEServer, 0)
@@ -1064,7 +1067,7 @@ func (conf *Conf) validate(l logger.Writer) error {
 	}
 
 	if conf.WebRTCAllowOrigin != nil {
-		l.Log(logger.Warn, "parameter 'webrtcAllowOrigin' is deprecated and has been replaced with 'webrtcAllowOrigins'")
+		l.Log(logger.Warn, nil, "parameter 'webrtcAllowOrigin' is deprecated and has been replaced with 'webrtcAllowOrigins'")
 		conf.WebRTCAllowOrigins = []string{*conf.WebRTCAllowOrigin}
 	}
 
@@ -1120,13 +1123,13 @@ func (conf *Conf) validate(l logger.Writer) error {
 	// MoQ server (deprecated params)
 
 	if conf.MoQHTTPS2Address != nil {
-		l.Log(logger.Warn, "parameter 'moqHTTPS2Address' is deprecated "+
+		l.Log(logger.Warn, nil, "parameter 'moqHTTPS2Address' is deprecated "+
 			"and has been replaced with 'moqHTTP2Address'")
 		conf.MoQHTTP2Address = *conf.MoQHTTPS2Address
 	}
 
 	if conf.MoQHTTPS3Address != nil {
-		l.Log(logger.Warn, "parameter 'moqHTTPS3Address' is deprecated "+
+		l.Log(logger.Warn, nil, "parameter 'moqHTTPS3Address' is deprecated "+
 			"and has been replaced with 'moqHTTP3Address'")
 		conf.MoQHTTP3Address = *conf.MoQHTTPS3Address
 	}
@@ -1158,37 +1161,37 @@ func (conf *Conf) validate(l logger.Writer) error {
 	// Record (deprecated)
 
 	if conf.Record != nil {
-		l.Log(logger.Warn, "parameter 'record' is deprecated "+
+		l.Log(logger.Warn, nil, "parameter 'record' is deprecated "+
 			"and has been replaced with 'pathDefaults.record'")
 		conf.PathDefaults.Record = *conf.Record
 	}
 
 	if conf.RecordPath != nil {
-		l.Log(logger.Warn, "parameter 'recordPath' is deprecated "+
+		l.Log(logger.Warn, nil, "parameter 'recordPath' is deprecated "+
 			"and has been replaced with 'pathDefaults.recordPath'")
 		conf.PathDefaults.RecordPath = *conf.RecordPath
 	}
 
 	if conf.RecordFormat != nil {
-		l.Log(logger.Warn, "parameter 'recordFormat' is deprecated "+
+		l.Log(logger.Warn, nil, "parameter 'recordFormat' is deprecated "+
 			"and has been replaced with 'pathDefaults.recordFormat'")
 		conf.PathDefaults.RecordFormat = *conf.RecordFormat
 	}
 
 	if conf.RecordPartDuration != nil {
-		l.Log(logger.Warn, "parameter 'recordPartDuration' is deprecated "+
+		l.Log(logger.Warn, nil, "parameter 'recordPartDuration' is deprecated "+
 			"and has been replaced with 'pathDefaults.recordPartDuration'")
 		conf.PathDefaults.RecordPartDuration = *conf.RecordPartDuration
 	}
 
 	if conf.RecordSegmentDuration != nil {
-		l.Log(logger.Warn, "parameter 'recordSegmentDuration' is deprecated "+
+		l.Log(logger.Warn, nil, "parameter 'recordSegmentDuration' is deprecated "+
 			"and has been replaced with 'pathDefaults.recordSegmentDuration'")
 		conf.PathDefaults.RecordSegmentDuration = *conf.RecordSegmentDuration
 	}
 
 	if conf.RecordDeleteAfter != nil {
-		l.Log(logger.Warn, "parameter 'recordDeleteAfter' is deprecated "+
+		l.Log(logger.Warn, nil, "parameter 'recordDeleteAfter' is deprecated "+
 			"and has been replaced with 'pathDefaults.recordDeleteAfter'")
 		conf.PathDefaults.RecordDeleteAfter = *conf.RecordDeleteAfter
 	}
@@ -1284,15 +1287,15 @@ func (conf *Conf) validate(l logger.Writer) error {
 	}
 
 	if conf.AuthHTTPExclude != nil {
-		l.Log(logger.Warn, "parameter 'authHTTPExclude' is deprecated and will be removed in a future release")
+		l.Log(logger.Warn, nil, "parameter 'authHTTPExclude' is deprecated and will be removed in a future release")
 	}
 
 	if conf.AuthJWTExclude != nil {
-		l.Log(logger.Warn, "parameter 'authJWTExclude' is deprecated and will be removed in a future release")
+		l.Log(logger.Warn, nil, "parameter 'authJWTExclude' is deprecated and will be removed in a future release")
 	}
 
 	if conf.AuthJWTInHTTPQuery != nil {
-		l.Log(logger.Warn, "parameter 'authJWTInHTTPQuery' is deprecated and will be removed in a future release")
+		l.Log(logger.Warn, nil, "parameter 'authJWTInHTTPQuery' is deprecated and will be removed in a future release")
 	}
 
 	// RTSP server

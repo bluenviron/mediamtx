@@ -59,7 +59,7 @@ func TestMediaIdentityJSON(t *testing.T) {
 	}
 }
 
-func (p *testParent) Log(l logger.Level, s string, a ...any) {
+func (p *testParent) Log(l logger.Level, _ []string, s string, a ...any) {
 	if p.log != nil {
 		p.log(l, s, a...)
 	}

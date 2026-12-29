@@ -15,15 +15,20 @@ import (
 	"github.com/bluenviron/mediamtx/internal/protocols/httpp"
 )
 
-type testLogger struct {
-	mutex sync.Mutex
-	lines []string
+type logEntry struct {
+	tags    []string
+	message string
 }
 
-func (l *testLogger) Log(_ logger.Level, format string, args ...any) {
+type testLogger struct {
+	mutex   sync.Mutex
+	entries []logEntry
+}
+
+func (l *testLogger) Log(_ logger.Level, tags []string, format string, args ...any) {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
-	l.lines = append(l.lines, strings.TrimSpace(fmt.Sprintf(format, args...)))
+	l.entries = append(l.entries, logEntry{tags: tags, message: strings.TrimSpace(fmt.Sprintf(format, args...))})
 }
 
 func TestLoggerTransport(t *testing.T) {
@@ -57,18 +62,20 @@ func TestLoggerTransport(t *testing.T) {
 	require.Equal(t, "answer", string(body))
 	require.Equal(t, link, res.Header.Get("Link"))
 
-	require.Len(t, l.lines, 2)
-	require.Contains(t, l.lines[0], "[c->s] POST /test HTTP/1.1")
-	require.Contains(t, l.lines[0], "Authorization: <redacted>")
-	require.NotContains(t, l.lines[0], "secret")
-	require.Contains(t, l.lines[0], "offer")
-	require.Contains(t, l.lines[1], "[s->c] HTTP/1.1 201 Created")
-	require.Contains(t, l.lines[1], "Set-Cookie: <redacted>")
-	require.Contains(t, l.lines[1],
+	require.Len(t, l.entries, 2)
+	require.Equal(t, []string{"c->s"}, l.entries[0].tags)
+	require.Contains(t, l.entries[0].message, "POST /test HTTP/1.1")
+	require.Contains(t, l.entries[0].message, "Authorization: <redacted>")
+	require.NotContains(t, l.entries[0].message, "secret")
+	require.Contains(t, l.entries[0].message, "offer")
+	require.Equal(t, []string{"s->c"}, l.entries[1].tags)
+	require.Contains(t, l.entries[1].message, "HTTP/1.1 201 Created")
+	require.Contains(t, l.entries[1].message, "Set-Cookie: <redacted>")
+	require.Contains(t, l.entries[1].message,
 		`Link: <turn:relay.example>; rel="ice-server"; username="<redacted>"; credential="<redacted>"`)
-	require.NotContains(t, l.lines[1], "relay-user")
-	require.NotContains(t, l.lines[1], "relay-password")
-	require.Contains(t, l.lines[1], "answer")
+	require.NotContains(t, l.entries[1].message, "relay-user")
+	require.NotContains(t, l.entries[1].message, "relay-password")
+	require.Contains(t, l.entries[1].message, "answer")
 }
 
 func TestLoggerTransportNoBody(t *testing.T) {
@@ -84,7 +91,8 @@ func TestLoggerTransportNoBody(t *testing.T) {
 	require.NoError(t, err)
 	defer res.Body.Close()
 
-	require.Len(t, l.lines, 2)
-	require.Contains(t, l.lines[0], "[c->s] GET / HTTP/1.1")
-	require.Contains(t, l.lines[1], "(body of 100 bytes)")
+	require.Len(t, l.entries, 2)
+	require.Equal(t, []string{"c->s"}, l.entries[0].tags)
+	require.Contains(t, l.entries[0].message, "GET / HTTP/1.1")
+	require.Contains(t, l.entries[1].message, "(body of 100 bytes)")
 }

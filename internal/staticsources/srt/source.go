@@ -33,8 +33,8 @@ type Source struct {
 }
 
 // Log implements logger.Writer.
-func (s *Source) Log(level logger.Level, format string, args ...any) {
-	s.Parent.Log(level, "[SRT source] "+format, args...)
+func (s *Source) Log(level logger.Level, tags []string, format string, args ...any) {
+	s.Parent.Log(level, append([]string{"SRT source"}, tags...), format, args...)
 }
 
 // Info returns runtime information.
@@ -111,7 +111,7 @@ func (s *Source) Info() defs.StaticSourceInfo {
 
 // Run implements StaticSource.
 func (s *Source) Run(params defs.StaticSourceRunParams) error {
-	s.Log(logger.Debug, "connecting")
+	s.Log(logger.Debug, nil, "connecting")
 
 	conf := srt.DefaultConfig()
 	var u psrt.URL
@@ -177,9 +177,9 @@ func (s *Source) runReader(sconn srt.Conn) error {
 	decodeErrors := &errordumper.Dumper{
 		OnReport: func(val uint64, last error) {
 			if val == 1 {
-				s.Log(logger.Warn, "decode error: %v", last)
+				s.Log(logger.Warn, nil, "decode error: %v", last)
 			} else {
-				s.Log(logger.Warn, "%d decode errors, last was: %v", val, last)
+				s.Log(logger.Warn, nil, "%d decode errors, last was: %v", val, last)
 			}
 		},
 	}

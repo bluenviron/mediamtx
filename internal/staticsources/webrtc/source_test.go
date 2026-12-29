@@ -162,7 +162,7 @@ type unreachableParent struct {
 	t *testing.T
 }
 
-func (*unreachableParent) Log(logger.Level, string, ...any) {}
+func (*unreachableParent) Log(logger.Level, []string, string, ...any) {}
 
 func (p *unreachableParent) SetReady(
 	defs.PathSourceStaticSetReadyReq,

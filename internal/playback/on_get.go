@@ -235,7 +235,7 @@ func (s *Server) onGet(ctx *gin.Context) {
 		}
 
 		// something has already been written: abort and write logs only
-		s.Log(logger.Error, err.Error())
+		s.Log(logger.Error, nil, "%s", err.Error())
 		return
 	}
 }

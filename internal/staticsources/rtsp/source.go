@@ -91,8 +91,8 @@ type Source struct {
 }
 
 // Log implements logger.Writer.
-func (s *Source) Log(level logger.Level, format string, args ...any) {
-	s.Parent.Log(level, "[RTSP source] "+format, args...)
+func (s *Source) Log(level logger.Level, tags []string, format string, args ...any) {
+	s.Parent.Log(level, append([]string{"RTSP source"}, tags...), format, args...)
 }
 
 // Info returns runtime information.
@@ -136,11 +136,11 @@ func (s *Source) Info() defs.StaticSourceInfo {
 
 // Run implements StaticSource.
 func (s *Source) Run(params defs.StaticSourceRunParams) error {
-	s.Log(logger.Debug, "connecting")
+	s.Log(logger.Debug, nil, "connecting")
 
 	packetsLost := &counterdumper.Dumper{
 		OnReport: func(val uint64) {
-			s.Log(logger.Warn, "%d RTP %s lost",
+			s.Log(logger.Warn, nil, "%d RTP %s lost",
 				val,
 				func() string {
 					if val == 1 {
@@ -157,9 +157,9 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 	decodeErrors := &errordumper.Dumper{
 		OnReport: func(val uint64, last error) {
 			if val == 1 {
-				s.Log(logger.Warn, "decode error: %v", last)
+				s.Log(logger.Warn, nil, "decode error: %v", last)
 			} else {
-				s.Log(logger.Warn, "%d decode errors, last was: %v", val, last)
+				s.Log(logger.Warn, nil, "%d decode errors, last was: %v", val, last)
 			}
 		},
 	}
@@ -198,13 +198,13 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 				req.Header["Scale"] = base.HeaderValue{params.Conf.RTSPScale}
 			}
 
-			s.Log(logger.Debug, "[c->s] %s", rtsp.RequestForLog(req))
+			s.Log(logger.Debug, []string{"c->s"}, "%s", rtsp.RequestForLog(req))
 		},
 		OnResponse: func(res *base.Response) {
-			s.Log(logger.Debug, "[s->c] %v", res)
+			s.Log(logger.Debug, []string{"s->c"}, "%v", res)
 		},
 		OnTransportSwitch: func(err error) {
-			s.Log(logger.Warn, err.Error())
+			s.Log(logger.Warn, nil, "%s", err.Error())
 		},
 		OnPacketsLost: func(lost uint64) {
 			packetsLost.Add(lost)
@@ -337,7 +337,7 @@ func (s *Source) runInner(
 	if pathConf.RTSPDemuxMpegts {
 		mpegtsMedia, mpegtsFormat := rtsp.FindSingleMPEGTSFormat(desc2)
 		if mpegtsFormat != nil {
-			s.Log(logger.Info, "MPEG-TS demux mode enabled")
+			s.Log(logger.Info, nil, "MPEG-TS demux mode enabled")
 
 			onTracks := func(desc *description.Session) (*stream.SubStream, error) {
 				res := s.Parent.SetReady(defs.PathSourceStaticSetReadyReq{

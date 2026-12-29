@@ -135,7 +135,7 @@ type warningRecorder struct {
 }
 
 // Log implements logger.Writer.
-func (w *warningRecorder) Log(level logger.Level, format string, args ...any) {
+func (w *warningRecorder) Log(level logger.Level, _ []string, format string, args ...any) {
 	if level == logger.Warn {
 		w.messages = append(w.messages, fmt.Sprintf(format, args...))
 	}

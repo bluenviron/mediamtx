@@ -8,7 +8,7 @@ import (
 // sourceRedirect is a source that redirects to another one.
 type sourceRedirect struct{}
 
-func (*sourceRedirect) Log(logger.Level, string, ...any) {
+func (*sourceRedirect) Log(logger.Level, []string, string, ...any) {
 }
 
 // APISourceDescribe implements source.

@@ -2,7 +2,6 @@ package forward_test
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +15,22 @@ import (
 	"github.com/bluenviron/mediamtx/internal/stream"
 	"github.com/bluenviron/mediamtx/internal/test"
 )
+
+type forwardLogEntry struct {
+	tags    []string
+	message string
+}
+
+type forwardInfoLogs chan forwardLogEntry
+
+func (l forwardInfoLogs) Log(level logger.Level, tags []string, format string, args ...any) {
+	if level == logger.Info {
+		select {
+		case l <- forwardLogEntry{tags: tags, message: fmt.Sprintf(format, args...)}:
+		default:
+		}
+	}
+}
 
 func TestDestProtocol(t *testing.T) {
 	for _, ca := range []struct {
@@ -120,45 +135,27 @@ func TestResolveDest(t *testing.T) {
 		},
 	} {
 		t.Run(ca.name, func(t *testing.T) {
-			logs := make(chan string, 1)
+			logs := make(forwardInfoLogs, 1)
 			m := &forward.Manager{
 				PathName: ca.pathName,
 				Matches:  ca.matches,
 				Forward:  conf.Forward{{Dest: ca.dest}},
-				Parent: test.Logger(func(level logger.Level, format string, args ...any) {
-					if level == logger.Info {
-						select {
-						case logs <- fmt.Sprintf(format, args...):
-						default:
-						}
-					}
-				}),
+				Parent:   logs,
 			}
 			m.Initialize()
 			m.Start(strm)
 			defer m.Stop()
 
 			select {
-			case line := <-logs:
-				_, msg, ok := strings.Cut(line, "] ")
-				require.True(t, ok)
-				require.Equal(t, "forwarding to '"+ca.expected+"'", msg)
+			case entry := <-logs:
+				require.Len(t, entry.tags, 1)
+				require.Regexp(t, `^[A-Z]+ dest [0-9]+ [0-9a-f]{8}$`, entry.tags[0])
+				require.Equal(t, "forwarding to '"+ca.expected+"'", entry.message)
 
 			case <-time.After(3 * time.Second):
 				t.Fatal("forward destination did not log at Info level")
 			}
 		})
-	}
-}
-
-type forwardInfoLogs chan string
-
-func (l forwardInfoLogs) Log(level logger.Level, format string, args ...any) {
-	if level == logger.Info {
-		select {
-		case l <- fmt.Sprintf(format, args...):
-		default:
-		}
 	}
 }
 
@@ -257,10 +254,10 @@ func TestForwardDestinationLog(t *testing.T) {
 			defer m.Stop()
 
 			select {
-			case line := <-logs:
-				_, msg, ok := strings.Cut(line, "] ")
-				require.True(t, ok)
-				require.Equal(t, "forwarding to '"+ca.expected+"'", msg)
+			case entry := <-logs:
+				require.Len(t, entry.tags, 1)
+				require.Regexp(t, `^[A-Z]+ dest [0-9]+ [0-9a-f]{8}$`, entry.tags[0])
+				require.Equal(t, "forwarding to '"+ca.expected+"'", entry.message)
 
 			case <-time.After(3 * time.Second):
 				t.Fatal("forward destination did not log at Info level")

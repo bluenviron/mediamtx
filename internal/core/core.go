@@ -395,7 +395,7 @@ func New(args []string) (*Core, bool) {
 	err = p.createResources(true)
 	if err != nil {
 		if p.logger != nil {
-			p.Log(logger.Error, "%s", err)
+			p.Log(logger.Error, nil, "%s", err)
 		} else {
 			fmt.Printf("ERR: %s\n", err)
 		}
@@ -420,8 +420,8 @@ func (p *Core) Wait() {
 }
 
 // Log implements logger.Writer.
-func (p *Core) Log(level logger.Level, format string, args ...any) {
-	p.logger.Log(level, format, args...)
+func (p *Core) Log(level logger.Level, tags []string, format string, args ...any) {
+	p.logger.Log(level, tags, format, args...)
 }
 
 func (p *Core) run() {
@@ -447,17 +447,17 @@ outer:
 			break outer
 
 		case <-confChanged:
-			p.Log(logger.Info, "reloading configuration (file changed)")
+			p.Log(logger.Info, nil, "reloading configuration (file changed)")
 
 			newConf, _, err := conf.Load(p.confPath, nil, p.logger)
 			if err != nil {
-				p.Log(logger.Error, "%s", err)
+				p.Log(logger.Error, nil, "%s", err)
 				break outer
 			}
 
 			err = p.applyConf(newConf)
 			if err != nil {
-				p.Log(logger.Error, "%s", err)
+				p.Log(logger.Error, nil, "%s", err)
 				break outer
 			}
 
@@ -470,7 +470,7 @@ outer:
 			if err == nil {
 				err = p.applyConf(newConf)
 				if err != nil {
-					p.Log(logger.Error, "%s", err)
+					p.Log(logger.Error, nil, "%s", err)
 					break outer
 				}
 			}
@@ -487,7 +487,7 @@ outer:
 			req.res <- err
 
 			if fatalErr != nil {
-				p.Log(logger.Error, "%s", fatalErr)
+				p.Log(logger.Error, nil, "%s", fatalErr)
 				break outer
 			}
 
@@ -503,7 +503,7 @@ outer:
 			req.res <- err
 
 			if fatalErr != nil {
-				p.Log(logger.Error, "%s", fatalErr)
+				p.Log(logger.Error, nil, "%s", fatalErr)
 				break outer
 			}
 
@@ -519,7 +519,7 @@ outer:
 			req.res <- err
 
 			if fatalErr != nil {
-				p.Log(logger.Error, "%s", fatalErr)
+				p.Log(logger.Error, nil, "%s", fatalErr)
 				break outer
 			}
 
@@ -535,7 +535,7 @@ outer:
 			req.res <- err
 
 			if fatalErr != nil {
-				p.Log(logger.Error, "%s", fatalErr)
+				p.Log(logger.Error, nil, "%s", fatalErr)
 				break outer
 			}
 
@@ -551,7 +551,7 @@ outer:
 			req.res <- err
 
 			if fatalErr != nil {
-				p.Log(logger.Error, "%s", fatalErr)
+				p.Log(logger.Error, nil, "%s", fatalErr)
 				break outer
 			}
 
@@ -592,7 +592,7 @@ outer:
 			req.res <- configInternalUserRes{id: id, err: err}
 
 		case <-interrupt:
-			p.Log(logger.Info, "shutting down gracefully")
+			p.Log(logger.Info, nil, "shutting down gracefully")
 			break outer
 
 		case <-p.ctx.Done():
@@ -619,11 +619,12 @@ func (p *Core) createResources(initial bool) error {
 
 	if p.logger == nil {
 		i := &logger.Logger{
-			Level:        logger.Level(p.conf.LogLevel),
-			Destinations: p.conf.LogDestinations.ToDestinations(),
-			Structured:   p.conf.LogStructured,
-			File:         p.conf.LogFile,
-			SysLogPrefix: p.conf.SysLogPrefix,
+			Level:                  logger.Level(p.conf.LogLevel),
+			Destinations:           p.conf.LogDestinations.ToDestinations(),
+			Structured:             p.conf.LogStructured,
+			StructuredSeparateTags: p.conf.LogStructuredSeparateTags,
+			File:                   p.conf.LogFile,
+			SysLogPrefix:           p.conf.SysLogPrefix,
 		}
 		err = i.Initialize()
 		if err != nil {
@@ -633,13 +634,13 @@ func (p *Core) createResources(initial bool) error {
 	}
 
 	if initial {
-		p.Log(logger.Info, "MediaMTX %s, %s, %s", string(version), runtime.GOOS, getArch())
+		p.Log(logger.Info, nil, "MediaMTX %s, %s, %s", string(version), runtime.GOOS, getArch())
 
 		if p.confPath != "" {
 			a, _ := filepath.Abs(p.confPath)
-			p.Log(logger.Info, "configuration loaded from %s", a)
+			p.Log(logger.Info, nil, "configuration loaded from %s", a)
 		} else {
-			p.Log(logger.Warn,
+			p.Log(logger.Warn, nil,
 				"configuration file not found (looked in %s), using an empty configuration",
 				strings.Join(formatConfPaths(currentDefaultConfPaths()), ", "))
 		}
@@ -1149,10 +1150,12 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		!reflect.DeepEqual(newConf.LogDestinations, p.conf.LogDestinations) ||
 		newConf.LogFile != p.conf.LogFile ||
 		newConf.SysLogPrefix != p.conf.SysLogPrefix ||
-		newConf.LogStructured != p.conf.LogStructured) {
+		newConf.LogStructured != p.conf.LogStructured ||
+		newConf.LogStructuredSeparateTags != p.conf.LogStructuredSeparateTags) {
 		p.logger.Level = logger.Level(newConf.LogLevel)
 		p.logger.Destinations = newConf.LogDestinations.ToDestinations()
 		p.logger.Structured = newConf.LogStructured
+		p.logger.StructuredSeparateTags = newConf.LogStructuredSeparateTags
 		p.logger.File = newConf.LogFile
 		p.logger.SysLogPrefix = newConf.SysLogPrefix
 		err := p.logger.Reload()
@@ -1561,7 +1564,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 	}
 
 	if newConf == nil && p.externalCmdPool != nil {
-		p.Log(logger.Info, "waiting for running hooks")
+		p.Log(logger.Info, nil, "waiting for running hooks")
 		p.externalCmdPool.Close()
 	}
 

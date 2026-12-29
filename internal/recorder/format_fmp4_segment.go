@@ -143,7 +143,7 @@ func (s *formatFMP4Segment) close() error {
 	}
 
 	if s.fi != nil {
-		s.f.ri.Log(logger.Debug, "closing segment %s", s.path)
+		s.f.ri.Log(logger.Debug, nil, "closing segment %s", s.path)
 
 		// write overall duration in the header to speed up the playback server
 		duration := s.endDTS - s.startDTS
@@ -168,7 +168,7 @@ func (s *formatFMP4Segment) close() error {
 func (s *formatFMP4Segment) closeCurPart() error {
 	if s.fi == nil {
 		s.path = recordstore.Path{Start: s.startNTP}.EncodeWithLocation(s.f.ri.pathFormat2, s.f.ri.location)
-		s.f.ri.Log(logger.Debug, "creating segment %s", s.path)
+		s.f.ri.Log(logger.Debug, nil, "creating segment %s", s.path)
 
 		err := os.MkdirAll(filepath.Dir(s.path), 0o755)
 		if err != nil {

@@ -70,7 +70,7 @@ func TestCmdExitCode(t *testing.T) {
 
 			cmd := &externalcmd.Cmd{
 				Label: "test",
-				Parent: test.Logger(func(_ logger.Level, format string, args ...any) {
+				Parent: test.Logger(func(_ logger.Level, _ []string, format string, args ...any) {
 					msg := fmt.Sprintf(format, args...)
 					if strings.Contains(msg, "exited") {
 						select {
@@ -105,7 +105,7 @@ func TestCmdExitCodeZeroRestart(t *testing.T) {
 
 	cmd := &externalcmd.Cmd{
 		Label: "test",
-		Parent: test.Logger(func(_ logger.Level, format string, args ...any) {
+		Parent: test.Logger(func(_ logger.Level, _ []string, format string, args ...any) {
 			msg := fmt.Sprintf(format, args...)
 			if strings.Contains(msg, "exited") {
 				select {

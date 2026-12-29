@@ -2,7 +2,7 @@ package httpp_test
 
 import (
 	"net/http"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -37,9 +37,9 @@ func TestServerRedactsResponseHeaders(t *testing.T) {
 	defer l.mutex.Unlock()
 
 	var out string
-	for _, line := range l.lines {
-		if strings.Contains(line, "[s->c]") {
-			out = line
+	for _, entry := range l.entries {
+		if slices.Contains(entry.tags, "s->c") {
+			out = entry.message
 		}
 	}
 	require.Contains(t, out, "Set-Cookie: <redacted>")

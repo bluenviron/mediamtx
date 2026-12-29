@@ -259,7 +259,7 @@ func (s *Server) Initialize() error {
 		return err
 	}
 
-	s.Log(logger.Info, "started with listeners on %s", printAddresses(s.srv))
+	s.Log(logger.Info, nil, "started with listeners on %s", printAddresses(s.srv))
 
 	s.wg.Add(1)
 	go s.run()
@@ -276,19 +276,19 @@ func (s *Server) Initialize() error {
 }
 
 // Log implements logger.Writer.
-func (s *Server) Log(level logger.Level, format string, args ...any) {
+func (s *Server) Log(level logger.Level, tags []string, format string, args ...any) {
 	label := func() string {
 		if s.Encryption {
 			return "RTSPS"
 		}
 		return "RTSP"
 	}()
-	s.Parent.Log(level, "[%s] "+format, append([]any{label}, args...)...)
+	s.Parent.Log(level, append([]string{label}, tags...), format, args...)
 }
 
 // Close closes the server.
 func (s *Server) Close() {
-	s.Log(logger.Info, "closing")
+	s.Log(logger.Info, nil, "closing")
 
 	if !interfaceIsEmpty(s.Metrics) {
 		if s.Encryption {
@@ -305,7 +305,7 @@ func (s *Server) Close() {
 		s.loader.Close()
 	}
 
-	s.Log(logger.Debug, "closed")
+	s.Log(logger.Debug, nil, "closed")
 }
 
 func (s *Server) run() {
@@ -320,7 +320,7 @@ outer:
 	select {
 	case err := <-serverErr:
 		if s.ctx.Err() == nil {
-			s.Log(logger.Error, "%s", err)
+			s.Log(logger.Error, nil, "%s", err)
 			s.Parent.OnFatalError(s.ctx, err)
 		}
 		break outer

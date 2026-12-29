@@ -67,7 +67,7 @@ func (m *muxer) initialize() {
 	m.lastRequestTime.Store(time.Now().UnixNano())
 	m.chCloseInstance = make(chan muxerCloseInstanceReq)
 
-	m.Log(logger.Info, "created %s", func() string {
+	m.Log(logger.Info, nil, "created %s", func() string {
 		if m.author == nil {
 			return "automatically"
 		}
@@ -86,8 +86,8 @@ func (m *muxer) Close() {
 }
 
 // Log implements logger.Writer.
-func (m *muxer) Log(level logger.Level, format string, args ...any) {
-	m.parent.Log(level, "[muxer %s] "+format, append([]any{m.pathName}, args...)...)
+func (m *muxer) Log(level logger.Level, tags []string, format string, args ...any) {
+	m.parent.Log(level, append([]string{"muxer " + m.pathName}, tags...), format, args...)
 }
 
 // PathName returns the path name.
@@ -110,7 +110,7 @@ func (m *muxer) run() {
 	m.instance = nil
 	m.mutex.Unlock()
 
-	m.Log(logger.Info, "destroyed: %v", err)
+	m.Log(logger.Info, nil, "destroyed: %v", err)
 
 	m.parent.closeMuxer(m)
 }
@@ -145,7 +145,7 @@ func (m *muxer) runInner() error {
 			return err
 		}
 
-		m.Log(logger.Error, "muxer instance crashed: %v", err)
+		m.Log(logger.Error, nil, "muxer instance crashed: %v", err)
 	}
 
 	m.instance = tmp
@@ -189,7 +189,7 @@ func (m *muxer) runInner() error {
 			if m.author != nil {
 				return req.err
 			} else {
-				m.Log(logger.Error, "muxer instance crashed: %v", req.err)
+				m.Log(logger.Error, nil, "muxer instance crashed: %v", req.err)
 			}
 
 			recreateInstanceTimer = time.NewTimer(recreateInstancePause)
@@ -197,7 +197,7 @@ func (m *muxer) runInner() error {
 		case <-recreateInstanceTimer.C:
 			tmp, err = m.createInstance(res.Stream)
 			if err != nil {
-				m.Log(logger.Error, "muxer instance crashed: %v", err)
+				m.Log(logger.Error, nil, "muxer instance crashed: %v", err)
 				recreateInstanceTimer = time.NewTimer(recreateInstancePause)
 				continue
 			}

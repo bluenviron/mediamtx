@@ -34,8 +34,8 @@ type Source struct {
 }
 
 // Log implements logger.Writer.
-func (s *Source) Log(level logger.Level, format string, args ...any) {
-	s.Parent.Log(level, "[HLS source] "+format, args...)
+func (s *Source) Log(level logger.Level, tags []string, format string, args ...any) {
+	s.Parent.Log(level, append([]string{"HLS source"}, tags...), format, args...)
 }
 
 // Info returns runtime information.
@@ -57,9 +57,9 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 	decodeErrors := &errordumper.Dumper{
 		OnReport: func(val uint64, last error) {
 			if val == 1 {
-				s.Log(logger.Warn, "decode error: %v", last)
+				s.Log(logger.Warn, nil, "decode error: %v", last)
 			} else {
-				s.Log(logger.Warn, "%d decode errors, last was: %v", val, last)
+				s.Log(logger.Warn, nil, "%d decode errors, last was: %v", val, last)
 			}
 		},
 	}
@@ -103,16 +103,16 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 			Jar:       jar,
 		},
 		OnDownloadPrimaryPlaylist: func(u string) {
-			s.Log(logger.Debug, "downloading primary playlist %v", u)
+			s.Log(logger.Debug, nil, "downloading primary playlist %v", u)
 		},
 		OnDownloadStreamPlaylist: func(u string) {
-			s.Log(logger.Debug, "downloading stream playlist %v", u)
+			s.Log(logger.Debug, nil, "downloading stream playlist %v", u)
 		},
 		OnDownloadSegment: func(u string) {
-			s.Log(logger.Debug, "downloading segment %v", u)
+			s.Log(logger.Debug, nil, "downloading segment %v", u)
 		},
 		OnDownloadPart: func(u string) {
-			s.Log(logger.Debug, "downloading part %v", u)
+			s.Log(logger.Debug, nil, "downloading part %v", u)
 		},
 		OnDecodeError: func(err error) {
 			decodeErrors.Add(err)

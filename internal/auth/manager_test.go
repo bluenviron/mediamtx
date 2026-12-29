@@ -80,7 +80,7 @@ y++U32uuSFiXDcSLarfIsE992MEJLSAynbF1Rsgsr3gXbGiuToJRyxbIeVy7gwzD
 
 type nilLogger struct{}
 
-func (nilLogger) Log(logger.Level, string, ...any) {}
+func (nilLogger) Log(logger.Level, []string, string, ...any) {}
 
 func mustParseCIDR(v string) conf.IPNetwork {
 	_, ne, err := net.ParseCIDR(v)

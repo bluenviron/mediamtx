@@ -35,7 +35,7 @@ type Cmd struct {
 func (c *Cmd) Start() {
 	c.terminate = make(chan struct{})
 
-	c.Parent.Log(logger.Info, "%s command started", c.Label)
+	c.Parent.Log(logger.Info, nil, "%s command started", c.Label)
 
 	c.Pool.wg.Add(1)
 
@@ -45,9 +45,9 @@ func (c *Cmd) Start() {
 // Close closes the command, logging the optional reason. It doesn't wait for the command to exit.
 func (c *Cmd) Close(reason string) {
 	if reason != "" {
-		c.Parent.Log(logger.Info, "%s command stopped: %s", c.Label, reason)
+		c.Parent.Log(logger.Info, nil, "%s command stopped: %s", c.Label, reason)
 	} else {
-		c.Parent.Log(logger.Info, "%s command stopped", c.Label)
+		c.Parent.Log(logger.Info, nil, "%s command stopped", c.Label)
 	}
 
 	close(c.terminate)
@@ -63,7 +63,7 @@ func expandEnv(s string, env Environment) string {
 }
 
 func (c *Cmd) logExit(err error) {
-	c.Parent.Log(logger.Info, "%s command exited with error: %v", c.Label, err)
+	c.Parent.Log(logger.Info, nil, "%s command exited with error: %v", c.Label, err)
 }
 
 func (c *Cmd) run() {
@@ -90,7 +90,7 @@ func (c *Cmd) run() {
 		if err != nil {
 			c.logExit(err)
 		} else {
-			c.Parent.Log(logger.Info, "%s command exited without errors, restarting", c.Label)
+			c.Parent.Log(logger.Info, nil, "%s command exited without errors, restarting", c.Label)
 		}
 
 		select {

@@ -36,8 +36,8 @@ type Dest struct {
 }
 
 // Log implements logger.Writer.
-func (d *Dest) Log(level logger.Level, format string, args ...any) {
-	d.Parent.Log(level, format, args...)
+func (d *Dest) Log(level logger.Level, tags []string, format string, args ...any) {
+	d.Parent.Log(level, tags, format, args...)
 }
 
 // Info returns runtime information.
@@ -104,13 +104,13 @@ func (d *Dest) Run(ctx context.Context) error {
 		MaxPacketSize: int(d.UDPMaxPayloadSize),
 		TLSConfig:     ptls.MakeConfig(d.DestFingerprint),
 		OnRequest: func(req *base.Request) {
-			d.Log(logger.Debug, "[c->s] %v", rtsp.RequestForLog(req))
+			d.Log(logger.Debug, []string{"c->s"}, "%v", rtsp.RequestForLog(req))
 		},
 		OnResponse: func(res *base.Response) {
-			d.Log(logger.Debug, "[s->c] %v", res)
+			d.Log(logger.Debug, []string{"s->c"}, "%v", res)
 		},
 		OnTransportSwitch: func(err error) {
-			d.Log(logger.Warn, err.Error())
+			d.Log(logger.Warn, nil, "%s", err.Error())
 		},
 	}
 

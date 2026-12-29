@@ -121,7 +121,7 @@ func (t *formatFMP4Track) write(sample *formatFMP4Sample) error {
 		t.f.currentSegment.initialize()
 		t.f.nextSegmentNumber++
 	} else if (dts - t.f.currentSegment.startDTS) < 0 { // BaseTime is negative, this is not supported by fMP4
-		t.f.ri.Log(logger.Warn, "sample of track %d received too late, discarding", t.initTrack.ID)
+		t.f.ri.Log(logger.Warn, nil, "sample of track %d received too late, discarding", t.initTrack.ID)
 		return nil
 	}
 

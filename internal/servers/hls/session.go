@@ -76,9 +76,9 @@ func (s *session) initialize() {
 	s.chReady = make(chan struct{})
 
 	if s.isCDN {
-		s.Log(logger.Info, "created (CDN)")
+		s.Log(logger.Info, nil, "created (CDN)")
 	} else {
-		s.Log(logger.Info, "created by %s", s.remoteAddr)
+		s.Log(logger.Info, nil, "created by %s", s.remoteAddr)
 	}
 
 	s.wg.Add(1)
@@ -95,9 +95,9 @@ func (s *session) close2() {
 }
 
 // Log implements logger.Writer.
-func (s *session) Log(level logger.Level, format string, args ...any) {
+func (s *session) Log(level logger.Level, tags []string, format string, args ...any) {
 	id := hex.EncodeToString(s.uuid[:4])
-	s.server.Log(level, "[session %v] "+format, append([]any{id}, args...)...)
+	s.server.Log(level, append([]string{"session " + id}, tags...), format, args...)
 }
 
 func (s *session) run() {
@@ -116,7 +116,7 @@ func (s *session) run() {
 
 	s.server.closeSession(s)
 
-	s.Log(logger.Info, "closed: %v", err)
+	s.Log(logger.Info, nil, "closed: %v", err)
 }
 
 func (s *session) runInner() error {
@@ -217,7 +217,7 @@ func (s *session) runInner2(errGroupCtx context.Context, errGroup *errgroup.Grou
 	res.Stream.AddReader(reader)
 	defer res.Stream.RemoveReader(reader)
 
-	s.Log(logger.Info, "is reading from muxer '%s'", s.pathName)
+	s.Log(logger.Info, nil, "is reading from muxer '%s'", s.pathName)
 
 	onUnreadHook := hooks.OnRead(hooks.OnReadParams{
 		Logger:          s,

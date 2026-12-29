@@ -33,12 +33,17 @@ func protocolListToString(protocols []version.Version) []string {
 	return result
 }
 
-type controlLogRecorder struct {
-	entries []string
+type controlLogEntry struct {
+	tags    []string
+	message string
 }
 
-func (r *controlLogRecorder) Log(_ logger.Level, format string, args ...any) {
-	r.entries = append(r.entries, fmt.Sprintf(format, args...))
+type controlLogRecorder struct {
+	entries []controlLogEntry
+}
+
+func (r *controlLogRecorder) Log(_ logger.Level, tags []string, format string, args ...any) {
+	r.entries = append(r.entries, controlLogEntry{tags: tags, message: fmt.Sprintf(format, args...)})
 }
 
 type publishRequest struct {
@@ -567,23 +572,23 @@ func TestClientControlMessageLogs(t *testing.T) {
 	for _, ca := range []struct {
 		name     string
 		publish  bool
-		messages []string
+		messages []controlLogEntry
 	}{
 		{
 			name: "subscribe",
-			messages: []string{
-				"[s->c] SETUP path= authority=",
-				"[c->s] SUBSCRIBE requestID=0 namespace=[] trackName=test",
-				"[s->c] SUBSCRIBE_OK trackAlias=7",
+			messages: []controlLogEntry{
+				{tags: []string{"s->c"}, message: "SETUP path= authority="},
+				{tags: []string{"c->s"}, message: "SUBSCRIBE requestID=0 namespace=[] trackName=test"},
+				{tags: []string{"s->c"}, message: "SUBSCRIBE_OK trackAlias=7"},
 			},
 		},
 		{
 			name:    "publish",
 			publish: true,
-			messages: []string{
-				"[s->c] SETUP path= authority=",
-				"[c->s] PUBLISH requestID=0 namespace=[] trackName=test trackAlias=7",
-				"[s->c] REQUEST_OK",
+			messages: []controlLogEntry{
+				{tags: []string{"s->c"}, message: "SETUP path= authority="},
+				{tags: []string{"c->s"}, message: "PUBLISH requestID=0 namespace=[] trackName=test trackAlias=7"},
+				{tags: []string{"s->c"}, message: "REQUEST_OK"},
 			},
 		},
 	} {
@@ -619,7 +624,10 @@ func TestClientControlMessageLogs(t *testing.T) {
 					bindNoopOnSubGroupFunc))
 			}
 
-			expected := append([]string{"[c->s] SETUP path=/test authority=" + address.Host}, ca.messages...)
+			expected := append([]controlLogEntry{{
+				tags:    []string{"c->s"},
+				message: "SETUP path=/test authority=" + address.Host,
+			}}, ca.messages...)
 			require.Equal(t, expected, logs.entries)
 		})
 	}

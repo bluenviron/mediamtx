@@ -413,7 +413,7 @@ func (f *formatMPEGTS) initialize() bool {
 	}
 
 	if len(tracks) == 0 {
-		f.ri.Log(logger.Warn, "no supported tracks found, skipping recording")
+		f.ri.Log(logger.Warn, nil, "no supported tracks found, skipping recording")
 		return false
 	}
 
@@ -423,7 +423,7 @@ func (f *formatMPEGTS) initialize() bool {
 	for _, medi := range f.ri.stream.OrigDesc.Medias {
 		for _, forma := range medi.Formats {
 			if !slices.Contains(setuppedFormats, forma) {
-				f.ri.Log(logger.Warn, "skipping track %d (%s)", n, formatlabel.FormatToLabel(forma))
+				f.ri.Log(logger.Warn, nil, "skipping track %d (%s)", n, formatlabel.FormatToLabel(forma))
 			}
 			n++
 		}
@@ -435,11 +435,11 @@ func (f *formatMPEGTS) initialize() bool {
 	f.mw = &mpegts.Writer{W: f.bw, Tracks: tracks}
 	err := f.mw.Initialize()
 	if err != nil {
-		f.ri.Log(logger.Warn, "unable to initialize MPEG-TS writer: %v", err)
+		f.ri.Log(logger.Warn, nil, "unable to initialize MPEG-TS writer: %v", err)
 		return false
 	}
 
-	f.ri.Log(logger.Info, "recording %s",
+	f.ri.Log(logger.Info, nil, "recording %s",
 		defs.FormatsInfo(setuppedFormats))
 
 	return true

@@ -22,7 +22,7 @@ type dummyPublisher struct{}
 
 func (d *dummyPublisher) Close() {}
 
-func (d *dummyPublisher) Log(_ logger.Level, _ string, _ ...any) {}
+func (d *dummyPublisher) Log(_ logger.Level, _ []string, _ string, _ ...any) {}
 
 func (d *dummyPublisher) APISourceDescribe() *defs.APIPathSource {
 	return nil
@@ -32,7 +32,7 @@ type dummyReader struct{}
 
 func (d *dummyReader) Close() {}
 
-func (d *dummyReader) Log(_ logger.Level, _ string, _ ...any) {}
+func (d *dummyReader) Log(_ logger.Level, _ []string, _ string, _ ...any) {}
 
 func (d *dummyReader) APIReaderDescribe() *defs.APIPathReader {
 	return nil

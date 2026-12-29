@@ -243,14 +243,14 @@ func (s *Server) Initialize() error {
 	if s.http3Server != nil {
 		transport += ", UDP/HTTP3"
 	}
-	s.Log(logger.Info, "started with listener on %s (%s)", s.Address, transport)
+	s.Log(logger.Info, nil, "started with listener on %s (%s)", s.Address, transport)
 
 	return nil
 }
 
 // Close closes the UI server.
 func (s *Server) Close() {
-	s.Log(logger.Info, "closing")
+	s.Log(logger.Info, nil, "closing")
 	s.httpServer.Close()
 	if s.http3Server != nil {
 		s.http3Server.Close()
@@ -258,8 +258,8 @@ func (s *Server) Close() {
 }
 
 // Log implements logger.Writer.
-func (s *Server) Log(level logger.Level, format string, args ...any) {
-	s.Parent.Log(level, "[UI] "+format, args...)
+func (s *Server) Log(level logger.Level, tags []string, format string, args ...any) {
+	s.Parent.Log(level, append([]string{"UI"}, tags...), format, args...)
 }
 
 func (s *Server) onRequest(w http.ResponseWriter, r *http.Request) {
@@ -281,7 +281,7 @@ func (s *Server) onRequest(w http.ResponseWriter, r *http.Request) {
 		} else {
 			auth.LogAndDelayError(&logger.InlineWriter{
 				Parent: s,
-				Prefix: "[conn " + r.RemoteAddr + "]",
+				Tag:    "conn " + r.RemoteAddr,
 			}, err)
 		}
 		http.Error(w, "authentication error", http.StatusUnauthorized)
@@ -341,6 +341,6 @@ func (s *Server) onRequest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) onListenError(ctx context.Context, err error) {
-	s.Log(logger.Error, "%s", err)
+	s.Log(logger.Error, nil, "%s", err)
 	s.Parent.OnFatalError(ctx, err)
 }

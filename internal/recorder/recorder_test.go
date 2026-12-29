@@ -1093,10 +1093,11 @@ func TestRecorderSkipTracksPartial(t *testing.T) {
 
 			n := 0
 
-			l := test.Logger(func(l logger.Level, format string, args ...any) {
+			l := test.Logger(func(l logger.Level, tags []string, format string, args ...any) {
 				if n == 0 {
 					require.Equal(t, logger.Warn, l)
-					require.Equal(t, "[recorder] skipping track 2 (VP8)", fmt.Sprintf(format, args...))
+					require.Equal(t, []string{"recorder"}, tags)
+					require.Equal(t, "skipping track 2 (VP8)", fmt.Sprintf(format, args...))
 				}
 				n++
 			})
@@ -1160,10 +1161,11 @@ func TestRecorderSkipTracksFull(t *testing.T) {
 
 			n := 0
 
-			l := test.Logger(func(l logger.Level, format string, args ...any) {
+			l := test.Logger(func(l logger.Level, tags []string, format string, args ...any) {
 				if n == 0 {
 					require.Equal(t, logger.Warn, l)
-					require.Equal(t, "[recorder] no supported tracks found, skipping recording", fmt.Sprintf(format, args...))
+					require.Equal(t, []string{"recorder"}, tags)
+					require.Equal(t, "no supported tracks found, skipping recording", fmt.Sprintf(format, args...))
 				}
 				n++
 			})

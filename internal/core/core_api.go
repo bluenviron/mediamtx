@@ -101,7 +101,7 @@ func (p *Core) doAPIConfigGlobalPatch(in conf.OptionalGlobal) (*conf.Conf, error
 		return nil, err
 	}
 
-	p.Log(logger.Info, "reloading configuration (API request)")
+	p.Log(logger.Info, nil, "reloading configuration (API request)")
 	return newConf, nil
 }
 
@@ -115,7 +115,7 @@ func (p *Core) doAPIConfigPathDefaultsPatch(in conf.OptionalPath) (*conf.Conf, e
 		return nil, err
 	}
 
-	p.Log(logger.Info, "reloading configuration (API request)")
+	p.Log(logger.Info, nil, "reloading configuration (API request)")
 	return newConf, nil
 }
 
@@ -127,7 +127,7 @@ func (p *Core) doAPIConfigPathAdd(name string, in conf.OptionalPath) (*conf.Conf
 		return nil, err
 	}
 
-	p.Log(logger.Info, "reloading configuration (API request)")
+	p.Log(logger.Info, nil, "reloading configuration (API request)")
 	return newConf, nil
 }
 
@@ -143,7 +143,7 @@ func (p *Core) doAPIConfigPathPatch(name string, in conf.OptionalPath) (*conf.Co
 		return nil, err
 	}
 
-	p.Log(logger.Info, "reloading configuration (API request)")
+	p.Log(logger.Info, nil, "reloading configuration (API request)")
 	return newConf, nil
 }
 
@@ -159,7 +159,7 @@ func (p *Core) doAPIConfigPathReplace(name string, in conf.OptionalPath) (*conf.
 		return nil, err
 	}
 
-	p.Log(logger.Info, "reloading configuration (API request)")
+	p.Log(logger.Info, nil, "reloading configuration (API request)")
 	return newConf, nil
 }
 
@@ -171,7 +171,7 @@ func (p *Core) doAPIConfigPathDelete(name string) (*conf.Conf, error) {
 		return nil, err
 	}
 
-	p.Log(logger.Info, "reloading configuration (API request)")
+	p.Log(logger.Info, nil, "reloading configuration (API request)")
 	return newConf, nil
 }
 

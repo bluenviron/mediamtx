@@ -122,7 +122,7 @@ func (c *conn) initialize() {
 	c.uuid = uuid.New()
 	c.state = defs.APISRTConnStateIdle
 
-	c.Log(logger.Info, "opened")
+	c.Log(logger.Info, nil, "opened")
 
 	c.wg.Add(1)
 	go c.run()
@@ -133,8 +133,8 @@ func (c *conn) Close() {
 }
 
 // Log implements logger.Writer.
-func (c *conn) Log(level logger.Level, format string, args ...any) {
-	c.parent.Log(level, "[conn %v] "+format, append([]any{c.connReq.RemoteAddr()}, args...)...)
+func (c *conn) Log(level logger.Level, tags []string, format string, args ...any) {
+	c.parent.Log(level, append([]string{fmt.Sprintf("conn %v", c.connReq.RemoteAddr())}, tags...), format, args...)
 }
 
 func (c *conn) ip() net.IP {
@@ -161,7 +161,7 @@ func (c *conn) run() { //nolint:dupl
 
 	c.parent.closeConn(c)
 
-	c.Log(logger.Info, "closed: %v", err)
+	c.Log(logger.Info, nil, "closed: %v", err)
 }
 
 func (c *conn) runInner() error {
@@ -267,9 +267,9 @@ func (c *conn) runPublish(errGroupCtx context.Context, errGroup *errgroup.Group,
 	decodeErrors := &errordumper.Dumper{
 		OnReport: func(val uint64, last error) {
 			if val == 1 {
-				c.Log(logger.Warn, "decode error: %v", last)
+				c.Log(logger.Warn, nil, "decode error: %v", last)
 			} else {
-				c.Log(logger.Warn, "%d decode errors, last was: %v", val, last)
+				c.Log(logger.Warn, nil, "%d decode errors, last was: %v", val, last)
 			}
 		},
 	}
@@ -399,7 +399,7 @@ func (c *conn) runRead(errGroupCtx context.Context, errGroup *errgroup.Group, st
 	c.sconn = sconn
 	c.mutex.Unlock()
 
-	c.Log(logger.Info, "is reading from path '%s', %s",
+	c.Log(logger.Info, nil, "is reading from path '%s', %s",
 		res.Path.Name(), defs.FormatsInfo(r.Formats()))
 
 	onUnreadHook := hooks.OnRead(hooks.OnReadParams{

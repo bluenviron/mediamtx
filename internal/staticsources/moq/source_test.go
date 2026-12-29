@@ -396,7 +396,7 @@ func freeUDPAddress(t *testing.T) string {
 
 type notReadyParent struct{}
 
-func (*notReadyParent) Log(_ logger.Level, _ string, _ ...any) {}
+func (*notReadyParent) Log(_ logger.Level, _ []string, _ string, _ ...any) {}
 
 func (*notReadyParent) SetReady(_ defs.PathSourceStaticSetReadyReq) defs.PathSourceStaticSetReadyRes {
 	panic("should not happen")

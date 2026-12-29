@@ -161,28 +161,28 @@ func (m *Metrics) Initialize() error {
 	} else {
 		str += " (TCP/HTTPS)"
 	}
-	m.Log(logger.Info, str)
+	m.Log(logger.Info, nil, "%s", str)
 
 	return nil
 }
 
 // Close closes Metrics.
 func (m *Metrics) Close() {
-	m.Log(logger.Info, "closing")
+	m.Log(logger.Info, nil, "closing")
 
 	m.httpServer.Close()
 
-	m.Log(logger.Debug, "closed")
+	m.Log(logger.Debug, nil, "closed")
 }
 
 func (m *Metrics) onListenError(ctx context.Context, err error) {
-	m.Log(logger.Error, "%s", err)
+	m.Log(logger.Error, nil, "%s", err)
 	m.Parent.OnFatalError(ctx, err)
 }
 
 // Log implements logger.Writer.
-func (m *Metrics) Log(level logger.Level, format string, args ...any) {
-	m.Parent.Log(level, "[metrics] "+format, args...)
+func (m *Metrics) Log(level logger.Level, tags []string, format string, args ...any) {
+	m.Parent.Log(level, append([]string{"metrics"}, tags...), format, args...)
 }
 
 func (m *Metrics) middlewarePreflightRequests(ctx *gin.Context) {
@@ -224,7 +224,7 @@ func (m *Metrics) middlewareAuth(ctx *gin.Context) {
 
 		auth.LogAndDelayError(&logger.InlineWriter{
 			Parent: m,
-			Prefix: fmt.Sprintf("[conn %v]", httpp.RemoteAddr(ctx)),
+			Tag:    "conn " + httpp.RemoteAddr(ctx),
 		}, err)
 
 		m.writeErrorNoLog(ctx, http.StatusUnauthorized, fmt.Errorf("authentication error"))

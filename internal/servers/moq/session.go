@@ -157,16 +157,16 @@ func (s *session) initialize() {
 	s.catalogProcessed = make(chan struct{})
 	s.done = make(chan struct{})
 
-	s.Log(logger.Info, "created by %s", s.conn.RemoteAddr())
+	s.Log(logger.Info, nil, "created by %s", s.conn.RemoteAddr())
 
 	s.wg.Add(1)
 	go s.run()
 }
 
 // Log implements logger.Writer.
-func (s *session) Log(level logger.Level, format string, args ...any) {
+func (s *session) Log(level logger.Level, tags []string, format string, args ...any) {
 	id := hex.EncodeToString(s.uuid[:4])
-	s.parent.Log(level, "[session %v] "+format, append([]any{id}, args...)...)
+	s.parent.Log(level, append([]string{"session " + id}, tags...), format, args...)
 }
 
 // Close implements defs.Reader.
@@ -196,7 +196,7 @@ func (s *session) run() {
 
 	s.parent.closeSession(s)
 
-	s.Log(logger.Info, "closed: %v", err)
+	s.Log(logger.Info, nil, "closed: %v", err)
 }
 
 func (s *session) runInner() error {
@@ -579,7 +579,7 @@ func (s *session) onSubscribeCatalog(
 	s.expiresAt = addRes.AuthRes.ExpiresAt
 	s.mutex.Unlock()
 
-	s.Log(logger.Info, "is reading from path %s", pathName)
+	s.Log(logger.Info, nil, "is reading from path %s", pathName)
 
 	wstream.SetWriteDeadline(time.Now().Add(time.Duration(s.writeTimeout))) //nolint:errcheck
 	err = wstream.WriteMessage(&controlmessage.SubscribeOk{TrackAlias: m.RequestID})

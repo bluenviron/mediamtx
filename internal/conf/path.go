@@ -547,81 +547,82 @@ func (pconf Path) Clone() *Path {
 func (pconf *Path) logDeprecations(l logger.Writer) {
 	switch {
 	case strings.HasPrefix(pconf.Source, "http://"):
-		l.Log(logger.Warn, "source 'http' is deprecated, use 'hls' instead")
+		l.Log(logger.Warn, nil, "source 'http' is deprecated, use 'hls' instead")
 
 	case strings.HasPrefix(pconf.Source, "https://"):
-		l.Log(logger.Warn, "source 'https' is deprecated, use 'hlss' instead")
+		l.Log(logger.Warn, nil, "source 'https' is deprecated, use 'hlss' instead")
 
 	case strings.HasPrefix(pconf.Source, "unix+rtp://"):
-		l.Log(logger.Warn, "source 'unix+rtp' is deprecated due to intrinsic instability, use 'udp+rtp' instead")
+		l.Log(logger.Warn, nil, "source 'unix+rtp' is deprecated due to intrinsic instability, use 'udp+rtp' instead")
 	}
 
 	if pconf.Fallback != nil {
-		l.Log(logger.Warn, "the 'fallback' feature is deprecated, use 'alwaysAvailable' instead")
+		l.Log(logger.Warn, nil, "the 'fallback' feature is deprecated, use 'alwaysAvailable' instead")
 	}
 
 	if pconf.Playback != nil {
-		l.Log(logger.Warn, "parameter 'playback' is deprecated and has no effect")
+		l.Log(logger.Warn, nil, "parameter 'playback' is deprecated and has no effect")
 	}
 
 	if pconf.DisablePublisherOverride != nil {
-		l.Log(logger.Warn, "parameter 'disablePublisherOverride' is deprecated "+
+		l.Log(logger.Warn, nil, "parameter 'disablePublisherOverride' is deprecated "+
 			"and has been replaced with 'overridePublisher'")
 	}
 
 	if pconf.SourceProtocol != nil {
-		l.Log(logger.Warn, "parameter 'sourceProtocol' is deprecated and has been replaced with 'rtspTransport'")
+		l.Log(logger.Warn, nil, "parameter 'sourceProtocol' is deprecated and has been replaced with 'rtspTransport'")
 	}
 
 	if pconf.SourceAnyPortEnable != nil {
-		l.Log(logger.Warn, "parameter 'sourceAnyPortEnable' is deprecated and has been replaced with 'rtspAnyPort'")
+		l.Log(logger.Warn, nil, "parameter 'sourceAnyPortEnable' is deprecated and has been replaced with 'rtspAnyPort'")
 	}
 
 	if pconf.RPICameraProfile != nil {
-		l.Log(logger.Warn, "parameter 'rpiCameraProfile' is deprecated"+
+		l.Log(logger.Warn, nil, "parameter 'rpiCameraProfile' is deprecated"+
 			" and has been replaced with 'rpiCameraHardwareH264Profile'")
 	}
 
 	if pconf.RPICameraLevel != nil {
-		l.Log(logger.Warn, "parameter 'rpiCameraLevel' is deprecated"+
+		l.Log(logger.Warn, nil, "parameter 'rpiCameraLevel' is deprecated"+
 			" and has been replaced with 'rpiCameraHardwareH264Level'")
 	}
 
 	if pconf.RPICameraHardwareH264Profile != nil {
-		l.Log(logger.Warn, "parameter 'rpiCameraHardwareH264Profile' is deprecated"+
+		l.Log(logger.Warn, nil, "parameter 'rpiCameraHardwareH264Profile' is deprecated"+
 			" and has been replaced with 'rpiCameraH264Profile'")
 	}
 
 	if pconf.RPICameraHardwareH264Level != nil {
-		l.Log(logger.Warn, "parameter 'rpiCameraHardwareH264Level' is deprecated"+
+		l.Log(logger.Warn, nil, "parameter 'rpiCameraHardwareH264Level' is deprecated"+
 			" and has been replaced with 'rpiCameraH264Level'")
 	}
 
 	if pconf.RPICameraSoftwareH264Profile != nil {
-		l.Log(logger.Warn, "parameter 'rpiCameraSoftwareH264Profile' is deprecated"+
+		l.Log(logger.Warn, nil, "parameter 'rpiCameraSoftwareH264Profile' is deprecated"+
 			" and has been replaced with 'rpiCameraH264Profile'")
 	}
 
 	if pconf.RPICameraSoftwareH264Level != nil {
-		l.Log(logger.Warn, "parameter 'rpiCameraSoftwareH264Level' is deprecated"+
+		l.Log(logger.Warn, nil, "parameter 'rpiCameraSoftwareH264Level' is deprecated"+
 			" and has been replaced with 'rpiCameraH264Level'")
 	}
 
 	if pconf.RPICameraJPEGQuality != nil {
-		l.Log(logger.Warn, "parameter 'rpiCameraJPEGQuality' is deprecated"+
+		l.Log(logger.Warn, nil, "parameter 'rpiCameraJPEGQuality' is deprecated"+
 			" and has been replaced with 'rpiCameraMJPEGQuality'")
 	}
 
 	if pconf.RunOnReady != nil {
-		l.Log(logger.Warn, "parameter 'runOnReady' is deprecated and has been replaced with 'runOnAvailable'")
+		l.Log(logger.Warn, nil, "parameter 'runOnReady' is deprecated and has been replaced with 'runOnAvailable'")
 	}
 
 	if pconf.RunOnReadyRestart != nil {
-		l.Log(logger.Warn, "parameter 'runOnReadyRestart' is deprecated and has been replaced with 'runOnAvailableRestart'")
+		l.Log(logger.Warn, nil,
+			"parameter 'runOnReadyRestart' is deprecated and has been replaced with 'runOnAvailableRestart'")
 	}
 
 	if pconf.RunOnNotReady != nil {
-		l.Log(logger.Warn, "parameter 'runOnNotReady' is deprecated and has been replaced with 'runOnUnavailable'")
+		l.Log(logger.Warn, nil, "parameter 'runOnNotReady' is deprecated and has been replaced with 'runOnUnavailable'")
 	}
 }
 
@@ -1052,7 +1053,7 @@ func (pconf *Path) validate(
 	if pconf.Record &&
 		!strings.Contains(pconf.RecordPath, "%z") &&
 		!strings.Contains(pconf.RecordPath, "%s") {
-		l.Log(logger.Warn, "path '%s': recordPath without '%%z' causes segments to be overwritten "+
+		l.Log(logger.Warn, nil, "path '%s': recordPath without '%%z' causes segments to be overwritten "+
 			"or placed at wrong time during daylight saving time switches", name)
 	}
 

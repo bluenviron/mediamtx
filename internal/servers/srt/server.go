@@ -151,7 +151,7 @@ func (s *Server) Initialize() error {
 	s.chAPIConnsGet = make(chan serverAPIConnsGetReq)
 	s.chAPIConnsKick = make(chan serverAPIConnsKickReq)
 
-	s.Log(logger.Info, "started with listener on "+s.Address+" (UDP/SRT)")
+	s.Log(logger.Info, nil, "started with listener on "+s.Address+" (UDP/SRT)")
 
 	l := &listener{
 		ln:     s.ln,
@@ -171,13 +171,13 @@ func (s *Server) Initialize() error {
 }
 
 // Log implements logger.Writer.
-func (s *Server) Log(level logger.Level, format string, args ...any) {
-	s.Parent.Log(level, "[SRT] "+format, args...)
+func (s *Server) Log(level logger.Level, tags []string, format string, args ...any) {
+	s.Parent.Log(level, append([]string{"SRT"}, tags...), format, args...)
 }
 
 // Close closes the server.
 func (s *Server) Close() {
-	s.Log(logger.Info, "closing")
+	s.Log(logger.Info, nil, "closing")
 
 	if !interfaceIsEmpty(s.Metrics) {
 		s.Metrics.SetSRTServer(nil)
@@ -186,7 +186,7 @@ func (s *Server) Close() {
 	s.ctxCancel()
 	s.wg.Wait()
 
-	s.Log(logger.Debug, "closed")
+	s.Log(logger.Debug, nil, "closed")
 }
 
 func (s *Server) run() {
@@ -196,7 +196,7 @@ outer:
 	for {
 		select {
 		case err := <-s.chListenError:
-			s.Log(logger.Error, "%s", err)
+			s.Log(logger.Error, nil, "%s", err)
 			s.Parent.OnFatalError(s.ctx, err)
 			break outer
 

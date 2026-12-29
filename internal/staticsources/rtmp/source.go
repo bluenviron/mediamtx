@@ -38,8 +38,8 @@ type Source struct {
 }
 
 // Log implements logger.Writer.
-func (s *Source) Log(level logger.Level, format string, args ...any) {
-	s.Parent.Log(level, "[RTMP source] "+format, args...)
+func (s *Source) Log(level logger.Level, tags []string, format string, args ...any) {
+	s.Parent.Log(level, append([]string{"RTMP source"}, tags...), format, args...)
 }
 
 // Info returns runtime information.
@@ -62,7 +62,7 @@ func (s *Source) Info() defs.StaticSourceInfo {
 
 // Run implements StaticSource.
 func (s *Source) Run(params defs.StaticSourceRunParams) error {
-	s.Log(logger.Debug, "connecting")
+	s.Log(logger.Debug, nil, "connecting")
 
 	u, err := url.Parse(params.ResolvedSource)
 	if err != nil {

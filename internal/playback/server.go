@@ -80,7 +80,7 @@ func (s *Server) Initialize() error {
 	} else {
 		str += " (TCP/HTTPS)"
 	}
-	s.Log(logger.Info, str)
+	s.Log(logger.Info, nil, "%s", str)
 
 	return nil
 }
@@ -92,21 +92,21 @@ func (s *Server) HTTPHandler() http.Handler {
 
 // Close closes Server.
 func (s *Server) Close() {
-	s.Log(logger.Info, "closing")
+	s.Log(logger.Info, nil, "closing")
 
 	s.httpServer.Close()
 
-	s.Log(logger.Debug, "closed")
+	s.Log(logger.Debug, nil, "closed")
 }
 
 func (s *Server) onListenError(ctx context.Context, err error) {
-	s.Log(logger.Error, "%s", err)
+	s.Log(logger.Error, nil, "%s", err)
 	s.Parent.OnFatalError(ctx, err)
 }
 
 // Log implements logger.Writer.
-func (s *Server) Log(level logger.Level, format string, args ...any) {
-	s.Parent.Log(level, "[playback] "+format, args...)
+func (s *Server) Log(level logger.Level, tags []string, format string, args ...any) {
+	s.Parent.Log(level, append([]string{"playback"}, tags...), format, args...)
 }
 
 // ReloadPathConfs is called by core.Core.
@@ -118,7 +118,7 @@ func (s *Server) ReloadPathConfs(pathConfs map[string]*conf.Path) {
 
 func (s *Server) writeError(ctx *gin.Context, status int, err error) {
 	// show error in logs
-	s.Log(logger.Error, err.Error())
+	s.Log(logger.Error, nil, "%s", err.Error())
 
 	// add error to response
 	ctx.AbortWithStatusJSON(status, &defs.APIError{
@@ -175,7 +175,7 @@ func (s *Server) doAuth(ctx *gin.Context, pathName string) bool {
 
 		auth.LogAndDelayError(&logger.InlineWriter{
 			Parent: s,
-			Prefix: fmt.Sprintf("[conn %v]", httpp.RemoteAddr(ctx)),
+			Tag:    "conn " + httpp.RemoteAddr(ctx),
 		}, err)
 
 		s.writeErrorNoLog(ctx, http.StatusUnauthorized, fmt.Errorf("authentication error"))

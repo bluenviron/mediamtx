@@ -109,8 +109,8 @@ func (s *httpServer) initialize() error {
 }
 
 // Log implements logger.Writer.
-func (s *httpServer) Log(level logger.Level, format string, args ...any) {
-	s.parent.Log(level, format, args...)
+func (s *httpServer) Log(level logger.Level, tags []string, format string, args ...any) {
+	s.parent.Log(level, tags, format, args...)
 }
 
 func (s *httpServer) close() {
@@ -207,7 +207,7 @@ func (s *httpServer) onRequest(ctx *gin.Context) {
 		_, err := s.pathManager.FindPathConf(defs.PathFindPathConfReq{
 			Author: &logger.InlineWriter{
 				Parent: s,
-				Prefix: fmt.Sprintf("[conn %v]", httpp.RemoteAddr(ctx)),
+				Tag:    "conn " + httpp.RemoteAddr(ctx),
 			},
 			AccessRequest: defs.PathAccessRequest{
 				Name:                 dir,

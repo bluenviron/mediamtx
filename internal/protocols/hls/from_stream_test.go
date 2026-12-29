@@ -22,7 +22,7 @@ func TestFromStreamNoSupportedCodecs(t *testing.T) {
 	}}}
 
 	r := &stream.Reader{
-		Parent: test.Logger(func(logger.Level, string, ...any) {
+		Parent: test.Logger(func(logger.Level, []string, string, ...any) {
 			t.Error("should not happen")
 		}),
 	}
@@ -54,7 +54,7 @@ func TestFromStreamSkipUnsupportedTracks(t *testing.T) {
 	n := 0
 
 	r := &stream.Reader{
-		Parent: test.Logger(func(l logger.Level, format string, args ...any) {
+		Parent: test.Logger(func(l logger.Level, _ []string, format string, args ...any) {
 			require.Equal(t, logger.Warn, l)
 			switch n {
 			case 0:
@@ -80,7 +80,7 @@ func TestFromStreamKLVRequiresMPEGTSVariant(t *testing.T) {
 		}}}
 
 		r := &stream.Reader{
-			Parent: test.Logger(func(logger.Level, string, ...any) {
+			Parent: test.Logger(func(logger.Level, []string, string, ...any) {
 				t.Error("should not happen")
 			}),
 		}
@@ -106,7 +106,7 @@ func TestFromStreamKLVRequiresMPEGTSVariant(t *testing.T) {
 		n := 0
 
 		r := &stream.Reader{
-			Parent: test.Logger(func(l logger.Level, f string, args ...any) {
+			Parent: test.Logger(func(l logger.Level, _ []string, f string, args ...any) {
 				require.Equal(t, logger.Warn, l)
 				require.Equal(t, "skipping track 2 (KLV)", fmt.Sprintf(f, args...))
 				n++
@@ -144,7 +144,7 @@ func TestFromStreamMPEGTSVariantSkipUnsupportedAudio(t *testing.T) {
 			n := 0
 
 			r := &stream.Reader{
-				Parent: test.Logger(func(l logger.Level, f string, args ...any) {
+				Parent: test.Logger(func(l logger.Level, _ []string, f string, args ...any) {
 					require.Equal(t, logger.Warn, l)
 					require.Equal(t, "skipping track 2 (Opus)", fmt.Sprintf(f, args...))
 					n++
@@ -177,7 +177,7 @@ func TestFromStreamMPEGTSVariantNoSupportedAudio(t *testing.T) {
 	}}}
 
 	r := &stream.Reader{
-		Parent: test.Logger(func(logger.Level, string, ...any) {
+		Parent: test.Logger(func(logger.Level, []string, string, ...any) {
 			t.Error("should not happen")
 		}),
 	}
@@ -216,7 +216,7 @@ func TestFromStreamMPEGTSVariantSkipExtraAudio(t *testing.T) {
 			n := 0
 
 			r := &stream.Reader{
-				Parent: test.Logger(func(l logger.Level, f string, args ...any) {
+				Parent: test.Logger(func(l logger.Level, _ []string, f string, args ...any) {
 					require.Equal(t, logger.Warn, l)
 					require.Equal(t, "skipping track 3 (MPEG-4 Audio)", fmt.Sprintf(f, args...))
 					n++
