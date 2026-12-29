@@ -281,16 +281,15 @@ func TestCoreUIAuthorization(t *testing.T) {
 }
 
 func TestCoreUIEncryptedOnly(t *testing.T) {
-	ports := func() [5]int {
-		var ret [5]int
-		for i := range ret {
-			ln, err := net.Listen("tcp4", "127.0.0.1:0")
-			require.NoError(t, err)
-			defer ln.Close()
-			ret[i] = ln.Addr().(*net.TCPAddr).Port
-		}
-		return ret
-	}()
+	// Use fixed ports outside the usual Linux ephemeral range so the :0 listeners
+	// cannot reclaim them during startup or reload.
+	const (
+		uiPort    = 18050
+		rtspPort  = 18554
+		rtspsPort = 18322
+		rtmpPort  = 11935
+		rtmpsPort = 11936
+	)
 
 	cert := test.CreateTempFile(t, test.TLSCertPub)
 	key := test.CreateTempFile(t, test.TLSCertKey)
@@ -300,14 +299,14 @@ func TestCoreUIEncryptedOnly(t *testing.T) {
 		"rtspTransports: [tcp]\nrtspEncryption: optional\nrtspAddress: 127.0.0.1:%d\nrtspsAddress: 127.0.0.1:%d\n"+
 		"rtmpEncryption: optional\nrtmpAddress: 127.0.0.1:%d\nrtmpsAddress: 127.0.0.1:%d\n"+
 		"rtspServerCert: %s\nrtspServerKey: %s\nrtmpServerCert: %s\nrtmpServerKey: %s\n",
-		ports[0], ports[1], ports[2], ports[3], ports[4], cert, key, cert, key)+uiTestAuthConfig)
+		uiPort, rtspPort, rtspsPort, rtmpPort, rtmpsPort, cert, key, cert, key)+uiTestAuthConfig)
 
 	hc := clientForUI(t)
-	base := fmt.Sprintf("https://127.0.0.1:%d", ports[0])
+	base := fmt.Sprintf("https://127.0.0.1:%d", uiPort)
 	res, body := requestUI(t, hc, http.MethodGet, base+"/ui", "")
 	require.Equal(t, http.StatusOK, res.StatusCode)
-	require.Contains(t, string(body), fmt.Sprintf(`"rtspPort":%d,"rtspEncryptedOnly":false`, ports[1]))
-	require.Contains(t, string(body), fmt.Sprintf(`"rtmpPort":%d,"rtmpEncryptedOnly":false`, ports[3]))
+	require.Contains(t, string(body), fmt.Sprintf(`"rtspPort":%d,"rtspEncryptedOnly":false`, rtspPort))
+	require.Contains(t, string(body), fmt.Sprintf(`"rtmpPort":%d,"rtmpEncryptedOnly":false`, rtmpPort))
 
 	res, _ = requestUI(t, hc, http.MethodPatch, base+"/api/v3/config/global/patch",
 		`{"rtspEncryption":"strict","rtmpEncryption":"strict"}`)
@@ -320,8 +319,8 @@ func TestCoreUIEncryptedOnly(t *testing.T) {
 		defer probe.Body.Close()
 		payload, err := io.ReadAll(probe.Body)
 		return err == nil && probe.StatusCode == http.StatusOK &&
-			strings.Contains(string(payload), fmt.Sprintf(`"rtspPort":%d,"rtspEncryptedOnly":true`, ports[2])) &&
-			strings.Contains(string(payload), fmt.Sprintf(`"rtmpPort":%d,"rtmpEncryptedOnly":true`, ports[4]))
+			strings.Contains(string(payload), fmt.Sprintf(`"rtspPort":%d,"rtspEncryptedOnly":true`, rtspsPort)) &&
+			strings.Contains(string(payload), fmt.Sprintf(`"rtmpPort":%d,"rtmpEncryptedOnly":true`, rtmpsPort))
 	}, 3*time.Second, 25*time.Millisecond)
 }
 

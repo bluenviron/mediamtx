@@ -26,7 +26,7 @@ writeTimeout: 10s
 # Size of the queue of outgoing packets. It must be a power of two, up to 1048576.
 # A higher value allows to increase throughput, a lower value allows to save RAM.
 writeQueueSize: 512
-# Maximum size of outgoing UDP payloads.
+# Maximum size of outgoing UDP payloads, between 256 and 1472 bytes.
 # It defaults to the maximum packet size on ethernet (1500) minus IPv6 and UDP headers (48).
 # This can be decreased to avoid fragmentation on networks with a low MTU.
 udpMaxPayloadSize: 1452

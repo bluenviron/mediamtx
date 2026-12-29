@@ -391,6 +391,23 @@ func TestConfFromEnv(t *testing.T) {
 	})
 }
 
+func TestConfUDPMaxPayloadSizeFromEnv(t *testing.T) {
+	for _, value := range []string{"0", "255"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("MTX_UDPMAXPAYLOADSIZE", value)
+			_, _, err := conf.Load("", nil, nil)
+			require.EqualError(t, err, "'udpMaxPayloadSize' must be at least 256")
+		})
+	}
+
+	t.Run("256", func(t *testing.T) {
+		t.Setenv("MTX_UDPMAXPAYLOADSIZE", "256")
+		cfg, _, err := conf.Load("", nil, nil)
+		require.NoError(t, err)
+		require.EqualValues(t, 256, cfg.UDPMaxPayloadSize)
+	})
+}
+
 func TestConfAlwaysAvailableTracksFromEnv(t *testing.T) {
 	for _, codec := range []string{"MPEG4Audio", "G711", "LPCM"} {
 		t.Run(codec, func(t *testing.T) {
@@ -650,6 +667,11 @@ func TestConfErrors(t *testing.T) {
 			"invalid udpMaxPayloadSize",
 			"udpMaxPayloadSize: 5000\n",
 			"'udpMaxPayloadSize' must be less than 1472",
+		},
+		{
+			"negative udpMaxPayloadSize",
+			"udpMaxPayloadSize: -1\n",
+			"'udpMaxPayloadSize' must be non-negative",
 		},
 		{
 			"invalid srtMinLatency",
