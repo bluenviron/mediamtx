@@ -15,7 +15,16 @@ type Unmarshaler interface {
 	UnmarshalEnv(prefix string, v string) error
 }
 
-func envHasAtLeastAKeyWithPrefix(env map[string]string, prefix string) bool {
+// PrefixUnmarshaler loads a configuration value from a key and its nested keys.
+type PrefixUnmarshaler interface {
+	UnmarshalEnvPrefix(prefix string) error
+}
+
+func envHasKeyOrDescendant(env map[string]string, prefix string) bool {
+	if _, ok := env[prefix]; ok {
+		return true
+	}
+	prefix += "_"
 	for key := range env {
 		if strings.HasPrefix(key, prefix) {
 			return true
@@ -53,8 +62,17 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 			if err != nil {
 				return fmt.Errorf("%s: %w", prefix, err)
 			}
-		} else if envHasAtLeastAKeyWithPrefix(env, prefix) {
-			err := i.UnmarshalEnv(prefix, "")
+		}
+		return nil
+	}
+
+	if i, ok := reflect.TypeAssert[PrefixUnmarshaler](prv); ok {
+		if envHasKeyOrDescendant(env, prefix) {
+			if prv.IsNil() {
+				prv.Set(reflect.New(rt))
+				i = prv.Interface().(PrefixUnmarshaler)
+			}
+			err := i.UnmarshalEnvPrefix(prefix)
 			if err != nil {
 				return fmt.Errorf("%s: %w", prefix, err)
 			}
@@ -154,8 +172,7 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 
 			mapKeyLower := strings.ToLower(mapKey)
 			nv := prv.Elem().MapIndex(reflect.ValueOf(mapKeyLower))
-			zero := reflect.Value{}
-			if nv == zero {
+			if !nv.IsValid() || nv.IsNil() {
 				nv = reflect.New(rt.Elem().Elem())
 				prv.Elem().SetMapIndex(reflect.ValueOf(mapKeyLower), nv)
 			}
@@ -258,7 +275,7 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 			} else {
 				for i := 0; ; i++ {
 					itemPrefix := prefix + "_" + strconv.FormatInt(int64(i), 10)
-					if !envHasAtLeastAKeyWithPrefix(env, itemPrefix) && (prv.IsZero() || prv.Elem().Len() <= i) {
+					if !envHasKeyOrDescendant(env, itemPrefix) && (prv.IsZero() || prv.Elem().Len() <= i) {
 						break
 					}
 

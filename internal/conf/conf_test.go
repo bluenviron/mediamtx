@@ -346,6 +346,28 @@ func TestConfFromEnv(t *testing.T) {
 		require.Equal(t, "rtsp://testing", pa.Source)
 	})
 
+	t.Run("override null path", func(t *testing.T) {
+		t.Setenv("MTX_PATHS_CAM_SOURCE", "rtsp://testing")
+		file := createTempFile(t, []byte("paths:\n  cam: null\n"))
+
+		cfg, _, err := conf.Load(file, nil, nil)
+		require.NoError(t, err)
+		require.Equal(t, "rtsp://testing", cfg.Paths["cam"].Source)
+	})
+
+	t.Run("ignore non-exact keys for scalar decoders", func(t *testing.T) {
+		t.Setenv("MTX_PROTOCOLS_EXTRA", "tcp")
+		t.Setenv("MTX_PATHS_CAM_SOURCEONDEMANDSTARTTIMEOUT_EXTRA", "1s")
+		t.Setenv("MTX_PATHS_CAM_RUNONDEMANDSTARTTIMEOUT", "2s")
+		file := createTempFile(t, []byte("pathDefaults:\n  sourceOnDemandStartTimeout: 3s\n"))
+
+		cfg, _, err := conf.Load(file, nil, nil)
+		require.NoError(t, err)
+		require.Nil(t, cfg.Protocols)
+		require.Equal(t, conf.Duration(3*time.Second), cfg.Paths["cam"].SourceOnDemandStartTimeout)
+		require.Equal(t, conf.Duration(2*time.Second), cfg.Paths["cam"].RunOnDemandStartTimeout)
+	})
+
 	t.Run("empty auth internal user ips", func(t *testing.T) {
 		t.Setenv("MTX_AUTHINTERNALUSERS_0_IPS", "")
 
