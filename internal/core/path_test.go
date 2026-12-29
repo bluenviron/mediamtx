@@ -50,6 +50,44 @@ func (sh *testServer) OnPlay(ctx *gortsplib.ServerHandlerOnPlayCtx) (*base.Respo
 
 var _ defs.Path = &path{}
 
+func TestPathRunOnInit(t *testing.T) {
+	for _, ca := range []string{"success", "listener failure"} {
+		t.Run(ca, func(t *testing.T) {
+			dir := t.TempDir()
+			logFile := filepath.Join(dir, "log")
+			marker := filepath.Join(dir, "started")
+			address := "127.0.0.1:0"
+			if ca == "listener failure" {
+				ln, err := net.Listen("tcp", "127.0.0.1:0")
+				require.NoError(t, err)
+				defer ln.Close()
+				address = ln.Addr().String()
+			}
+
+			p, ok := newInstance(t, "logDestinations: [file]\n"+
+				"logFile: "+logFile+"\n"+
+				"rtsp: no\nrtmp: no\nhls: no\nwebrtc: no\nsrt: no\nmoq: no\n"+
+				"api: yes\napiAddress: "+address+"\n"+
+				"paths:\n  test:\n    runOnInit: touch "+marker+"\n")
+			if ca == "listener failure" {
+				require.False(t, ok)
+				data, err := os.ReadFile(logFile)
+				require.NoError(t, err)
+				require.NotContains(t, string(data), "runOnInit command started")
+				require.NoFileExists(t, marker)
+				return
+			}
+
+			require.True(t, ok)
+			defer p.Close()
+			require.Eventually(t, func() bool {
+				_, err := os.Stat(marker)
+				return err == nil
+			}, 5*time.Second, 20*time.Millisecond)
+		})
+	}
+}
+
 func TestPathRunOnDemand(t *testing.T) {
 	for _, ca := range []string{"describe", "setup", "describe and setup"} {
 		t.Run(ca, func(t *testing.T) {

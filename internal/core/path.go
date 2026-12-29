@@ -143,6 +143,8 @@ type path struct {
 	forwardManager                 *forward.Manager
 	availableTime                  time.Time
 	onlineTime                     time.Time
+	listenersReady                 <-chan struct{}
+	onUnInitHook                   func()
 	onUnDemandHook                 func(string)
 	onUnavailableHook              func()
 	onOfflineHook                  func()
@@ -276,13 +278,6 @@ func (pa *path) run() {
 		}
 	}
 
-	onUnInitHook := hooks.OnInit(hooks.OnInitParams{
-		Logger:          pa,
-		ExternalCmdPool: pa.externalCmdPool,
-		Conf:            pa.conf,
-		ExternalCmdEnv:  pa.ExternalCmdEnv(),
-	})
-
 	err := pa.runInner()
 
 	// call before destroying context
@@ -295,7 +290,9 @@ func (pa *path) run() {
 	pa.onDemandPublisherReadyTimer.Stop()
 	pa.onDemandPublisherCloseTimer.Stop()
 
-	onUnInitHook()
+	if pa.onUnInitHook != nil {
+		pa.onUnInitHook()
+	}
 
 	for _, req := range pa.describeRequestsOnHold {
 		req.Res <- defs.PathDescribeRes{Err: fmt.Errorf("terminated")}
@@ -329,6 +326,15 @@ func (pa *path) run() {
 func (pa *path) runInner() error {
 	for {
 		select {
+		case <-pa.listenersReady:
+			pa.listenersReady = nil
+			pa.onUnInitHook = hooks.OnInit(hooks.OnInitParams{
+				Logger:          pa,
+				ExternalCmdPool: pa.externalCmdPool,
+				Conf:            pa.conf,
+				ExternalCmdEnv:  pa.ExternalCmdEnv(),
+			})
+
 		case <-pa.onDemandStaticSourceReadyTimer.C:
 			pa.doOnDemandStaticSourceReadyTimer()
 
