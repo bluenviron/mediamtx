@@ -330,7 +330,7 @@ func TestCoreUIViewDimensions(t *testing.T) {
 		"api: yes\napiAddress: 127.0.0.1:0\npprof: yes\npprofAddress: 127.0.0.1:0\n"+
 		"playback: yes\nplaybackAddress: 127.0.0.1:0\n"+
 		"uiViews:\n"+
-		"  - {name: Lobby, paths: [{name: cam1}]}\n"+
+		"  - {name: Lobby, rows: 0, paths: [{name: cam1, cols: 0}]}\n"+
 		"  - {name: Custom, cols: 5, paths: [{name: cam2, rows: 2, cols: 3}]}\n"+
 		"  - {name: Empty}\n"+uiTestAuthConfig)
 	hc := clientForUI(t)
@@ -351,9 +351,9 @@ func TestCoreUIViewDimensions(t *testing.T) {
 	require.Equal(t, 3, parameters.AllStreamsRows)
 	require.Equal(t, 4, parameters.AllStreamsCols)
 	require.JSONEq(t, `[
-		{"name":"Lobby","paths":[{"name":"cam1"}]},
-		{"name":"Custom","cols":5,"paths":[{"name":"cam2","rows":2,"cols":3}]},
-		{"name":"Empty","paths":[]}
+		{"name":"Lobby","rows":2,"cols":2,"paths":[{"name":"cam1","rows":1,"cols":1}]},
+		{"name":"Custom","rows":2,"cols":5,"paths":[{"name":"cam2","rows":2,"cols":3}]},
+		{"name":"Empty","rows":2,"cols":2,"paths":[]}
 	]`, string(parameters.Views))
 
 	patchURL := base + "/api/v3/config/global/patch"
@@ -367,22 +367,14 @@ func TestCoreUIViewDimensions(t *testing.T) {
 		view  string
 		error string
 	}{
-		{`{"name":"Lobby","rows":0,"paths":[{"name":"cam1"}]}`, "rows for view 'Lobby' must be between 1 and 6"},
-		{`{"name":"Lobby","cols":0,"paths":[{"name":"cam1"}]}`, "cols for view 'Lobby' must be between 1 and 6"},
+		{`{"name":"Lobby","rows":7,"paths":[{"name":"cam1"}]}`, "rows for view 'Lobby' must be between 1 and 6"},
+		{`{"name":"Lobby","cols":7,"paths":[{"name":"cam1"}]}`, "cols for view 'Lobby' must be between 1 and 6"},
 		{
 			`{"name":"Lobby","paths":[{"name":"cam1","rows":3}]}`,
 			"rows for path 'cam1' in view 'Lobby' must be between 1 and 2",
 		},
 		{
 			`{"name":"Lobby","paths":[{"name":"cam1","cols":3}]}`,
-			"cols for path 'cam1' in view 'Lobby' must be between 1 and 2",
-		},
-		{
-			`{"name":"Lobby","paths":[{"name":"cam1","rows":0}]}`,
-			"rows for path 'cam1' in view 'Lobby' must be between 1 and 2",
-		},
-		{
-			`{"name":"Lobby","paths":[{"name":"cam1","cols":0}]}`,
 			"cols for path 'cam1' in view 'Lobby' must be between 1 and 2",
 		},
 	} {

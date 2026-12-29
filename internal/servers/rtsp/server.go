@@ -94,18 +94,18 @@ type Server struct {
 	Address             string
 	AuthMethods         []auth.Method
 	DumpPackets         bool
-	UDPReadBufferSize   uint
-	UDPWriteBufferSize  uint
-	UDPMaxPayloadSize   int
+	UDPReadBufferSize   uint64
+	UDPWriteBufferSize  uint64
+	UDPMaxPayloadSize   uint64
 	ReadTimeout         conf.Duration
 	WriteTimeout        conf.Duration
-	WriteQueueSize      int
+	WriteQueueSize      uint64
 	RTSPTransports      conf.RTSPTransports
 	RTPAddress          string
 	RTCPAddress         string
 	MulticastIPRange    string
-	MulticastRTPPort    int
-	MulticastRTCPPort   int
+	MulticastRTPPort    uint64
+	MulticastRTCPPort   uint64
 	Encryption          bool
 	ServerCert          string
 	ServerKey           string
@@ -143,8 +143,8 @@ func (s *Server) Initialize() error {
 		WriteTimeout:       time.Duration(s.WriteTimeout),
 		UDPReadBufferSize:  int(s.UDPReadBufferSize),
 		UDPWriteBufferSize: int(s.UDPWriteBufferSize),
-		WriteQueueSize:     s.WriteQueueSize,
-		MaxPacketSize:      s.UDPMaxPayloadSize,
+		WriteQueueSize:     int(s.WriteQueueSize),
+		MaxPacketSize:      int(s.UDPMaxPayloadSize),
 		RTSPAddress:        s.Address,
 		AuthMethods:        s.AuthMethods,
 	}
@@ -156,8 +156,8 @@ func (s *Server) Initialize() error {
 
 	if _, ok := s.RTSPTransports[gortsplib.ProtocolUDPMulticast]; ok {
 		s.srv.MulticastIPRange = s.MulticastIPRange
-		s.srv.MulticastRTPPort = s.MulticastRTPPort
-		s.srv.MulticastRTCPPort = s.MulticastRTCPPort
+		s.srv.MulticastRTPPort = int(s.MulticastRTPPort)
+		s.srv.MulticastRTCPPort = int(s.MulticastRTCPPort)
 	}
 
 	if s.Encryption {

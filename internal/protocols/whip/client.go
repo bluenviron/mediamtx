@@ -96,8 +96,8 @@ type Client struct {
 	OutboundDataChannels []*webrtc.OutboundDataChannel
 	HTTPClient           *http.Client
 	BearerToken          string
-	UDPReadBufferSize    uint
-	UDPWriteBufferSize   uint
+	UDPReadBufferSize    uint64
+	UDPWriteBufferSize   uint64
 	SupportsIPv6         bool
 	STUNGatherTimeout    time.Duration
 	HandshakeTimeout     time.Duration
@@ -127,8 +127,8 @@ func (c *Client) Initialize(ctx context.Context) error {
 
 	c.pc = &webrtc.PeerConnection{
 		Net: &webrtc.Net{
-			UDPReadBufferSize:  int(c.UDPReadBufferSize),
-			UDPWriteBufferSize: int(c.UDPWriteBufferSize),
+			UDPReadBufferSize:  c.UDPReadBufferSize,
+			UDPWriteBufferSize: c.UDPWriteBufferSize,
 		},
 		LocalRandomUDP:       true,
 		SupportsIPv6:         c.SupportsIPv6,

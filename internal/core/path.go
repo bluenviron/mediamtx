@@ -116,10 +116,10 @@ type path struct {
 	rtspAddress        string
 	readTimeout        conf.Duration
 	writeTimeout       conf.Duration
-	writeQueueSize     int
-	udpReadBufferSize  uint
-	udpWriteBufferSize uint
-	udpMaxPayloadSize  int
+	writeQueueSize     uint64
+	udpReadBufferSize  uint64
+	udpWriteBufferSize uint64
+	udpMaxPayloadSize  uint64
 	rtspEncryption     conf.Encryption
 	supportsIPv6       bool
 	conf               *conf.Path
@@ -1127,7 +1127,7 @@ func (pa *path) addReaderPost(req defs.PathAddReaderReq) {
 		return
 	}
 
-	if pa.conf.MaxReaders != 0 && len(pa.readers) >= pa.conf.MaxReaders {
+	if pa.conf.MaxReaders != 0 && uint64(len(pa.readers)) >= pa.conf.MaxReaders {
 		req.Res <- defs.PathAddReaderRes{Err: fmt.Errorf("maximum reader count reached")}
 		return
 	}

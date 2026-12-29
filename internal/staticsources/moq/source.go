@@ -31,7 +31,7 @@ type parent interface {
 type Source struct {
 	ReadTimeout       conf.Duration
 	WriteTimeout      conf.Duration
-	UDPMaxPayloadSize int
+	UDPMaxPayloadSize uint64
 	Parent            parent
 
 	mutex        sync.RWMutex

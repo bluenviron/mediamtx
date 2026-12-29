@@ -107,9 +107,9 @@ type httpServer struct {
 	getCertificate     func(*tls.ClientHelloInfo) (*tls.Certificate, error)
 	allowOrigins       []string
 	trustedProxies     conf.IPNetworks
-	udpReadBufferSize  uint
-	udpWriteBufferSize uint
-	udpMaxPayloadSize  int
+	udpReadBufferSize  uint64
+	udpWriteBufferSize uint64
+	udpMaxPayloadSize  uint64
 	readTimeout        conf.Duration
 	writeTimeout       conf.Duration
 	pathManager        serverPathManager

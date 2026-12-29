@@ -160,8 +160,8 @@ uiAllStreamsCols: 2
 # When empty, the host is the one of the UI.
 uiHost: ""
 # Named views in the Streams menu. The name "all" is reserved.
-# Each view defaults to 2 rows and 2 columns. Each path has a name and
-# optional rows and cols spans, each defaulting to 1.
+# View rows and cols default to 2.
+# Path rows and cols default to 1.
 # Example:
 # uiViews:
 #   - name: Lobby

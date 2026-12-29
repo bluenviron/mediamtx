@@ -8,8 +8,8 @@ import (
 // AlwaysAvailableTrack is an item of alwaysAvailableTracks.
 type AlwaysAvailableTrack struct {
 	Codec        AlwaysAvailableTrackCodec `json:"codec"`
-	SampleRate   int                       `json:"sampleRate"`
-	ChannelCount int                       `json:"channelCount"`
+	SampleRate   uint64                    `json:"sampleRate"`
+	ChannelCount uint64                    `json:"channelCount"`
 	MULaw        bool                      `json:"muLaw"`
 }
 
@@ -33,8 +33,17 @@ func (t AlwaysAvailableTrack) validate() error {
 			return fmt.Errorf("sampleRate must be greater than or equal to 22050 for codec '%s'", t.Codec)
 		}
 
+		const maxSampleRate = 1<<24 - 1 // explicit frequency in AudioSpecificConfig
+		if t.SampleRate > maxSampleRate {
+			return fmt.Errorf("sampleRate must not exceed %d for codec '%s'", maxSampleRate, t.Codec)
+		}
+
 		if t.ChannelCount == 0 {
 			return fmt.Errorf("channelCount is mandatory for codec '%s'", t.Codec)
+		}
+
+		if t.ChannelCount > 6 && t.ChannelCount != 8 {
+			return fmt.Errorf("channelCount must be 1 through 6 or 8 for codec '%s'", t.Codec)
 		}
 
 	case CodecG711, CodecLPCM:
@@ -54,17 +63,17 @@ func (t AlwaysAvailableTrack) validate() error {
 			return fmt.Errorf("channelCount is mandatory for codec '%s'", t.Codec)
 		}
 
-		if t.ChannelCount < 1 || t.ChannelCount > 8 {
+		if t.ChannelCount > 8 {
 			return fmt.Errorf("channelCount must be between 1 and 8 for codec '%s'", t.Codec)
 		}
 
 		// Cap the size of each 100 ms block of offline silence, including for negotiated rates and layouts.
-		bytesPerChannel := int64(1)
+		bytesPerChannel := uint64(1)
 		if t.Codec == CodecLPCM {
 			bytesPerChannel = 2 // offline LPCM is 16-bit
 		}
 		const maxOfflinePayload = 1 << 20
-		if (int64(t.SampleRate)/10)*int64(t.ChannelCount)*bytesPerChannel > maxOfflinePayload {
+		if (t.SampleRate/10)*t.ChannelCount*bytesPerChannel > maxOfflinePayload {
 			return fmt.Errorf("sampleRate and channelCount produce an offline payload over %d bytes for codec '%s'",
 				maxOfflinePayload, t.Codec)
 		}

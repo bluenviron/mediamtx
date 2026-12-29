@@ -30,7 +30,7 @@ type parent interface {
 type Source struct {
 	DumpPackets       bool
 	ReadTimeout       conf.Duration
-	UDPReadBufferSize uint
+	UDPReadBufferSize uint64
 	Parent            parent
 }
 
@@ -94,7 +94,7 @@ func (s *Source) Run(params defs.StaticSourceRunParams) error {
 			Address:           params.Address,
 			Source:            params.Source,
 			IntfName:          params.IntfName,
-			UDPReadBufferSize: int(udpReadBufferSize),
+			UDPReadBufferSize: udpReadBufferSize,
 		}
 
 		l.ListenPacket = func(network, address string) (net.PacketConn, error) {
