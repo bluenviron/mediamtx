@@ -642,6 +642,11 @@ func TestConfErrors(t *testing.T) {
 			"'udpMaxPayloadSize' must be less than 1472",
 		},
 		{
+			"negative udpMaxPayloadSize",
+			"udpMaxPayloadSize: -1\n",
+			"'udpMaxPayloadSize' must be non-negative",
+		},
+		{
 			"invalid srtMinLatency",
 			"srtMinLatency: 70s\n",
 			"'srtMinLatency' must be between 0 and 65535ms",
