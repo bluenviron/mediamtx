@@ -1,0 +1,72 @@
+name: signpath-test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  binaries:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - run: make binaries
+
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1
+
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const { readdir } = require('node:fs/promises');
+            const { join } = require('node:path');
+            const { pathToFileURL } = require('node:url');
+
+            const sdkDir = join(process.cwd(), 'node_modules/@actions/artifact');
+            const { main } = require(join(sdkDir, 'package.json'));
+            const { default: artifact } = await import(pathToFileURL(join(sdkDir, main)).href);
+
+            for (const file of await readdir('binaries')) {
+              await artifact.uploadArtifact(file, [join('binaries', file)], 'binaries', { skipArchive: true });
+            }
+
+  sign_windows_bin:
+    needs: binaries
+    if: github.repository == 'bluenviron/mediamtx'
+    runs-on: ubuntu-24.04
+
+    steps:
+      - id: pull_artifact
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+              ...context.repo,
+              run_id: context.runId,
+            });
+            const windows = artifacts.filter(({ name }) => /^mediamtx_.+_windows_amd64\.zip$/.test(name));
+            if (windows.length !== 1) {
+              throw new Error(`Expected one Windows amd64 release ZIP, found ${windows.length}`);
+            }
+            core.setOutput('artifact-id', windows[0].id);
+
+      - uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: d0247d36-80a1-41c6-bc54-7d70d99bdfe8
+          project-slug: mediamtx
+          signing-policy-slug: test-signing
+          artifact-configuration-slug: windows-zip
+          github-artifact-id: ${{ steps.pull_artifact.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+          skip-decompress: true
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-windows-amd64
+          path: signed/*.zip
+          if-no-files-found: error
