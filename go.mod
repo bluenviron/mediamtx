@@ -3,7 +3,7 @@ module github.com/bluenviron/mediamtx
 go 1.27.0
 
 require (
-	code.cloudfoundry.org/bytefmt v0.102.0
+	code.cloudfoundry.org/bytefmt v0.103.0
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/MicahParks/jwkset v0.13.0
 	github.com/MicahParks/keyfunc/v3 v3.9.2
@@ -14,9 +14,9 @@ require (
 	github.com/bluenviron/gortmplib v1.0.7
 	github.com/bluenviron/gortsplib/v5 v5.8.0
 	github.com/bluenviron/mediacommon/v2 v2.11.0
-	github.com/datarhei/gosrt v0.13.1-0.20261215080708-e88101f1e96e
+	github.com/datarhei/gosrt v0.14.0
 	github.com/fsnotify/fsnotify v1.10.1
-	github.com/gin-contrib/pprof v1.5.8
+	github.com/gin-contrib/pprof v1.5.9
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-git/go-billy/v5 v5.9.2
 	github.com/go-git/go-git/v5 v5.19.5
@@ -27,7 +27,7 @@ require (
 	github.com/gookit/color v1.6.3
 	github.com/gorilla/websocket v1.5.3
 	github.com/kballard/go-shellquote v0.0.0-20180428030007-95032a82bc51
-	github.com/matthewhartstonge/argon2 v1.6.7
+	github.com/matthewhartstonge/argon2 v1.6.8
 	github.com/minio/selfupdate v0.6.0
 	github.com/pion/ice/v4 v4.4.10
 	github.com/pion/interceptor v0.1.53
@@ -38,7 +38,7 @@ require (
 	github.com/pion/transport/v5 v5.1.7
 	github.com/pion/webrtc/v4 v4.2.30
 	github.com/pires/go-proxyproto v0.16.0
-	github.com/quic-go/quic-go v0.66.0
+	github.com/quic-go/quic-go v0.67.0
 	github.com/quic-go/webtransport-go v0.14.0
 	github.com/stretchr/testify v1.12.1
 	github.com/wlynxg/anet v0.0.5

@@ -10,15 +10,6 @@ unit=mediamtx.service
 if [ "$1" = configure ]; then
     adduser --system --group --no-create-home mediamtx
 
-    # allow accessing the raspberry pi camera
-    case "$DPKG_MAINTSCRIPT_ARCH" in
-        arm64|armhf)
-            if ! id -nG mediamtx | grep -Eq '(^| )video( |$)'; then
-                adduser mediamtx video
-            fi
-            ;;
-    esac
-
     conf=/etc/mediamtx/mediamtx.yml
     if [ -f "$conf" ] && ! dpkg-statoverride --list "$conf" >/dev/null; then
         chmod 0600 "$conf"
@@ -36,9 +27,14 @@ fi
 
 if [ -d /run/systemd/system ]; then
     systemctl --system daemon-reload >/dev/null || true
-    if [ -n "${2:-}" ]; then
+    if [ -n "${2:-}" ] || { [ "$1" = configure ] && [ -f /run/mediamtx1-takeover ] &&
+        systemctl --system --quiet is-active "$unit"; }; then
         deb-systemd-invoke restart "$unit" >/dev/null || true
     else
         deb-systemd-invoke start "$unit" >/dev/null || true
     fi
+fi
+
+if [ "$1" = configure ]; then
+    rm -f /run/mediamtx1-takeover
 fi

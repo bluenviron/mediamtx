@@ -19,13 +19,13 @@ rtmpServerKey: server.key
 rtmpServerCert: server.crt
 ```
 
-Streams can be published and read with the rtmps scheme and the 1937 port:
+Streams can be published and read with the `rtmps` scheme and the 1936 port:
 
 ```
-rtmps://localhost:1937/...
+rtmps://localhost:1936/...
 ```
 
-Be aware that RTMPS is currently unsupported by most major players. However, you can use a local _MediaMTX_ instance to decrypt streams before reading them, or alternatively a proxy like [stunnel](https://www.stunnel.org) or [nginx](https://nginx.org/). For instance, you can launch a local _MediaMTX_ instance with this configuration:
+If RTMPS is unsupported by your player, you can use a local _MediaMTX_ instance to decrypt streams before reading them, or alternatively a proxy like [stunnel](https://www.stunnel.org) or [nginx](https://nginx.org/). For instance, you can launch a local _MediaMTX_ instance with this configuration:
 
 ```yml
 paths:

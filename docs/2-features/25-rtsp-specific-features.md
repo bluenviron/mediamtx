@@ -12,43 +12,6 @@ A RTSP session is split in two parts: the handshake, which is always performed w
 
 To change the transport protocol, you have to tune the configuration of the client you are using to publish or read streams. In most clients, the default transport protocol is UDP.
 
-FFmpeg allows to change the transport protocol with the `-rtsp_transport` flag:
-
-```sh
-ffmpeg -rtsp_transport tcp -i rtsp://localhost:8554/mystream -c copy output.mp4
-```
-
-Available options are:
-
-- `-rtsp_transport tcp` to pick the TCP transport protocol
-- `-rtsp_transport udp` to pick the UDP transport protocol
-- `-rtsp_transport udp_multicast` to pick the UDP-multicast transport protocol
-
-GStreamer allows to change the transport protocol with the `protocols` property of `rtspsrc` and `rtspclientsink`:
-
-```sh
-gst-launch-1.0 filesrc location=file.mp4 ! qtdemux name=d \
-d.video_0 ! rtspclientsink location=rtsp://localhost:8554/mystream protocols=tcp
-```
-
-Available options are:
-
-- `protocols=tcp` to pick the TCP transport protocol
-- `protocols=udp` to pick the UDP transport protocol
-- `protocols=udp-mcast` to pick the UDP-multicast transport protocol
-
-VLC allows to use the TCP transport protocol through the `--rtsp_tcp` flag:
-
-```sh
-vlc --network-caching=50 --rtsp-tcp rtsp://localhost:8554/mystream
-```
-
-VLC allows to use the UDP-multicast transport protocol by appending `?vlcmulticast` to the URL:
-
-```sh
-vlc --network-caching=50 rtsp://localhost:8554/mystream?vlcmulticast
-```
-
 ## Encryption
 
 Incoming and outgoing RTSP streams can be encrypted by replacing all the subprotocols that are normally used in RTSP with their secure variants (RTSPS, SRTP, SRTCP). A TLS certificate is needed and can be generated with OpenSSL:
@@ -70,21 +33,6 @@ Streams can be published and read with the `rtsps` scheme and the `8322` port:
 
 ```
 rtsps://localhost:8322/mystream
-```
-
-Some clients require additional flags for encryption to work properly.
-
-When reading with GStreamer, set `tls-validation-flags` to `0`:
-
-```sh
-gst-launch-1.0 rtspsrc tls-validation-flags=0 location=rtsps://ip:8322/...
-```
-
-When publishing with GStreamer, set `tls-validation-flags` to `0` and `profiles` to `GST_RTSP_PROFILE_SAVP`:
-
-```sh
-gst-launch-1.0 filesrc location=file.mp4 ! qtdemux name=d \
-d.video_0 ! rtspclientsink location=rtsp://localhost:8554/mystream tls-validation-flags=0 profiles=GST_RTSP_PROFILE_SAVP
 ```
 
 ## Tunneling

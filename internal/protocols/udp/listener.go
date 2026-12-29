@@ -62,7 +62,7 @@ type Listener struct {
 	Address           string
 	Source            string
 	IntfName          string
-	UDPReadBufferSize int
+	UDPReadBufferSize uint64
 	ListenPacket      func(network, address string) (net.PacketConn, error)
 
 	pc       packetConn
@@ -121,7 +121,7 @@ func (l *Listener) Initialize() error {
 	}
 
 	if l.UDPReadBufferSize != 0 {
-		err = udpbufsize.SetReadSize(l.pc, l.UDPReadBufferSize)
+		err = udpbufsize.SetReadSize(l.pc, int(l.UDPReadBufferSize))
 		if err != nil {
 			l.pc.Close()
 			return err

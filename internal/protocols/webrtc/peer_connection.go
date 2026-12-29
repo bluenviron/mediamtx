@@ -23,8 +23,9 @@ import (
 )
 
 const (
-	webrtcStreamID   = "mediamtx"
-	twccExtensionURI = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01"
+	webrtcStreamID             = "mediamtx"
+	twccExtensionURI           = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01"
+	absCaptureTimeExtensionURI = "http://www.webrtc.org/experiments/rtp-hdrext/abs-capture-time"
 )
 
 func interfaceIPs(interfaceList []string, excludeList []string) ([]string, error) {
@@ -124,6 +125,16 @@ func registerInterceptors(
 		return err
 	}
 
+	for _, typ := range []webrtc.RTPCodecType{webrtc.RTPCodecTypeVideo, webrtc.RTPCodecTypeAudio} {
+		err = mediaEngine.RegisterHeaderExtension(
+			webrtc.RTPHeaderExtensionCapability{URI: absCaptureTimeExtensionURI},
+			typ,
+			webrtc.RTPTransceiverDirectionSendonly)
+		if err != nil {
+			return err
+		}
+	}
+
 	interceptorRegistry.Add(&statsInterceptorFactory{
 		onCreate: onStatsInterceptor,
 	})
@@ -185,7 +196,7 @@ type PeerConnection struct {
 	AdditionalHosts              []string
 	STUNGatherTimeout            time.Duration
 	SupportsIPv6                 bool
-	UDPMaxPayloadSize            int
+	UDPMaxPayloadSize            uint64
 	Publish                      bool
 	OutboundTracks               []*OutboundTrack
 	OutboundDataChannels         []*OutboundDataChannel

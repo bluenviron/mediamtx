@@ -81,9 +81,9 @@ func generateWebTransportCert() (*tls.Certificate, error) {
 // unless GetCertificate is set, in which case the provided certificate is used as-is
 type Server struct {
 	Address            string
-	UDPReadBufferSize  uint
-	UDPWriteBufferSize uint
-	UDPMaxPayloadSize  int
+	UDPReadBufferSize  uint64
+	UDPWriteBufferSize uint64
+	UDPMaxPayloadSize  uint64
 	EnableWebTransport bool
 	GetCertificate     func(*tls.ClientHelloInfo) (*tls.Certificate, error)
 	Handler            http.Handler

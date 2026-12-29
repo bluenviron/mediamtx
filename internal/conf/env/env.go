@@ -15,7 +15,16 @@ type Unmarshaler interface {
 	UnmarshalEnv(prefix string, v string) error
 }
 
-func envHasAtLeastAKeyWithPrefix(env map[string]string, prefix string) bool {
+// PrefixUnmarshaler loads a configuration value from a key and its nested keys.
+type PrefixUnmarshaler interface {
+	UnmarshalEnvPrefix(prefix string) error
+}
+
+func envHasKeyOrDescendant(env map[string]string, prefix string) bool {
+	if _, ok := env[prefix]; ok {
+		return true
+	}
+	prefix += "_"
 	for key := range env {
 		if strings.HasPrefix(key, prefix) {
 			return true
@@ -53,8 +62,17 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 			if err != nil {
 				return fmt.Errorf("%s: %w", prefix, err)
 			}
-		} else if envHasAtLeastAKeyWithPrefix(env, prefix) {
-			err := i.UnmarshalEnv(prefix, "")
+		}
+		return nil
+	}
+
+	if i, ok := reflect.TypeAssert[PrefixUnmarshaler](prv); ok {
+		if envHasKeyOrDescendant(env, prefix) {
+			if prv.IsNil() {
+				prv.Set(reflect.New(rt))
+				i = prv.Interface().(PrefixUnmarshaler)
+			}
+			err := i.UnmarshalEnvPrefix(prefix)
 			if err != nil {
 				return fmt.Errorf("%s: %w", prefix, err)
 			}
@@ -72,12 +90,12 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 		}
 		return nil
 
-	case reflect.TypeOf(int(0)):
+	case reflect.TypeOf(int64(0)):
 		if ev, ok := env[prefix]; ok {
 			if prv.IsNil() {
 				prv.Set(reflect.New(rt))
 			}
-			iv, err := strconv.ParseInt(ev, 10, 32)
+			iv, err := strconv.ParseInt(ev, 10, 64)
 			if err != nil {
 				return fmt.Errorf("%s: %w", prefix, err)
 			}
@@ -85,12 +103,12 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 		}
 		return nil
 
-	case reflect.TypeOf(uint(0)):
+	case reflect.TypeOf(uint64(0)):
 		if ev, ok := env[prefix]; ok {
 			if prv.IsNil() {
 				prv.Set(reflect.New(rt))
 			}
-			iv, err := strconv.ParseUint(ev, 10, 32)
+			iv, err := strconv.ParseUint(ev, 10, 64)
 			if err != nil {
 				return fmt.Errorf("%s: %w", prefix, err)
 			}
@@ -154,8 +172,7 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 
 			mapKeyLower := strings.ToLower(mapKey)
 			nv := prv.Elem().MapIndex(reflect.ValueOf(mapKeyLower))
-			zero := reflect.Value{}
-			if nv == zero {
+			if !nv.IsValid() || nv.IsNil() {
 				nv = reflect.New(rt.Elem().Elem())
 				prv.Elem().SetMapIndex(reflect.ValueOf(mapKeyLower), nv)
 			}
@@ -201,24 +218,23 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 			}
 			return nil
 
-		case rt.Elem() == reflect.TypeOf(uint(0)):
+		case rt.Elem() == reflect.TypeOf(uint64(0)):
 			if ev, ok := env[prefix]; ok {
+				if prv.IsNil() {
+					prv.Set(reflect.New(rt))
+				}
 				if ev == "" {
-					prv.Elem().Set(reflect.MakeSlice(prv.Elem().Type(), 0, 0))
+					prv.Elem().Set(reflect.MakeSlice(rt, 0, 0))
 				} else {
-					if prv.IsNil() {
-						prv.Set(reflect.New(rt))
-					}
-
 					raw := strings.Split(ev, ",")
-					vals := make([]uint, len(raw))
+					vals := make([]uint64, len(raw))
 
 					for i, v := range raw {
-						tmp, err := strconv.ParseUint(v, 10, 32)
+						tmp, err := strconv.ParseUint(v, 10, 64)
 						if err != nil {
-							return err
+							return fmt.Errorf("%s[%d]: %w", prefix, i, err)
 						}
-						vals[i] = uint(tmp)
+						vals[i] = tmp
 					}
 
 					prv.Elem().Set(reflect.ValueOf(vals))
@@ -228,13 +244,12 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 
 		case rt.Elem() == reflect.TypeOf(float64(0)):
 			if ev, ok := env[prefix]; ok {
+				if prv.IsNil() {
+					prv.Set(reflect.New(rt))
+				}
 				if ev == "" {
-					prv.Elem().Set(reflect.MakeSlice(prv.Elem().Type(), 0, 0))
+					prv.Elem().Set(reflect.MakeSlice(rt, 0, 0))
 				} else {
-					if prv.IsNil() {
-						prv.Set(reflect.New(rt))
-					}
-
 					raw := strings.Split(ev, ",")
 					vals := make([]float64, len(raw))
 
@@ -253,11 +268,14 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 
 		case rt.Elem().Kind() == reflect.Struct:
 			if ev, ok := env[prefix]; ok && ev == "" { // special case: empty list
-				prv.Elem().Set(reflect.MakeSlice(prv.Elem().Type(), 0, 0))
+				if prv.IsNil() {
+					prv.Set(reflect.New(rt))
+				}
+				prv.Elem().Set(reflect.MakeSlice(rt, 0, 0))
 			} else {
 				for i := 0; ; i++ {
 					itemPrefix := prefix + "_" + strconv.FormatInt(int64(i), 10)
-					if !envHasAtLeastAKeyWithPrefix(env, itemPrefix) && (prv.IsZero() || prv.Elem().Len() <= i) {
+					if !envHasKeyOrDescendant(env, itemPrefix) && (prv.IsZero() || prv.Elem().Len() <= i) {
 						break
 					}
 

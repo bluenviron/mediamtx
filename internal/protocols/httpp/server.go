@@ -44,6 +44,7 @@ type Server struct {
 	ReadTimeout       time.Duration
 	WriteTimeout      time.Duration
 	Encryption        bool
+	HTTP2Only         bool
 	ServerCert        string
 	ServerKey         string
 	AllowAutoCert     bool
@@ -98,7 +99,10 @@ func (s *Server) Initialize() error {
 
 		tlsConfig = &tls.Config{
 			GetCertificate: getCertificate,
-			NextProtos:     []string{"h2", "http/1.1"},
+			NextProtos:     []string{"h2"},
+		}
+		if !s.HTTP2Only {
+			tlsConfig.NextProtos = append(tlsConfig.NextProtos, "http/1.1")
 		}
 	}
 
@@ -143,7 +147,7 @@ func (s *Server) Initialize() error {
 
 	if tlsConfig != nil {
 		protocols := new(http.Protocols)
-		protocols.SetHTTP1(true)
+		protocols.SetHTTP1(!s.HTTP2Only)
 		protocols.SetHTTP2(true)
 		s.inner.Protocols = protocols
 	}

@@ -97,9 +97,9 @@ type Server struct {
 	HTTP3ServerKey     string
 	HTTP3ServerCert    string
 	AllowOrigins       []string
-	UDPReadBufferSize  uint
-	UDPWriteBufferSize uint
-	UDPMaxPayloadSize  int
+	UDPReadBufferSize  uint64
+	UDPWriteBufferSize uint64
+	UDPMaxPayloadSize  uint64
 	TrustedProxies     conf.IPNetworks
 	ReadTimeout        conf.Duration
 	WriteTimeout       conf.Duration

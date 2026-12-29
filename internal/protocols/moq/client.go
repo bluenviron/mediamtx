@@ -77,7 +77,7 @@ func dialQUIC(
 	u *url.URL,
 	tlsConfig *tls.Config,
 	protocols []version.Version,
-	udpMaxPayloadSize int,
+	udpMaxPayloadSize uint64,
 ) (*quic.Conn, version.Version, error) {
 	host := u.Host
 	if !strings.Contains(host, ":") {
@@ -120,7 +120,7 @@ func dialWebTransport(
 	u *url.URL,
 	tlsConfig *tls.Config,
 	protocols []version.Version,
-	udpMaxPayloadSize int,
+	udpMaxPayloadSize uint64,
 ) (*webtransport.Session, *webtransport.Transport, io.ReadCloser, version.Version, error) {
 	httpsURL := &url.URL{
 		Scheme:   "https",
@@ -181,7 +181,7 @@ type Client struct {
 	ClientProtocols   []version.Version
 	ReadTimeout       time.Duration
 	WriteTimeout      time.Duration
-	UDPMaxPayloadSize int
+	UDPMaxPayloadSize uint64
 	Log               logger.Writer
 
 	conn          *conn.Conn

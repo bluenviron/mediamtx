@@ -28,7 +28,7 @@ type Dest struct {
 	DestFingerprint   string
 	ReadTimeout       conf.Duration
 	WriteTimeout      conf.Duration
-	UDPMaxPayloadSize int
+	UDPMaxPayloadSize uint64
 	Parent            logger.Writer
 
 	mutex  sync.RWMutex
@@ -101,7 +101,7 @@ func (d *Dest) Run(ctx context.Context) error {
 		Tunnel:        tunnel,
 		ReadTimeout:   time.Duration(d.ReadTimeout),
 		WriteTimeout:  time.Duration(d.WriteTimeout),
-		MaxPacketSize: d.UDPMaxPayloadSize,
+		MaxPacketSize: int(d.UDPMaxPayloadSize),
 		TLSConfig:     ptls.MakeConfig(d.DestFingerprint),
 		OnRequest: func(req *base.Request) {
 			d.Log(logger.Debug, "[c->s] %v", rtsp.RequestForLog(req))
@@ -160,16 +160,6 @@ func (d *Dest) runInner(
 		return err
 	}
 
-	d.mutex.Lock()
-	d.client = client
-	d.mutex.Unlock()
-
-	defer func() {
-		d.mutex.Lock()
-		d.client = nil
-		d.mutex.Unlock()
-	}()
-
 	r := &stream.Reader{Parent: d}
 
 	for i, media := range d.Stream.OrigDesc.Medias {
@@ -190,6 +180,16 @@ func (d *Dest) runInner(
 
 	d.Stream.AddReader(r)
 	defer d.Stream.RemoveReader(r)
+
+	d.mutex.Lock()
+	d.client = client
+	d.mutex.Unlock()
+
+	defer func() {
+		d.mutex.Lock()
+		d.client = nil
+		d.mutex.Unlock()
+	}()
 
 	clientErr := make(chan error, 1)
 	go func() {

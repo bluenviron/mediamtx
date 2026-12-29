@@ -33,7 +33,7 @@ const (
 	webrtcMinPayloadMaxSize     = 100
 	rtpHeaderSize               = 12
 	srtpAuthTagSize             = 16 // AEAD_AES_128_GCM; AES128_CM_HMAC_SHA1_80 uses 10
-	rtpHeaderExtensionsSize     = 8  // TWCC extension: 4 (profile + length) + 4 (id/len + sequence number + padding)
+	rtpHeaderExtensionsSize     = 20 // 4 (profile + length) + 4 (TWCC) + 10 (abs-capture-time) + 2 (padding)
 	audioPTSDriftTolerance      = 500 * time.Millisecond
 	seiUserDataUnregistered     = 5
 )
@@ -158,20 +158,16 @@ func h264SEIHasUserDataUnregisteredUUID(nalu []byte, target [16]byte) bool {
 
 // webrtcRTPPayloadMaxSize returns the maximum RTP payload size, given the maximum UDP payload size.
 // It never exceeds the default, since WebRTC must work on arbitrary network paths.
-func webrtcRTPPayloadMaxSize(udpMaxPayloadSize int) int {
-	if udpMaxPayloadSize <= 0 {
+func webrtcRTPPayloadMaxSize(udpMaxPayloadSize uint64) int {
+	if udpMaxPayloadSize == 0 {
 		return webrtcDefaultPayloadMaxSize
 	}
 
-	// RTP header + RTP header extensions + SRTP authentication tag
-	v := udpMaxPayloadSize - rtpHeaderSize - rtpHeaderExtensionsSize - srtpAuthTagSize
-	if v > webrtcDefaultPayloadMaxSize {
-		return webrtcDefaultPayloadMaxSize
-	}
-	if v < webrtcMinPayloadMaxSize {
+	const overhead = rtpHeaderSize + rtpHeaderExtensionsSize + srtpAuthTagSize
+	if udpMaxPayloadSize < webrtcMinPayloadMaxSize+overhead {
 		return webrtcMinPayloadMaxSize
 	}
-	return v
+	return int(min(udpMaxPayloadSize-overhead, webrtcDefaultPayloadMaxSize))
 }
 
 // copyWithoutExtensions returns a copy of the packet, without extensions / CSRCs, that can be edited freely.

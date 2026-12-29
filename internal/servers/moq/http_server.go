@@ -127,9 +127,9 @@ type httpServer struct {
 	getCertificateHTTP3 func(*tls.ClientHelloInfo) (*tls.Certificate, error)
 	allowOrigins        []string
 	trustedProxies      conf.IPNetworks
-	udpReadBufferSize   uint
-	udpWriteBufferSize  uint
-	udpMaxPayloadSize   int
+	udpReadBufferSize   uint64
+	udpWriteBufferSize  uint64
+	udpMaxPayloadSize   uint64
 	readTimeout         conf.Duration
 	writeTimeout        conf.Duration
 	pathManager         serverPathManager
@@ -163,6 +163,7 @@ func (s *httpServer) initialize() error {
 		ReadTimeout:    time.Duration(s.readTimeout),
 		WriteTimeout:   time.Duration(s.writeTimeout),
 		Encryption:     true,
+		HTTP2Only:      true,
 		GetCertificate: s.getCertificate,
 		Handler:        s.http2Handler(innerHTTP3),
 		Parent:         s,

@@ -4,6 +4,7 @@
 - [gohlslib (HLS library used internally)](https://github.com/bluenviron/gohlslib)
 - [gortmplib (RTMP library used internally)](https://github.com/bluenviron/gortmplib)
 - [mediacommon (codecs and formats library used internally)](https://github.com/bluenviron/mediacommon)
+- [mediamtx-ui (Embedded UI)](https://github.com/bluenviron/mediamtx-ui)
 - [mediamtx-rpicamera (Raspberry Pi Camera component)](https://github.com/bluenviron/mediamtx-rpicamera)
 - [datarhei/gosrt (SRT library used internally)](https://github.com/datarhei/gosrt)
 - [pion/webrtc (WebRTC library used internally)](https://github.com/pion/webrtc)

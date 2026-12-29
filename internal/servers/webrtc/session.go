@@ -245,7 +245,7 @@ type session struct {
 	iceUDPMux                    ice.UDPMux
 	iceTCPMux                    *webrtc.TCPMuxWrapper
 	supportsIPv6                 bool
-	udpMaxPayloadSize            int
+	udpMaxPayloadSize            uint64
 	stunGatherTimeout            conf.Duration
 	handshakeTimeout             conf.Duration
 	trackGatherTimeout           conf.Duration

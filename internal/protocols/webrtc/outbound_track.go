@@ -10,13 +10,27 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
+func outboundTrackExtensionID(params webrtc.RTPSendParameters, uri string) int {
+	for _, ext := range params.HeaderExtensions {
+		if ext.URI == uri {
+			return ext.ID
+		}
+	}
+	return 0
+}
+
 // OutboundTrack is an outgoing track.
 type OutboundTrack struct {
 	Caps webrtc.RTPCodecCapability
 
 	track      *webrtc.TrackLocalStaticRTP
+	sender     *webrtc.RTPSender
 	ssrc       uint32
 	rtcpSender *rtpsender.Sender
+
+	absCaptureTimeExtIDFilled bool
+	absCaptureTimeExtID       uint8
+	absCaptureTimeExtProfile  uint16
 }
 
 func (t *OutboundTrack) isVideo() bool {
@@ -46,6 +60,7 @@ func (t *OutboundTrack) setup(p *PeerConnection) error {
 		return err
 	}
 
+	t.sender = sender
 	t.ssrc = uint32(sender.GetParameters().Encodings[0].SSRC)
 
 	t.rtcpSender = &rtpsender.Sender{
@@ -94,6 +109,47 @@ func (t *OutboundTrack) WriteRTPWithNTP(pkt *rtp.Packet, ntp time.Time) error {
 	pkt.SSRC = t.ssrc
 
 	t.rtcpSender.ProcessPacket(pkt, ntp, true)
+
+	// extensions are negotiated after setup(), so the ID is filled on first write
+	if !t.absCaptureTimeExtIDFilled {
+		t.absCaptureTimeExtIDFilled = true
+
+		params := t.sender.GetParameters()
+		absCaptureTimeID := outboundTrackExtensionID(params, absCaptureTimeExtensionURI)
+		twccID := outboundTrackExtensionID(params, twccExtensionURI)
+
+		if absCaptureTimeID > 0 && absCaptureTimeID <= 255 {
+			t.absCaptureTimeExtID = uint8(absCaptureTimeID)
+
+			// one-byte headers can only encode IDs 1-14.
+			// TWCC is added later by the interceptor and must fit in the same profile.
+			if absCaptureTimeID > 14 || twccID > 14 {
+				t.absCaptureTimeExtProfile = rtp.ExtensionProfileTwoByte
+			} else {
+				t.absCaptureTimeExtProfile = rtp.ExtensionProfileOneByte
+			}
+		}
+	}
+
+	// send the absolute timestamp of the packet to peers that asked for it
+	if t.absCaptureTimeExtID != 0 {
+		buf, err := rtp.NewAbsCaptureTimeExtension(ntp).Marshal()
+		if err != nil {
+			return err
+		}
+
+		// SetExtension() picks the profile by payload size on packets without extensions,
+		// so the profile is set before.
+		if !pkt.Extension {
+			pkt.Extension = true
+			pkt.ExtensionProfile = t.absCaptureTimeExtProfile
+		}
+
+		err = pkt.SetExtensionWithProfile(t.absCaptureTimeExtID, buf, t.absCaptureTimeExtProfile)
+		if err != nil {
+			return err
+		}
+	}
 
 	return t.track.WriteRTP(pkt)
 }

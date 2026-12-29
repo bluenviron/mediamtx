@@ -2,6 +2,7 @@ package env_test
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 	"time"
 
@@ -34,7 +35,7 @@ func (d *myDuration) UnmarshalEnv(_ string, v string) error {
 
 func TestLoadPrimitives(t *testing.T) {
 	type subStruct2 struct {
-		MyParam int `json:"myParam"`
+		MyParam int64 `json:"myParam"`
 	}
 
 	type mapEntry struct {
@@ -45,10 +46,10 @@ func TestLoadPrimitives(t *testing.T) {
 	type testStruct struct {
 		MyString           string               `json:"myString"`
 		MyStringOpt        *string              `json:"myStringOpt"`
-		MyInt              int                  `json:"myInt"`
-		MyIntOpt           *int                 `json:"myIntOpt"`
-		MyUint             uint                 `json:"myUint"`
-		MyUintOpt          *uint                `json:"myUintOpt"`
+		MyInt              int64                `json:"myInt"`
+		MyIntOpt           *int64               `json:"myIntOpt"`
+		MyUint             uint64               `json:"myUint"`
+		MyUintOpt          *uint64              `json:"myUintOpt"`
 		MyFloat            float64              `json:"myFloat"`
 		MyFloatOpt         *float64             `json:"myFloatOpt"`
 		MyBool             bool                 `json:"myBool"`
@@ -85,9 +86,9 @@ func TestLoadPrimitives(t *testing.T) {
 		MyString:      "testcontent",
 		MyStringOpt:   new("testcontent2"),
 		MyInt:         123,
-		MyIntOpt:      new(456),
+		MyIntOpt:      new(int64(456)),
 		MyUint:        8910,
-		MyUintOpt:     new(uint(112313)),
+		MyUintOpt:     new(uint64(112313)),
 		MyFloat:       15.2,
 		MyFloatOpt:    new(16.2),
 		MyBool:        true,
@@ -144,6 +145,61 @@ func TestLoadSlice(t *testing.T) {
 	}, s)
 }
 
+func TestLoadEmptyOptionalUintSlice(t *testing.T) {
+	t.Setenv("MYPREFIX_LIST", "")
+
+	var cfg struct {
+		List *[]uint64 `json:"list"`
+	}
+	require.NoError(t, env.Load("MYPREFIX", &cfg))
+	require.Equal(t, &[]uint64{}, cfg.List)
+}
+
+func TestLoadFixedWidthIntegers(t *testing.T) {
+	t.Setenv("MYPREFIX_SIGNED", "-9223372036854775808")
+	t.Setenv("MYPREFIX_UNSIGNED", "18446744073709551615")
+	t.Setenv("MYPREFIX_UNSIGNEDLIST", "4294967296,18446744073709551615")
+
+	var cfg struct {
+		Signed       *int64   `json:"signed"`
+		Unsigned     uint64   `json:"unsigned"`
+		UnsignedList []uint64 `json:"unsignedList"`
+	}
+	require.NoError(t, env.Load("MYPREFIX", &cfg))
+	require.Equal(t, new(int64(math.MinInt64)), cfg.Signed)
+	require.Equal(t, uint64(math.MaxUint64), cfg.Unsigned)
+	require.Equal(t, []uint64{4294967296, math.MaxUint64}, cfg.UnsignedList)
+}
+
+func TestLoadRejectsFixedWidthIntegerOverflow(t *testing.T) {
+	for _, ca := range []struct {
+		input  string
+		dest   any
+		prefix string
+	}{
+		{"9223372036854775808", new(int64), "MYPREFIX:"},
+		{"-9223372036854775809", new(int64), "MYPREFIX:"},
+		{"18446744073709551616", new(uint64), "MYPREFIX:"},
+		{"1,18446744073709551616", new([]uint64), "MYPREFIX[1]:"},
+	} {
+		t.Run(ca.input, func(t *testing.T) {
+			t.Setenv("MYPREFIX", ca.input)
+			err := env.Load("MYPREFIX", ca.dest)
+			require.ErrorContains(t, err, ca.prefix)
+			require.ErrorContains(t, err, "value out of range")
+		})
+	}
+}
+
+func TestLoadRejectsNativeWidthIntegers(t *testing.T) {
+	for name, dest := range map[string]any{"int": new(int), "uint": new(uint), "[]uint": new([]uint)} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("MYPREFIX", "1")
+			require.EqualError(t, env.Load("MYPREFIX", dest), "unsupported type: "+name)
+		})
+	}
+}
+
 func TestLoadRejectsNonFiniteFloats(t *testing.T) {
 	for _, value := range []string{"NaN", "+Inf", "-Inf"} {
 		t.Run("scalar/"+value, func(t *testing.T) {
@@ -167,7 +223,7 @@ func TestLoadSliceStruct(t *testing.T) {
 		URL      string `json:"url"`
 		Username string `json:"username"`
 		Password string `json:"password"`
-		MyInt2   int    `json:"myInt2"`
+		MyInt2   int64  `json:"myInt2"`
 	}
 
 	type testStruct struct {
@@ -214,7 +270,7 @@ func TestLoadEmptySliceStruct(t *testing.T) {
 		URL      string `json:"url"`
 		Username string `json:"username"`
 		Password string `json:"password"`
-		MyInt2   int    `json:"myInt2"`
+		MyInt2   int64  `json:"myInt2"`
 	}
 
 	type testStruct struct {
@@ -233,12 +289,28 @@ func TestLoadEmptySliceStruct(t *testing.T) {
 	}, s)
 }
 
+func TestLoadEmptyOptionalSlices(t *testing.T) {
+	t.Setenv("MYPREFIX_FLOATS", "")
+	t.Setenv("MYPREFIX_ITEMS", "")
+
+	type item struct {
+		Name string `json:"name"`
+	}
+	var cfg struct {
+		Floats *[]float64 `json:"floats"`
+		Items  *[]item    `json:"items"`
+	}
+	require.NoError(t, env.Load("MYPREFIX", &cfg))
+	require.Equal(t, &[]float64{}, cfg.Floats)
+	require.Equal(t, &[]item{}, cfg.Items)
+}
+
 func TestLoadPreloadedSliceStruct(t *testing.T) {
 	type subStruct struct {
 		URL      string `json:"url"`
 		Username string `json:"username"`
 		Password string `json:"password"`
-		MyInt2   int    `json:"myInt2"`
+		MyInt2   int64  `json:"myInt2"`
 	}
 
 	type testStruct struct {
