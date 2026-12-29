@@ -69,6 +69,21 @@ func (t AlwaysAvailableTrack) validate() error {
 				maxOfflinePayload, t.Codec)
 		}
 
+		if t.ChannelCount < 1 || t.ChannelCount > 8 {
+			return fmt.Errorf("channelCount must be between 1 and 8 for codec '%s'", t.Codec)
+		}
+
+		// Cap the size of each 100 ms block of offline silence, including for negotiated rates and layouts.
+		bytesPerChannel := int64(1)
+		if t.Codec == CodecLPCM {
+			bytesPerChannel = 2 // offline LPCM is 16-bit
+		}
+		const maxOfflinePayload = 1 << 20
+		if (int64(t.SampleRate)/10)*int64(t.ChannelCount)*bytesPerChannel > maxOfflinePayload {
+			return fmt.Errorf("sampleRate and channelCount produce an offline payload over %d bytes for codec '%s'",
+				maxOfflinePayload, t.Codec)
+		}
+
 	default:
 		return fmt.Errorf("unsupported codec '%s'", t.Codec)
 	}
