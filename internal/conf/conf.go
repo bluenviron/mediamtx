@@ -709,6 +709,10 @@ func (conf *Conf) validate(l logger.Writer) error {
 		return fmt.Errorf("'writeQueueSize' must be a power of two")
 	}
 
+	if conf.WriteQueueSize > 1<<20 {
+		return fmt.Errorf("'writeQueueSize' must be at most 1048576")
+	}
+
 	if conf.UDPMaxPayloadSize > 1472 {
 		return fmt.Errorf("'udpMaxPayloadSize' must be less than 1472")
 	}
