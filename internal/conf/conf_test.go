@@ -637,6 +637,16 @@ func TestConfErrors(t *testing.T) {
 			"'writeQueueSize' must be a power of two",
 		},
 		{
+			"oversized writeQueueSize",
+			"writeQueueSize: 2097152\n",
+			"'writeQueueSize' must be at most 1048576",
+		},
+		{
+			"oversized readBufferCount",
+			"readBufferCount: 2097152\n",
+			"'writeQueueSize' must be at most 1048576",
+		},
+		{
 			"invalid udpMaxPayloadSize",
 			"udpMaxPayloadSize: 5000\n",
 			"'udpMaxPayloadSize' must be less than 1472",
