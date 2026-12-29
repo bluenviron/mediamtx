@@ -203,13 +203,12 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 
 		case rt.Elem() == reflect.TypeOf(uint(0)):
 			if ev, ok := env[prefix]; ok {
+				if prv.IsNil() {
+					prv.Set(reflect.New(rt))
+				}
 				if ev == "" {
-					prv.Elem().Set(reflect.MakeSlice(prv.Elem().Type(), 0, 0))
+					prv.Elem().Set(reflect.MakeSlice(rt, 0, 0))
 				} else {
-					if prv.IsNil() {
-						prv.Set(reflect.New(rt))
-					}
-
 					raw := strings.Split(ev, ",")
 					vals := make([]uint, len(raw))
 
@@ -228,13 +227,12 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 
 		case rt.Elem() == reflect.TypeOf(float64(0)):
 			if ev, ok := env[prefix]; ok {
+				if prv.IsNil() {
+					prv.Set(reflect.New(rt))
+				}
 				if ev == "" {
-					prv.Elem().Set(reflect.MakeSlice(prv.Elem().Type(), 0, 0))
+					prv.Elem().Set(reflect.MakeSlice(rt, 0, 0))
 				} else {
-					if prv.IsNil() {
-						prv.Set(reflect.New(rt))
-					}
-
 					raw := strings.Split(ev, ",")
 					vals := make([]float64, len(raw))
 
@@ -253,7 +251,10 @@ func loadEnvInternal(env map[string]string, prefix string, prv reflect.Value) er
 
 		case rt.Elem().Kind() == reflect.Struct:
 			if ev, ok := env[prefix]; ok && ev == "" { // special case: empty list
-				prv.Elem().Set(reflect.MakeSlice(prv.Elem().Type(), 0, 0))
+				if prv.IsNil() {
+					prv.Set(reflect.New(rt))
+				}
+				prv.Elem().Set(reflect.MakeSlice(rt, 0, 0))
 			} else {
 				for i := 0; ; i++ {
 					itemPrefix := prefix + "_" + strconv.FormatInt(int64(i), 10)

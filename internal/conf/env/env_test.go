@@ -144,6 +144,16 @@ func TestLoadSlice(t *testing.T) {
 	}, s)
 }
 
+func TestLoadEmptyOptionalUintSlice(t *testing.T) {
+	t.Setenv("MYPREFIX_LIST", "")
+
+	var cfg struct {
+		List *[]uint `json:"list"`
+	}
+	require.NoError(t, env.Load("MYPREFIX", &cfg))
+	require.Equal(t, &[]uint{}, cfg.List)
+}
+
 func TestLoadRejectsNonFiniteFloats(t *testing.T) {
 	for _, value := range []string{"NaN", "+Inf", "-Inf"} {
 		t.Run("scalar/"+value, func(t *testing.T) {
@@ -231,6 +241,22 @@ func TestLoadEmptySliceStruct(t *testing.T) {
 	require.Equal(t, testStruct{
 		MySliceSubStructEmpty: []subStruct{},
 	}, s)
+}
+
+func TestLoadEmptyOptionalSlices(t *testing.T) {
+	t.Setenv("MYPREFIX_FLOATS", "")
+	t.Setenv("MYPREFIX_ITEMS", "")
+
+	type item struct {
+		Name string `json:"name"`
+	}
+	var cfg struct {
+		Floats *[]float64 `json:"floats"`
+		Items  *[]item    `json:"items"`
+	}
+	require.NoError(t, env.Load("MYPREFIX", &cfg))
+	require.Equal(t, &[]float64{}, cfg.Floats)
+	require.Equal(t, &[]item{}, cfg.Items)
 }
 
 func TestLoadPreloadedSliceStruct(t *testing.T) {
