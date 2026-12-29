@@ -717,6 +717,12 @@ func (conf *Conf) validate(l logger.Writer) error {
 		return fmt.Errorf("'udpMaxPayloadSize' must be non-negative")
 	}
 
+	// Leave room for transport and codec headers and at least one MPEG-TS packet.
+	const minUDPMaxPayloadSize = 256
+	if conf.UDPMaxPayloadSize < minUDPMaxPayloadSize {
+		return fmt.Errorf("'udpMaxPayloadSize' must be at least %d", minUDPMaxPayloadSize)
+	}
+
 	if conf.UDPMaxPayloadSize > 1472 {
 		return fmt.Errorf("'udpMaxPayloadSize' must be less than 1472")
 	}
