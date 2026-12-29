@@ -343,7 +343,7 @@ func (s *Source) runInner(
 				res := s.Parent.SetReady(defs.PathSourceStaticSetReadyReq{
 					Desc:          desc,
 					UseRTPPackets: false,
-					ReplaceNTP:    true,
+					ReplaceNTP:    false,
 				})
 				if res.Err != nil {
 					return nil, res.Err

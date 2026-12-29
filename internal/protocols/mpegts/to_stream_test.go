@@ -3,18 +3,25 @@ package mpegts
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"testing"
+	"time"
 
 	"github.com/asticode/go-astits"
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts"
+	tscodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts/codecs"
+	"github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts/substructs"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/stream"
 	"github.com/bluenviron/mediamtx/internal/test"
+	"github.com/bluenviron/mediamtx/internal/unit"
 )
 
 func TestToStream(t *testing.T) {
@@ -248,4 +255,69 @@ func TestToStreamSkipUnsupportedTracks(t *testing.T) {
 
 	_, err = ToStream(r, nil, l)
 	require.NoError(t, err)
+}
+
+func TestToStreamTrackTiming(t *testing.T) {
+	for _, offset := range []int64{-13500, 13500} {
+		t.Run(fmt.Sprint(offset), func(t *testing.T) {
+			var buf bytes.Buffer
+			video := &mpegts.Track{Codec: &tscodecs.H264{}}
+			audio := &mpegts.Track{Codec: &tscodecs.Opus{Desc: &substructs.OpusAudioDescriptor{ChannelConfigCode: 2}}}
+			w := &mpegts.Writer{W: &buf, Tracks: []*mpegts.Track{video, audio}}
+			require.NoError(t, w.Initialize())
+
+			// Interleave audio 150 ms before or after the first video PTS in one burst.
+			require.NoError(t, w.WriteH264(video, 180000, 180000, [][]byte{{5, 1}}))
+			require.NoError(t, w.WriteH264(video, 183000, 183000, [][]byte{{1, 2}}))
+			require.NoError(t, w.WriteOpus(audio, 180000+offset, [][]byte{{0xf8, 0xff, 0xfe}}))
+
+			r := &mpegts.Reader{R: &buf}
+			require.NoError(t, r.Initialize())
+			var ss *stream.SubStream
+			medias, err := ToStream(r, &ss, test.NilLogger)
+			require.NoError(t, err)
+
+			strm := &stream.Stream{
+				OrigDesc:          &description.Session{Medias: medias},
+				WriteQueueSize:    16,
+				UDPMaxPayloadSize: 1462,
+				Parent:            test.NilLogger,
+			}
+			require.NoError(t, strm.Initialize())
+			defer strm.Close()
+
+			ss = &stream.SubStream{Stream: strm}
+			require.NoError(t, ss.Initialize())
+
+			units := make(chan *unit.Unit, 3)
+			reader := &stream.Reader{Parent: test.NilLogger}
+			for _, media := range medias {
+				reader.OnData(media, media.Formats[0], func(u *unit.Unit) error {
+					units <- u
+					return nil
+				})
+			}
+			strm.AddReader(reader)
+			defer strm.RemoveReader(reader)
+
+			for {
+				err = r.Read()
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				require.NoError(t, err)
+			}
+			require.Eventually(t, func() bool {
+				return len(units) == 3
+			}, time.Second, time.Millisecond)
+			first := <-units
+			second := <-units
+			third := <-units
+			require.Equal(t, int64(180000), first.PTS)
+			require.Equal(t, (180000+offset)*48000/90000, second.PTS)
+			require.Equal(t, int64(183000), third.PTS)
+			require.Equal(t, time.Duration(offset)*time.Second/90000, second.NTP.Sub(first.NTP))
+			require.Equal(t, time.Second/30, third.NTP.Sub(first.NTP))
+		})
+	}
 }

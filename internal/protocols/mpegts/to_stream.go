@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"time"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
@@ -13,6 +14,7 @@ import (
 	tscodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts/codecs"
 
 	"github.com/bluenviron/mediamtx/internal/logger"
+	"github.com/bluenviron/mediamtx/internal/ntpestimator"
 	"github.com/bluenviron/mediamtx/internal/stream"
 	"github.com/bluenviron/mediamtx/internal/unit"
 )
@@ -33,6 +35,15 @@ func ToStream(
 	td := &mpegts.TimeDecoder{}
 	td.Initialize()
 
+	// All tracks share the MPEG-TS clock. Estimate NTP before converting PTS
+	// to the track clock rate so mux interleaving does not shift tracks apart.
+	clock := &ntpestimator.Estimator{
+		ClockRate: 90000,
+		// Adjacent packets can arrive in a burst with increasing PTS.
+		// Avoid moving the clock backwards on every packet in the burst.
+		MaxFutureDrift: time.Second,
+	}
+
 	for i, track := range r.Tracks() { //nolint:dupl
 		var medi *description.Media
 
@@ -49,6 +60,7 @@ func ToStream(
 				pts = td.Decode(pts)
 
 				(*subStream).WriteUnit(medi, medi.Formats[0], &unit.Unit{
+					NTP:     clock.Estimate(pts),
 					PTS:     pts, // no conversion is needed since clock rate is 90khz in both MPEG-TS and RTSP
 					Payload: unit.PayloadH265(au),
 				})
@@ -68,6 +80,7 @@ func ToStream(
 				pts = td.Decode(pts)
 
 				(*subStream).WriteUnit(medi, medi.Formats[0], &unit.Unit{
+					NTP:     clock.Estimate(pts),
 					PTS:     pts, // no conversion is needed since clock rate is 90khz in both MPEG-TS and RTSP
 					Payload: unit.PayloadH264(au),
 				})
@@ -86,6 +99,7 @@ func ToStream(
 				pts = td.Decode(pts)
 
 				(*subStream).WriteUnit(medi, medi.Formats[0], &unit.Unit{
+					NTP:     clock.Estimate(pts),
 					PTS:     pts, // no conversion is needed since clock rate is 90khz in both MPEG-TS and RTSP
 					Payload: unit.PayloadMPEG4Video(frame),
 				})
@@ -102,6 +116,7 @@ func ToStream(
 				pts = td.Decode(pts)
 
 				(*subStream).WriteUnit(medi, medi.Formats[0], &unit.Unit{
+					NTP:     clock.Estimate(pts),
 					PTS:     pts, // no conversion is needed since clock rate is 90khz in both MPEG-TS and RTSP
 					Payload: unit.PayloadMPEG1Video(frame),
 				})
@@ -121,6 +136,7 @@ func ToStream(
 				pts = td.Decode(pts)
 
 				(*subStream).WriteUnit(medi, medi.Formats[0], &unit.Unit{
+					NTP:     clock.Estimate(pts),
 					PTS:     multiplyAndDivide(pts, int64(medi.Formats[0].ClockRate()), 90000),
 					Payload: unit.PayloadOpus(packets),
 				})
@@ -138,6 +154,7 @@ func ToStream(
 				pts = td.Decode(pts)
 
 				(*subStream).WriteUnit(medi, medi.Formats[0], &unit.Unit{
+					NTP:     clock.Estimate(pts),
 					PTS:     pts,
 					Payload: unit.PayloadKLV(uni),
 				})
@@ -160,6 +177,7 @@ func ToStream(
 				pts = td.Decode(pts)
 
 				(*subStream).WriteUnit(medi, medi.Formats[0], &unit.Unit{
+					NTP:     clock.Estimate(pts),
 					PTS:     multiplyAndDivide(pts, int64(medi.Formats[0].ClockRate()), 90000),
 					Payload: unit.PayloadMPEG4Audio(aus),
 				})
@@ -185,9 +203,10 @@ func ToStream(
 			r.OnDataMPEG4AudioLATM(track, func(pts int64, els [][]byte) error {
 				pts = td.Decode(pts)
 
+				ntp := clock.Estimate(pts)
 				pts = multiplyAndDivide(pts, int64(clockRate), 90000)
 
-				for _, el := range els {
+				for j, el := range els {
 					var elIn mpeg4audio.AudioMuxElement
 					elIn.MuxConfigPresent = true
 					elIn.StreamMuxConfig = &codec.StreamMuxConfig
@@ -209,12 +228,12 @@ func ToStream(
 						return err
 					}
 
+					offset := int64(j) * mpeg4audio.SamplesPerAccessUnit
 					(*subStream).WriteUnit(medi, medi.Formats[0], &unit.Unit{
-						PTS:     pts,
+						NTP:     ntp.Add(time.Duration(offset) * time.Second / time.Duration(clockRate)),
+						PTS:     pts + offset,
 						Payload: unit.PayloadMPEG4AudioLATM(buf),
 					})
-
-					pts += mpeg4audio.SamplesPerAccessUnit
 				}
 
 				return nil
@@ -230,6 +249,7 @@ func ToStream(
 				pts = td.Decode(pts)
 
 				(*subStream).WriteUnit(medi, medi.Formats[0], &unit.Unit{
+					NTP:     clock.Estimate(pts),
 					PTS:     pts, // no conversion is needed since clock rate is 90khz in both MPEG-TS and RTSP
 					Payload: unit.PayloadMPEG1Audio(frames),
 				})
@@ -250,6 +270,7 @@ func ToStream(
 				pts = td.Decode(pts)
 
 				(*subStream).WriteUnit(medi, medi.Formats[0], &unit.Unit{
+					NTP:     clock.Estimate(pts),
 					PTS:     multiplyAndDivide(pts, int64(medi.Formats[0].ClockRate()), 90000),
 					Payload: unit.PayloadAC3(frames),
 				})

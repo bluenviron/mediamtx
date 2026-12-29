@@ -292,7 +292,7 @@ func (c *conn) runPublish(errGroupCtx context.Context, errGroup *errgroup.Group,
 		Author:        c,
 		Desc:          &description.Session{Medias: medias},
 		UseRTPPackets: false,
-		ReplaceNTP:    true,
+		ReplaceNTP:    false,
 		ConfToMatch:   res1.Conf,
 		AccessRequest: defs.PathAccessRequest{
 			Name:     streamID.path,
