@@ -1,4 +1,4 @@
-name: signpath-test
+name: signpath_test
 
 on:
   workflow_dispatch:
@@ -52,6 +52,7 @@ jobs:
               throw new Error(`Expected one Windows amd64 release ZIP, found ${windows.length}`);
             }
             core.setOutput('artifact-id', windows[0].id);
+            core.setOutput('artifact-name', windows[0].name);
 
       - uses: signpath/github-action-submit-signing-request@v3
         with:
@@ -67,6 +68,8 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: signed-windows-amd64
-          path: signed/*.zip
+          name: ${{ steps.pull_artifact.outputs.artifact-name }}
+          path: signed/${{ steps.pull_artifact.outputs.artifact-name }}
+          archive: false
+          overwrite: true
           if-no-files-found: error
