@@ -2,15 +2,21 @@ package moq_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
+	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bluenviron/mediamtx/internal/protocols/moq"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/catalog"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/property"
+	"github.com/bluenviron/mediamtx/internal/protocols/moq/subgroup"
+	"github.com/bluenviron/mediamtx/internal/stream"
+	"github.com/bluenviron/mediamtx/internal/test"
+	"github.com/bluenviron/mediamtx/internal/unit"
 )
 
 func TestToStream(t *testing.T) {
@@ -168,4 +174,97 @@ func TestBindSubGroupWriterRequiresPositiveTimescale(t *testing.T) {
 	writer, err = bindWriters["audio"](property.Properties{new(property.Timescale(0))})
 	require.ErrorContains(t, err, "timescale must be positive")
 	require.Nil(t, writer)
+}
+
+func TestToStreamMultipleObjects(t *testing.T) {
+	cat := &catalog.Catalog{
+		Tracks: []catalog.Track{
+			{Name: "video", Codec: "avc3.640028"},
+		},
+	}
+
+	var subStream *stream.SubStream
+	medias, setupTracks, err := moq.ToStream(cat, &subStream)
+	require.NoError(t, err)
+
+	writeObjs, err := setupTracks["video"](property.Properties{new(property.Timescale(1000000))})
+	require.NoError(t, err)
+
+	desc := &description.Session{Medias: medias}
+	strm := &stream.Stream{
+		OrigDesc:          desc,
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1462,
+		Parent:            test.NilLogger,
+	}
+	require.NoError(t, strm.Initialize())
+	defer strm.Close()
+
+	subStream = &stream.SubStream{
+		Stream:        strm,
+		UseRTPPackets: false,
+	}
+	require.NoError(t, subStream.Initialize())
+
+	r := &stream.Reader{Parent: test.NilLogger}
+	received := make(chan *unit.Unit, 2)
+	r.OnData(medias[0], medias[0].Formats[0], func(u *unit.Unit) error {
+		received <- u
+		return nil
+	})
+	strm.AddReader(r)
+	defer strm.RemoveReader(r)
+
+	p1, err := h264.AVCC{test.FormatH264.SPS, test.FormatH264.PPS, {5, 1}}.Marshal()
+	require.NoError(t, err)
+	p2, err := h264.AVCC{{1, 2}}.Marshal()
+	require.NoError(t, err)
+
+	err = writeObjs(subgroup.Objects{
+		{
+			Properties: property.Properties{new(property.Timestamp(10000))},
+			Payload:    p1,
+		},
+		{
+			IDDelta:    0,
+			Properties: property.Properties{new(property.Timestamp(40000))},
+			Payload:    p2,
+		},
+	})
+	require.NoError(t, err)
+
+	select {
+	case u1 := <-received:
+		require.Equal(t, int64(900), u1.PTS)
+		require.Equal(t, unit.PayloadH264{test.FormatH264.SPS, test.FormatH264.PPS, {5, 1}}, u1.Payload)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for first unit")
+	}
+
+	select {
+	case u2 := <-received:
+		require.Equal(t, int64(3600), u2.PTS)
+		require.Equal(t, unit.PayloadH264{{1, 2}}, u2.Payload)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for second unit")
+	}
+
+	err = writeObjs(subgroup.Objects{
+		{
+			Properties: property.Properties{new(property.Timestamp(70000))},
+			Payload:    p2,
+		},
+		{
+			Payload: p2,
+		},
+	})
+	require.EqualError(t, err, "timestamp property is required")
+
+	err = writeObjs(subgroup.Objects{
+		{
+			Properties: property.Properties{new(property.Timestamp(90000))},
+			Payload:    []byte{0xff, 0xff},
+		},
+	})
+	require.Error(t, err)
 }

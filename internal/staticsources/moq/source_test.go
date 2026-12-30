@@ -32,6 +32,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/subgroup"
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 	ssmoq "github.com/bluenviron/mediamtx/internal/staticsources/moq"
+	"github.com/bluenviron/mediamtx/internal/stream"
 	"github.com/bluenviron/mediamtx/internal/test"
 	"github.com/bluenviron/mediamtx/internal/unit"
 )
@@ -48,6 +49,7 @@ type testMoqServer struct {
 	fingerprint        string
 	transport          conf.MoQTransport
 	catalogPayload     []byte
+	rawSubGroupWriter  func(c *conn.Conn, trackName string, trackAlias uint64) error
 
 	ctx       context.Context
 	ctxCancel func()
@@ -251,6 +253,10 @@ func (s *testMoqServer) handleBidiStream(bidi *conn.ControlStream, c *conn.Conn)
 	}
 
 	go func() {
+		if s.rawSubGroupWriter != nil {
+			s.rawSubGroupWriter(c, sub.TrackName, sub.RequestID) //nolint:errcheck
+			return
+		}
 		s.writeSubGroup(c, sub.TrackName, sub.RequestID, payload) //nolint:errcheck
 	}()
 
@@ -586,4 +592,154 @@ func TestSourceFingerprintError(t *testing.T) {
 		ReloadConf: make(chan *conf.Path),
 	})
 	require.ErrorContains(t, err, "source fingerprint does not match")
+}
+
+type multiUnitParent struct {
+	strm   *stream.Stream
+	reader *stream.Reader
+	units  chan *unit.Unit
+}
+
+func (*multiUnitParent) Log(_ logger.Level, _ string, _ ...any) {}
+
+func (p *multiUnitParent) SetReady(req defs.PathSourceStaticSetReadyReq) defs.PathSourceStaticSetReadyRes {
+	p.strm = &stream.Stream{
+		OrigDesc:          req.Desc,
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1462,
+		ReplaceNTP:        req.ReplaceNTP,
+		Parent:            p,
+	}
+	if err := p.strm.Initialize(); err != nil {
+		panic(err)
+	}
+
+	subStream := &stream.SubStream{
+		Stream:        p.strm,
+		UseRTPPackets: req.UseRTPPackets,
+	}
+	if err := subStream.Initialize(); err != nil {
+		panic(err)
+	}
+
+	p.reader = &stream.Reader{Parent: test.NilLogger}
+	p.reader.OnData(req.Desc.Medias[0], req.Desc.Medias[0].Formats[0], func(u *unit.Unit) error {
+		p.units <- u
+		return nil
+	})
+	p.strm.AddReader(p.reader)
+
+	return defs.PathSourceStaticSetReadyRes{SubStream: subStream}
+}
+
+func (p *multiUnitParent) close() {
+	if p.strm != nil {
+		p.strm.RemoveReader(p.reader)
+		p.strm.Close()
+	}
+}
+
+func TestSourceSubgroupMultipleObjectsWithoutEndOfGroup(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	catBytes := catalogPayload(t, 1)
+	frame1, err := mediacommonh264.AVCC{test.FormatH264.SPS, test.FormatH264.PPS, {5, 1}}.Marshal()
+	require.NoError(t, err)
+	frame2, err := mediacommonh264.AVCC{{1, 2}}.Marshal()
+	require.NoError(t, err)
+
+	server := newTestMoqServer(t, conf.MoQTransportQUIC, "/teststream", "", catBytes)
+	server.rawSubGroupWriter = func(c *conn.Conn, trackName string, trackAlias uint64) error {
+		uni, err2 := c.Raw.OpenUniStreamSync(ctx)
+		if err2 != nil {
+			return err2
+		}
+		defer uni.Close() //nolint:errcheck
+
+		if trackName == "catalog" {
+			h := subgroup.Header{IsFirstObject: true, TrackAlias: trackAlias, GroupID: 0}
+			hEnc, err3 := h.Marshal(testVersion)
+			if err3 != nil {
+				return err3
+			}
+			obj := subgroup.Object{Payload: catBytes}
+			objBuf := make([]byte, obj.MarshalSize(&h, testVersion))
+			if _, err3 = obj.MarshalTo(objBuf, &h, testVersion); err3 != nil {
+				return err3
+			}
+			_, err3 = uni.Write(append(hEnc, objBuf...))
+			return err3
+		}
+
+		h := subgroup.Header{HasProperties: true, IsFirstObject: true, TrackAlias: trackAlias, GroupID: 0}
+		hEnc, err2 := h.Marshal(testVersion)
+		if err2 != nil {
+			return err2
+		}
+		obj1 := subgroup.Object{
+			Properties: property.Properties{new(property.Timestamp(0))},
+			Payload:    frame1,
+		}
+		obj2 := subgroup.Object{
+			IDDelta:    0,
+			Properties: property.Properties{new(property.Timestamp(20000))},
+			Payload:    frame2,
+		}
+		objBuf := make([]byte, obj1.MarshalSize(&h, testVersion)+obj2.MarshalSize(&h, testVersion))
+		n1, err2 := obj1.MarshalTo(objBuf, &h, testVersion)
+		if err2 != nil {
+			return err2
+		}
+		if _, err2 = obj2.MarshalTo(objBuf[n1:], &h, testVersion); err2 != nil {
+			return err2
+		}
+		_, err2 = uni.Write(append(hEnc, objBuf...))
+		return err2
+	}
+	defer server.Close()
+
+	p := &multiUnitParent{units: make(chan *unit.Unit, 2)}
+	defer p.close()
+
+	so := &ssmoq.Source{
+		ReadTimeout: conf.Duration(10 * time.Second),
+		Parent:      p,
+	}
+
+	sourceErr := make(chan error, 1)
+	go func() {
+		sourceErr <- so.Run(defs.StaticSourceRunParams{
+			Context:        ctx,
+			ResolvedSource: "moqt://" + server.address + "/teststream",
+			Conf: &conf.Path{
+				MoQTransport:      conf.MoQTransportQUIC,
+				SourceFingerprint: server.fingerprint,
+			},
+			ReloadConf: make(chan *conf.Path),
+		})
+	}()
+
+	select {
+	case u1 := <-p.units:
+		require.Equal(t, int64(0), u1.PTS)
+		require.Equal(t, unit.PayloadH264{test.FormatH264.SPS, test.FormatH264.PPS, {5, 1}}, u1.Payload)
+	case err = <-sourceErr:
+		t.Fatalf("source exited early: %v", err)
+	case <-ctx.Done():
+		t.Fatal("timeout waiting for first unit")
+	}
+
+	select {
+	case u2 := <-p.units:
+		require.Equal(t, int64(1800), u2.PTS)
+		require.Equal(t, unit.PayloadH264{{1, 2}}, u2.Payload)
+	case err = <-sourceErr:
+		t.Fatalf("source exited early: %v", err)
+	case <-ctx.Done():
+		t.Fatal("timeout waiting for second unit")
+	}
+
+	cancel()
+	require.NoError(t, <-sourceErr)
 }

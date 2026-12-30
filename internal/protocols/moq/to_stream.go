@@ -89,12 +89,19 @@ func ToStream(
 			}
 
 			return func(objs subgroup.Objects) error {
-				pts, err := decodePTS(objs[0].Properties, scale, clockRate)
-				if err != nil {
-					return err
+				for _, obj := range objs {
+					pts, err := decodePTS(obj.Properties, scale, clockRate)
+					if err != nil {
+						return err
+					}
+
+					err = wrapped(obj.Payload, pts)
+					if err != nil {
+						return err
+					}
 				}
 
-				return wrapped(objs[0].Payload, pts)
+				return nil
 			}, nil
 		}
 	}
