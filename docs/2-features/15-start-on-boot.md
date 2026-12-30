@@ -1,5 +1,29 @@
 # Start on boot
 
+## Docker container
+
+Drop `--rm -it`, add a `--name` and `--restart=always`:
+
+```sh
+docker run \
+--name=mediamtx \
+--restart=always \
+-p 8554:8554 \
+-p 1935:1935 \
+-p 8888:8888 \
+-p 8889:8889 \
+-p 8892:8892 \
+-p 8050:8050 \
+-p 8890:8890/udp \
+-p 8189:8189/udp \
+-p 8892:8892/udp \
+-p 8893:8893/udp \
+-p 8050:8050/udp \
+-v ./mediamtx-conf:/etc/mediamtx \
+-w /etc/mediamtx \
+bluenviron/mediamtx:1
+```
+
 ## Ubuntu/Debian package
 
 If you installed _MediaMTX_ with the Ubuntu/Debian package, then the server is already started on boot. You can disable start on boot by using:

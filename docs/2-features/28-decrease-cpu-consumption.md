@@ -15,7 +15,7 @@ The variables can be set when launching the server:
 docker run --rm -it \
 -e GOGC=400 \
 -e GOMEMLIMIT=1GiB \
---network=host \
+... \
 bluenviron/mediamtx:1
 ```
 
