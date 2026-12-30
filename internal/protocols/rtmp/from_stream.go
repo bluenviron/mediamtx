@@ -208,7 +208,6 @@ func FromStream(
 					track := &gortmplib.Track{
 						Codec: &codecs.Opus{
 							IDHeader: &opus.IDHeader{
-								Version:      0x1,
 								ChannelCount: uint8(origFormat.ChannelCount),
 								PreSkip:      3840,
 							},

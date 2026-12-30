@@ -59,6 +59,13 @@ var (
 )
 
 func TestFromStream(t *testing.T) {
+	var opusHeader opus.IDHeader
+	require.NoError(t, opusHeader.Unmarshal([]byte{
+		'O', 'p', 'u', 's', 'H', 'e', 'a', 'd',
+		1, 2, 0x0f, 0x00, // version, channel count, pre-skip (3840)
+		0, 0, 0, 0, 0, 0, 0,
+	}))
+
 	h265VPS := []byte{
 		0x40, 0x01, 0x0c, 0x01, 0xff, 0xff, 0x01, 0x60,
 		0x00, 0x00, 0x03, 0x00, 0x90, 0x00, 0x00, 0x03,
@@ -274,12 +281,7 @@ func TestFromStream(t *testing.T) {
 			},
 			expectedTracks: []*gortmplib.Track{
 				{Codec: &codecs.Opus{
-					IDHeader: &opus.IDHeader{
-						Version:             0x1,
-						ChannelCount:        2,
-						PreSkip:             3840,
-						ChannelMappingTable: []uint8{},
-					},
+					IDHeader: &opusHeader,
 				}},
 			},
 			writeUnits: func(medias []*description.Media, subStream *stream.SubStream) {
@@ -586,12 +588,7 @@ func TestFromStream(t *testing.T) {
 				{Codec: &codecs.VP9{}},
 				{Codec: &codecs.AV1{}},
 				{Codec: &codecs.Opus{
-					IDHeader: &opus.IDHeader{
-						Version:             0x1,
-						ChannelCount:        2,
-						PreSkip:             3840,
-						ChannelMappingTable: []uint8{},
-					},
+					IDHeader: &opusHeader,
 				}},
 				{Codec: &codecs.MPEG4Audio{
 					Config: test.FormatMPEG4Audio.Config,

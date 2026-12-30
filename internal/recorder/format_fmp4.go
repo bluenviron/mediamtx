@@ -243,12 +243,10 @@ func (f *formatFMP4) initialize() bool {
 							return err
 						}
 
-						randomAccess := false
+						randomAccess := h.IsRandomAccess()
 						paramsChanged := false
 
-						if !h.NonKeyFrame {
-							randomAccess = true
-
+						if randomAccess {
 							if w := h.Width(); codec.Width != w {
 								codec.Width = w
 								paramsChanged = true
