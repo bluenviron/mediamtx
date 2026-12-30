@@ -109,7 +109,6 @@ func mediasFromAlwaysAvailableFile(alwaysAvailableFile string) ([]*description.M
 						Type:          codec.Config.Type,
 						SampleRate:    codec.Config.SampleRate,
 						ChannelConfig: codec.Config.ChannelConfig,
-						ChannelCount:  codec.Config.ChannelCount, //nolint:staticcheck
 					},
 				}},
 			})
@@ -201,7 +200,6 @@ func mediasFromAlwaysAvailableTracks(alwaysAvailableTracks []conf.AlwaysAvailabl
 						Type:          mpeg4audio.ObjectTypeAACLC,
 						SampleRate:    int(track.SampleRate),
 						ChannelConfig: channelConfig,
-						ChannelCount:  int(track.ChannelCount), //nolint:staticcheck
 					},
 				}},
 			})

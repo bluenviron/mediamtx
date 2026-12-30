@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts"
 	tscodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts/codecs"
 	"github.com/stretchr/testify/require"
@@ -29,12 +28,9 @@ func testSource(t *testing.T, scheme string, secure bool) {
 
 	track2 := &mpegts.Track{
 		Codec: &tscodecs.MPEG4Audio{
-			Config: mpeg4audio.AudioSpecificConfig{
-				Type:          2,
-				SampleRate:    44100,
-				ChannelConfig: 2,
-				ChannelCount:  2, //nolint:staticcheck
-			},
+			Type:          2,
+			SampleRate:    44100,
+			ChannelConfig: 2,
 		},
 	}
 

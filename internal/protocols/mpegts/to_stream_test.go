@@ -70,7 +70,6 @@ func TestToStream(t *testing.T) {
 									Type:          2,
 									SampleRate:    48000,
 									ChannelConfig: 2,
-									ChannelCount:  2, //nolint:staticcheck
 								},
 								LatmBufferFullness: 255,
 							}},
