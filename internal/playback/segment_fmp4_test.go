@@ -36,7 +36,6 @@ func writeBenchInit(f io.WriteSeeker) {
 					Config: mpeg4audio.AudioSpecificConfig{
 						Type:          mpeg4audio.ObjectTypeAACLC,
 						SampleRate:    48000,
-						ChannelCount:  2, //nolint:staticcheck
 						ChannelConfig: 2,
 					},
 				},
@@ -104,7 +103,6 @@ func TestSegmentFMP4CanBeConcatenated(t *testing.T) {
 					Type:          mpeg4audio.ObjectTypeAACLC,
 					SampleRate:    48000,
 					ChannelConfig: 2,
-					ChannelCount:  2, //nolint:staticcheck
 				},
 			},
 		},
@@ -413,7 +411,6 @@ func TestSegmentFMP4CanBeConcatenated(t *testing.T) {
 								Type:          mpeg4audio.ObjectTypeAACLC,
 								SampleRate:    48000,
 								ChannelConfig: 2,
-								ChannelCount:  2, //nolint:staticcheck
 							},
 						},
 					},

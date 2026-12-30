@@ -50,7 +50,6 @@ func TestRecorder(t *testing.T) {
 					Type:          2,
 					SampleRate:    44100,
 					ChannelConfig: 2,
-					ChannelCount:  2, //nolint:staticcheck
 				},
 				SizeLength:       13,
 				IndexLength:      3,
@@ -420,7 +419,6 @@ func TestRecorderFMP4NegativeInitialDTS(t *testing.T) {
 					Type:          2,
 					SampleRate:    44100,
 					ChannelConfig: 2,
-					ChannelCount:  2, //nolint:staticcheck
 				},
 				SizeLength:       13,
 				IndexLength:      3,
@@ -852,7 +850,6 @@ func TestRecorderFMP4NegativeDTSDiff(t *testing.T) {
 					Type:          2,
 					SampleRate:    44100,
 					ChannelConfig: 2,
-					ChannelCount:  2, //nolint:staticcheck
 				},
 				SizeLength:       13,
 				IndexLength:      3,
@@ -1328,7 +1325,6 @@ func TestRecorderTimeDriftDetector(t *testing.T) {
 							Type:          2,
 							SampleRate:    44100,
 							ChannelConfig: 2,
-							ChannelCount:  2, //nolint:staticcheck
 						},
 						SizeLength:       13,
 						IndexLength:      3,
