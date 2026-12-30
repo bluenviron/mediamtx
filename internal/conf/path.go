@@ -311,6 +311,7 @@ type Path struct {
 	// General
 	Source                     string   `json:"source"`
 	SourceFingerprint          string   `json:"sourceFingerprint"`
+	SourceRetryPause           Duration `json:"sourceRetryPause"`
 	SourceOnDemand             bool     `json:"sourceOnDemand"`
 	SourceOnDemandStartTimeout Duration `json:"sourceOnDemandStartTimeout"`
 	SourceOnDemandCloseAfter   Duration `json:"sourceOnDemandCloseAfter"`
@@ -465,6 +466,7 @@ type Path struct {
 func (pconf *Path) setDefaults() {
 	// General
 	pconf.Source = "publisher"
+	pconf.SourceRetryPause = 5 * Duration(time.Second)
 	pconf.SourceOnDemandStartTimeout = 10 * Duration(time.Second)
 	pconf.SourceOnDemandCloseAfter = 10 * Duration(time.Second)
 
@@ -626,6 +628,10 @@ func (pconf *Path) validateShared(conf *Conf) error {
 
 	if err := checkURLNotRedacted(pconf.Source); err != nil {
 		return fmt.Errorf("'source' %w", err)
+	}
+
+	if pconf.SourceRetryPause <= 0 {
+		return fmt.Errorf("'sourceRetryPause' must be greater than zero")
 	}
 
 	if err := checkNotRedacted(pconf.SRTReadPassphrase); err != nil {

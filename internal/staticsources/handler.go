@@ -24,10 +24,6 @@ import (
 	sswebrtc "github.com/bluenviron/mediamtx/internal/staticsources/webrtc"
 )
 
-const (
-	retryPause = 5 * time.Second
-)
-
 // ErrNoStaticSource is returned when a path has no static source.
 var ErrNoStaticSource = errors.New("path has no static source")
 
@@ -309,7 +305,7 @@ func (s *Handler) run() {
 			}
 
 			state = runStateRecreating
-			recreateTimer = time.NewTimer(retryPause)
+			recreateTimer = time.NewTimer(time.Duration(s.Conf.SourceRetryPause))
 
 		case req := <-s.chInstanceSetReady:
 			res := s.Parent.StaticSourceHandlerSetReady(s.ctx, req)

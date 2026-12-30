@@ -1440,6 +1440,8 @@ components:
         sourceRedirect:
           type: string
           description: Redirect source
+        sourceRetryPause:
+          type: string
         srtPublishPassphrase:
           type: string
         srtReadPassphrase:
