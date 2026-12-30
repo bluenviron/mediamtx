@@ -40,9 +40,5 @@ func (d *AuthProtocol) UnmarshalJSON(b []byte) error {
 
 // UnmarshalEnv implements env.Unmarshaler.
 func (d *AuthProtocol) UnmarshalEnv(_ string, v string) error {
-	if v == "" {
-		return fmt.Errorf("auth protocol cannot be empty in environment variables")
-	}
-
 	return d.UnmarshalJSON([]byte(`"` + v + `"`))
 }

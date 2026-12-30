@@ -390,14 +390,6 @@ func TestConfFromEnv(t *testing.T) {
 		require.Equal(t, conf.AuthProtocolRTMP, cfg.AuthInternalUsers[0].Permissions[0].Protocol)
 	})
 
-	t.Run("empty auth protocol", func(t *testing.T) {
-		t.Setenv("MTX_AUTHINTERNALUSERS_0_PERMISSIONS_0_PROTOCOL", "")
-
-		_, _, err := conf.Load("", nil, nil)
-		require.EqualError(t, err, "MTX_AUTHINTERNALUSERS_0_PERMISSIONS_0_PROTOCOL: "+
-			"auth protocol cannot be empty in environment variables")
-	})
-
 	t.Run("empty log destinations", func(t *testing.T) {
 		t.Setenv("MTX_LOGDESTINATIONS", "")
 
