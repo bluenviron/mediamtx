@@ -53,7 +53,7 @@ type instanceParent interface {
 type muxerInstance struct {
 	lastRequestTime *atomic.Int64
 	variant         conf.HLSVariant
-	segmentCount    int
+	segmentCount    uint64
 	segmentDuration conf.Duration
 	partDuration    conf.Duration
 	segmentMaxSize  conf.StringSize
@@ -91,7 +91,7 @@ func (mi *muxerInstance) initialize() error {
 
 	mi.hmuxer = &gohlslib.Muxer{
 		Variant:            gohlslib.MuxerVariant(mi.variant),
-		SegmentCount:       mi.segmentCount,
+		SegmentCount:       int(mi.segmentCount),
 		SegmentMinDuration: time.Duration(mi.segmentDuration),
 		PartMinDuration:    time.Duration(mi.partDuration),
 		SegmentMaxSize:     uint64(mi.segmentMaxSize),

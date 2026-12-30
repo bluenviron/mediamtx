@@ -155,7 +155,7 @@ func TestSource(t *testing.T) {
 
 			var ur string
 			cnf := &conf.Path{
-				RTSPUDPSourcePortRange: []uint{32768, 60999},
+				RTSPUDPSourcePortRange: []uint64{32768, 60999},
 			}
 
 			switch ca {
@@ -166,7 +166,7 @@ func TestSource(t *testing.T) {
 				cnf.RTSPTransport = sp
 
 				if ca == "udp" {
-					cnf.RTSPUDPReadBufferSize = new(uint(100000))
+					cnf.RTSPUDPReadBufferSize = new(uint64(100000))
 				}
 
 			case "rtsps", "rtsps+http", "rtsps+ws":
@@ -311,7 +311,7 @@ func TestNoPassword(t *testing.T) {
 			ResolvedSource: "rtsp://testuser:@127.0.0.1:8555/teststream",
 			Conf: &conf.Path{
 				RTSPTransport:          sp,
-				RTSPUDPSourcePortRange: []uint{32768, 60999},
+				RTSPUDPSourcePortRange: []uint64{32768, 60999},
 			},
 		})
 		close(done)
@@ -375,7 +375,7 @@ func TestScale(t *testing.T) {
 	defer strm.Close()
 
 	cnf := &conf.Path{
-		RTSPUDPSourcePortRange: []uint{32768, 60999},
+		RTSPUDPSourcePortRange: []uint64{32768, 60999},
 		RTSPScale:              "-1.0",
 	}
 
@@ -474,7 +474,7 @@ func TestRange(t *testing.T) {
 			defer strm.Close()
 
 			cnf := &conf.Path{
-				RTSPUDPSourcePortRange: []uint{32768, 60999},
+				RTSPUDPSourcePortRange: []uint64{32768, 60999},
 			}
 
 			switch ca {
@@ -608,7 +608,7 @@ func TestSkipBackChannel(t *testing.T) {
 			ResolvedSource: "rtsp://127.0.0.1:8555/teststream",
 			Conf: &conf.Path{
 				RTSPTransport:          conf.RTSPTransport{Protocol: new(gortsplib.ProtocolTCP)},
-				RTSPUDPSourcePortRange: []uint{32768, 60999},
+				RTSPUDPSourcePortRange: []uint64{32768, 60999},
 			},
 		})
 		close(done)
@@ -684,7 +684,7 @@ func TestOnlyBackChannelsError(t *testing.T) {
 		ResolvedSource: "rtsp://127.0.0.1:8555/teststream",
 		Conf: &conf.Path{
 			RTSPTransport:          conf.RTSPTransport{Protocol: new(gortsplib.ProtocolTCP)},
-			RTSPUDPSourcePortRange: []uint{32768, 60999},
+			RTSPUDPSourcePortRange: []uint64{32768, 60999},
 		},
 	})
 
@@ -845,7 +845,7 @@ func TestSourceMPEGTSDemux(t *testing.T) {
 			Conf: &conf.Path{
 				RTSPDemuxMpegts:        true,
 				RTSPTransport:          conf.RTSPTransport{Protocol: new(gortsplib.ProtocolTCP)},
-				RTSPUDPSourcePortRange: []uint{32768, 60999},
+				RTSPUDPSourcePortRange: []uint64{32768, 60999},
 			},
 			ReloadConf: reloadConf,
 		})
@@ -1037,7 +1037,7 @@ func TestSourceMPEGTSDemuxDisconnect(t *testing.T) {
 					Conf: &conf.Path{
 						RTSPDemuxMpegts:        true,
 						RTSPTransport:          conf.RTSPTransport{Protocol: new(gortsplib.ProtocolTCP)},
-						RTSPUDPSourcePortRange: []uint{32768, 60999},
+						RTSPUDPSourcePortRange: []uint64{32768, 60999},
 					},
 					ReloadConf: make(chan *conf.Path),
 				})

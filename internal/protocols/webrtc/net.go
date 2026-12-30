@@ -14,8 +14,8 @@ import (
 // - Interfaces() is overridden to query the OS directly on every call without caching.
 // - ListenUDP() is overridden to apply the configured buffer sizes to the returned UDPConn.
 type Net struct {
-	UDPReadBufferSize  int
-	UDPWriteBufferSize int
+	UDPReadBufferSize  uint64
+	UDPWriteBufferSize uint64
 
 	stdnet.Net
 }
@@ -89,14 +89,14 @@ func (n *Net) ListenUDP(network string, laddr *net.UDPAddr) (transport.UDPConn, 
 	}
 
 	if n.UDPReadBufferSize != 0 {
-		if err = udpbufsize.SetReadSize(conn, n.UDPReadBufferSize); err != nil {
+		if err = udpbufsize.SetReadSize(conn, int(n.UDPReadBufferSize)); err != nil {
 			conn.Close() //nolint:errcheck
 			return nil, err
 		}
 	}
 
 	if n.UDPWriteBufferSize != 0 {
-		if err = udpbufsize.SetWriteSize(conn, n.UDPWriteBufferSize); err != nil {
+		if err = udpbufsize.SetWriteSize(conn, int(n.UDPWriteBufferSize)); err != nil {
 			conn.Close() //nolint:errcheck
 			return nil, err
 		}

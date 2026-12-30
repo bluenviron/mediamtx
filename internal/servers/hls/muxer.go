@@ -32,7 +32,7 @@ type muxerCloseInstanceReq struct {
 
 type muxer struct {
 	variant         conf.HLSVariant
-	segmentCount    int
+	segmentCount    uint64
 	segmentDuration conf.Duration
 	partDuration    conf.Duration
 	segmentMaxSize  conf.StringSize

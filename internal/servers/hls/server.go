@@ -75,7 +75,7 @@ type Server struct {
 	TrustedProxies  conf.IPNetworks
 	AlwaysRemux     bool
 	Variant         conf.HLSVariant
-	SegmentCount    int
+	SegmentCount    uint64
 	SegmentDuration conf.Duration
 	PartDuration    conf.Duration
 	SegmentMaxSize  conf.StringSize

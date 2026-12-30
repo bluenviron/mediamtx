@@ -23,10 +23,10 @@ dumpPackets: false
 readTimeout: 10s
 # Timeout of write operations.
 writeTimeout: 10s
-# Size of the queue of outgoing packets.
+# Size of the queue of outgoing packets. It must be a power of two, up to 1048576.
 # A higher value allows to increase throughput, a lower value allows to save RAM.
 writeQueueSize: 512
-# Maximum size of outgoing UDP payloads.
+# Maximum size of outgoing UDP payloads, between 256 and 1472 bytes.
 # It defaults to the maximum packet size on ethernet (1500) minus IPv6 and UDP headers (48).
 # This can be decreased to avoid fragmentation on networks with a low MTU.
 udpMaxPayloadSize: 1452
@@ -166,8 +166,8 @@ uiAllStreamsCols: 2
 # When empty, the host is the one of the UI.
 uiHost: ""
 # Named views in the Streams menu. The name "all" is reserved.
-# Each view defaults to 2 rows and 2 columns. Each path has a name and
-# optional rows and cols spans, each defaulting to 1.
+# View rows and cols default to 2.
+# Path rows and cols default to 1.
 # Example:
 # uiViews:
 #   - name: Lobby
@@ -471,6 +471,10 @@ srtAddress: :8890
 # Minimum latency of SRT connections, applied to both publishers and readers.
 # The latency of each connection is the greatest between this value and the one requested by the client.
 srtMinLatency: 120ms
+# Reorder tolerance of SRT publishers, in packets (SRTO_LOSSMAXTTL).
+# Loss reports of packets that arrive out of order are delayed by up to this number of packets,
+# avoiding useless retransmissions. Useful with senders that bond multiple links. 0 disables it.
+srtLossMaxTTL: 0
 
 ###############################################
 # MoQ server

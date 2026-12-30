@@ -17,7 +17,7 @@ Binaries published in the [Releases](https://github.com/bluenviron/mediamtx/rele
 It is possible to verify that SHA256 checksums of binaries correspond to the one published on Sigstore by running:
 
 ```sh
-ls mediamtx_* | xargs -L1 gh attestation verify --repo bluenviron/mediamtx
+ls mediamtx* | xargs -L1 gh attestation verify --repo bluenviron/mediamtx
 ```
 
 ## Reporting vulnerabilities

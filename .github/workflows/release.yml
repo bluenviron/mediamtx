@@ -22,29 +22,58 @@ jobs:
 
       - run: make binaries
 
-      - run: make debs
-
-      - run: cp debs/*.deb binaries/
-
-      - run: npm install --no-save --ignore-scripts --no-audit --no-fund @actions/artifact@5.0.3
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1
 
       - uses: actions/github-script@v9
         with:
           script: |
-            const fs = require('fs').promises;
-            const path = require('path');
-            const { DefaultArtifactClient } = require('@actions/artifact');
+            const { readdir } = require('node:fs/promises');
+            const { join } = require('node:path');
+            const { pathToFileURL } = require('node:url');
 
-            const artifact = new DefaultArtifactClient();
-            const files = await fs.readdir('binaries');
+            const sdkDir = join(process.cwd(), 'node_modules/@actions/artifact');
+            const { main } = require(join(sdkDir, 'package.json'));
+            const { default: artifact } = await import(pathToFileURL(join(sdkDir, main)).href);
 
-            for (const file of files) {
-              const filePath = path.join('binaries', file);
-              await artifact.uploadArtifact(file, [filePath], 'binaries');
+            for (const file of await readdir('binaries')) {
+              await artifact.uploadArtifact(file, [join('binaries', file)], 'binaries', { skipArchive: true });
+            }
+
+  debs:
+    needs: binaries
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mediamtx_*_linux_*.tar.gz
+          path: binaries
+          merge-multiple: true
+          skip-decompress: true
+
+      - run: make debs
+
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1
+
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const { readdir } = require('node:fs/promises');
+            const { join } = require('node:path');
+            const { pathToFileURL } = require('node:url');
+
+            const sdkDir = join(process.cwd(), 'node_modules/@actions/artifact');
+            const { main } = require(join(sdkDir, 'package.json'));
+            const { default: artifact } = await import(pathToFileURL(join(sdkDir, main)).href);
+
+            for (const file of await readdir('debs')) {
+              await artifact.uploadArtifact(file, [join('debs', file)], 'debs', { skipArchive: true });
             }
 
   notarize:
-    needs: binaries
+    needs: debs
     runs-on: ubuntu-24.04
 
     steps:
@@ -52,6 +81,7 @@ jobs:
         with:
           path: binaries
           merge-multiple: true
+          skip-decompress: true
 
       - run: sha256sum -b * > checksums.sha256
         working-directory: binaries
@@ -62,8 +92,8 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: checksums.sha256
           path: binaries/checksums.sha256
+          archive: false
 
   github_release:
     needs: notarize
@@ -74,6 +104,7 @@ jobs:
         with:
           path: binaries
           merge-multiple: true
+          skip-decompress: true
 
       - uses: actions/github-script@v9
         with:
@@ -85,12 +116,10 @@ jobs:
             const currentRelease = context.ref.slice('refs/tags/'.length);
             const repoUrl = `https://github.com/${owner}/${repo}`;
             const downloadUrl = `${repoUrl}/releases/download/${encodeURIComponent(currentRelease)}`;
-            const downloadLinks = (assets) => assets.map(([label, suffix]) => {
-              const filename = `mediamtx_${currentRelease}_${suffix}`;
-              return `[${label}](${downloadUrl}/${encodeURIComponent(filename)})`;
-            }).join(' | ');
+            const downloadLink = (label, filename) => `[${label}](${downloadUrl}/${encodeURIComponent(filename)})`;
+            const files = await fs.readdir('binaries');
 
-            const standalone = downloadLinks([
+            const standalone = [
               ['Windows', 'windows_amd64.zip'],
               ['Linux amd64', 'linux_amd64.tar.gz'],
               ['Linux arm64', 'linux_arm64.tar.gz'],
@@ -98,12 +127,16 @@ jobs:
               ['Linux armv6', 'linux_armv6.tar.gz'],
               ['macOS amd64', 'darwin_amd64.tar.gz'],
               ['macOS arm64', 'darwin_arm64.tar.gz'],
-            ]);
-            const debs = downloadLinks([
-              ['Deb for Linux amd64', 'linux_amd64.deb'],
-              ['Deb for Linux arm64', 'linux_arm64.deb'],
-              ['Deb for Linux armv7', 'linux_armhf.deb'],
-            ]);
+            ].map(([label, suffix]) => downloadLink(label, `mediamtx_${currentRelease}_${suffix}`)).join(' | ');
+
+            const debs = [
+              ['Deb for Linux amd64', 'amd64'],
+              ['Deb for Linux arm64', 'arm64'],
+              ['Deb for Linux armv7', 'armhf'],
+            ].map(([label, arch]) => {
+              const filename = files.find((name) => name.endsWith(`_${arch}.deb`));
+              return downloadLink(label, filename);
+            }).join(' | ');
 
             const body = [
               '## Quick download links',
@@ -118,12 +151,12 @@ jobs:
               '',
               '## Security of released binaries',
               '',
-              `Binaries are compiled from source code by the [Release workflow](${repoUrl}/actions/workflows/release.yml), which is a fully-visible process that prevents any change or external interference in produced artifacts.`,
+              `Binaries are compiled by the [Release workflow](${repoUrl}/actions/workflows/release.yml), which is a fully-visible process that prevents any change or external interference from source code to artifacts.`,
               '',
               'Checksums of binaries are published in a public blockchain by using [GitHub Attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) and can be verified by running:',
               '',
               '```',
-              `ls mediamtx_* | xargs -L1 gh attestation verify --repo ${owner}/${repo}`,
+              `ls mediamtx* | xargs -L1 gh attestation verify --repo ${owner}/${repo}`,
               '```',
               '',
             ].join('\n');
@@ -137,7 +170,7 @@ jobs:
             });
             const release_id = res.data.id;
 
-            for (const name of await fs.readdir('./binaries/')) {
+            for (const name of files) {
               await github.rest.repos.uploadReleaseAsset({
                 owner,
                 repo,
@@ -156,8 +189,10 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          pattern: mediamtx_*_linux_*.tar.gz
           path: binaries
           merge-multiple: true
+          skip-decompress: true
 
       - run: make dockerhub
         env:

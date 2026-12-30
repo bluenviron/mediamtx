@@ -25,7 +25,7 @@ type ManagerParent interface {
 type Manager struct {
 	ReadTimeout       conf.Duration
 	WriteTimeout      conf.Duration
-	UDPMaxPayloadSize int
+	UDPMaxPayloadSize uint64
 	PathName          string
 	Matches           []string
 	Forward           conf.Forward

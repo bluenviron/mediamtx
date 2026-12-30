@@ -1,0 +1,21 @@
+#!/bin/sh -eu
+
+# support for upgrading from the legacy "mediamtx" package.
+if [ "$1" = install ] || [ "$1" = upgrade ]; then
+    if [ "$1" = install ]; then
+        rm -f /run/mediamtx1-takeover
+    fi
+    case "$(dpkg-query -W -f='${db:Status-Status}' mediamtx 2>/dev/null || true)" in
+        config-files)
+            printf '%s\n' \
+                'mediamtx was removed but not purged. Its cleanup script can break mediamtx1.' \
+                'Reinstall the previous mediamtx .deb, then install mediamtx1 without removing mediamtx first.' >&2
+            exit 1
+            ;;
+        half-installed|unpacked|half-configured|triggers-awaited|triggers-pending|installed)
+            if [ -d /run/systemd/system ]; then
+                touch /run/mediamtx1-takeover
+            fi
+            ;;
+    esac
+fi

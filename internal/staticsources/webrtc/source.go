@@ -42,8 +42,8 @@ type parent interface {
 type Source struct {
 	DumpPackets        bool
 	ReadTimeout        conf.Duration
-	UDPReadBufferSize  uint
-	UDPWriteBufferSize uint
+	UDPReadBufferSize  uint64
+	UDPWriteBufferSize uint64
 	SupportsIPv6       bool
 	Parent             parent
 

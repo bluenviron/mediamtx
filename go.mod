@@ -3,7 +3,7 @@ module github.com/bluenviron/mediamtx
 go 1.27.0
 
 require (
-	code.cloudfoundry.org/bytefmt v0.102.0
+	code.cloudfoundry.org/bytefmt v0.103.0
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/MicahParks/jwkset v0.13.0
 	github.com/MicahParks/keyfunc/v3 v3.9.2
@@ -13,11 +13,11 @@ require (
 	github.com/bluenviron/gohlslib/v2 v2.4.10
 	github.com/bluenviron/gortmplib v1.0.7
 	github.com/bluenviron/gortsplib/v5 v5.8.0
-	github.com/bluenviron/mediacommon/v2 v2.11.0
+	github.com/bluenviron/mediacommon/v2 v2.11.1-0.20261230150343-d79431f42181
 	github.com/datarhei/gosrt v0.14.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gin-contrib/pprof v1.5.9
-	github.com/gin-gonic/gin v1.12.0
+	github.com/gin-gonic/gin v1.13.0
 	github.com/go-git/go-billy/v5 v5.9.2
 	github.com/go-git/go-git/v5 v5.19.5
 	github.com/goccy/go-yaml v1.19.2
@@ -27,18 +27,18 @@ require (
 	github.com/gookit/color v1.6.3
 	github.com/gorilla/websocket v1.5.3
 	github.com/kballard/go-shellquote v0.0.0-20180428030007-95032a82bc51
-	github.com/matthewhartstonge/argon2 v1.6.7
+	github.com/matthewhartstonge/argon2 v1.6.8
 	github.com/minio/selfupdate v0.6.0
-	github.com/pion/ice/v4 v4.4.10
+	github.com/pion/ice/v4 v4.4.11
 	github.com/pion/interceptor v0.1.53
 	github.com/pion/logging v0.2.4
 	github.com/pion/rtcp v1.2.21
 	github.com/pion/rtp v1.10.6
 	github.com/pion/sdp/v3 v3.0.20
 	github.com/pion/transport/v5 v5.1.7
-	github.com/pion/webrtc/v4 v4.2.30
+	github.com/pion/webrtc/v4 v4.2.31
 	github.com/pires/go-proxyproto v0.16.0
-	github.com/quic-go/quic-go v0.66.0
+	github.com/quic-go/quic-go v0.67.0
 	github.com/quic-go/webtransport-go v0.14.0
 	github.com/stretchr/testify v1.12.1
 	github.com/wlynxg/anet v0.0.5
@@ -87,7 +87,7 @@ require (
 	github.com/pion/sctp v1.12.3 // indirect
 	github.com/pion/srtp/v3 v3.1.3 // indirect
 	github.com/pion/stun/v4 v4.0.1 // indirect
-	github.com/pion/turn/v5 v5.1.4 // indirect
+	github.com/pion/turn/v5 v5.1.5 // indirect
 	github.com/pjbgf/sha1cd v0.8.0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/sergi/go-diff v1.3.2-0.20230802210424-5b0b94c5c0d3 // indirect

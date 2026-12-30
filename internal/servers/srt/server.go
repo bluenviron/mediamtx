@@ -28,8 +28,8 @@ func interfaceIsEmpty(i any) bool {
 	return reflect.ValueOf(i).Kind() != reflect.Pointer || reflect.ValueOf(i).IsNil()
 }
 
-func srtMaxPayloadSize(u int) int {
-	return ((u - 16) / 188) * 188 // 16 = SRT header, 188 = MPEG-TS packet
+func srtMaxPayloadSize(u uint64) int {
+	return ((int(u) - 16) / 188) * 188 // 16 = SRT header, 188 = MPEG-TS packet
 }
 
 type serverAPIConnsListRes struct {
@@ -79,13 +79,14 @@ type serverParent interface {
 type Server struct {
 	Address             string
 	MinLatency          conf.Duration
+	LossMaxTTL          uint64
 	RTSPAddress         string
 	ReadTimeout         conf.Duration
 	WriteTimeout        conf.Duration
-	UDPMaxPayloadSize   int
+	UDPMaxPayloadSize   uint64
 	DumpPackets         bool
-	UDPReadBufferSize   uint
-	UDPWriteBufferSize  uint
+	UDPReadBufferSize   uint64
+	UDPWriteBufferSize  uint64
 	RunOnConnect        string
 	RunOnConnectRestart bool
 	RunOnDisconnect     string
@@ -117,6 +118,7 @@ func (s *Server) Initialize() error {
 	conf.PayloadSize = uint32(srtMaxPayloadSize(s.UDPMaxPayloadSize))
 	conf.PeerLatency = time.Duration(s.MinLatency)
 	conf.ReceiverLatency = time.Duration(s.MinLatency)
+	conf.LossMaxTTL = uint32(s.LossMaxTTL)
 
 	if s.UDPReadBufferSize != 0 || s.UDPWriteBufferSize != 0 {
 		conf.ListenerControl = func(_, _ string, rawConn syscall.RawConn) error {

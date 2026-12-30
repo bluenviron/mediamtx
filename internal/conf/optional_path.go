@@ -54,8 +54,8 @@ func (p *OptionalPath) UnmarshalJSON(b []byte) error {
 	return jsonwrapper.Unmarshal(b, p.Values)
 }
 
-// UnmarshalEnv implements env.Unmarshaler.
-func (p *OptionalPath) UnmarshalEnv(prefix string, _ string) error {
+// UnmarshalEnvPrefix implements env.PrefixUnmarshaler.
+func (p *OptionalPath) UnmarshalEnvPrefix(prefix string) error {
 	if p.Values == nil {
 		p.Values = newOptionalPathValues()
 	}

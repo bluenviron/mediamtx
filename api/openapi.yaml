@@ -311,14 +311,14 @@ components:
       properties:
         channelCount:
           type: integer
-          format: int64
+          format: uint64
         codec:
           $ref: "#/components/schemas/AlwaysAvailableTrackCodec"
         muLaw:
           type: boolean
         sampleRate:
           type: integer
-          format: int64
+          format: uint64
 
     AuthInternalUser:
       type: object
@@ -468,7 +468,7 @@ components:
           type: string
         hlsSegmentCount:
           type: integer
-          format: int64
+          format: uint64
         hlsSegmentDuration:
           type: string
         hlsSegmentMaxSize:
@@ -552,16 +552,16 @@ components:
           type: string
         multicastRTCPPort:
           type: integer
-          format: int64
+          format: uint64
         multicastRTPPort:
           type: integer
-          format: int64
+          format: uint64
         multicastSRTCPPort:
           type: integer
-          format: int64
+          format: uint64
         multicastSRTPPort:
           type: integer
-          format: int64
+          format: uint64
         playback:
           type: boolean
           description: Playback
@@ -622,7 +622,7 @@ components:
               - tcp
         readBufferCount:
           type: integer
-          format: int64
+          format: uint64
           nullable: true
           deprecated: true
         readTimeout:
@@ -736,6 +736,9 @@ components:
           description: SRT server
         srtAddress:
           type: string
+        srtLossMaxTTL:
+          type: integer
+          format: uint64
         srtMinLatency:
           type: string
         srtcpAddress:
@@ -746,7 +749,7 @@ components:
           type: string
         udpMaxPayloadSize:
           type: integer
-          format: int64
+          format: uint64
         udpReadBufferSize:
           type: integer
           format: uint64
@@ -760,10 +763,10 @@ components:
           type: string
         uiAllStreamsCols:
           type: integer
-          format: int64
+          format: uint64
         uiAllStreamsRows:
           type: integer
-          format: int64
+          format: uint64
         uiHost:
           type: string
         uiLiveProtocol:
@@ -853,7 +856,7 @@ components:
             type: string
         writeQueueSize:
           type: integer
-          format: int64
+          format: uint64
         writeTimeout:
           type: string
 
@@ -1159,7 +1162,7 @@ components:
             $ref: "#/components/schemas/PathConfForwardDest"
         maxReaders:
           type: integer
-          format: int64
+          format: uint64
         moqTransport:
           type: string
           description: MoQ source
@@ -2904,8 +2907,7 @@ components:
       properties:
         cols:
           type: integer
-          format: int64
-          nullable: true
+          format: uint64
         name:
           type: string
         paths:
@@ -2914,22 +2916,19 @@ components:
             $ref: "#/components/schemas/UIViewPath"
         rows:
           type: integer
-          format: int64
-          nullable: true
+          format: uint64
 
     UIViewPath:
       type: object
       properties:
         cols:
           type: integer
-          format: int64
-          nullable: true
+          format: uint64
         name:
           type: string
         rows:
           type: integer
-          format: int64
-          nullable: true
+          format: uint64
 
     WebRTCICEServer:
       type: object

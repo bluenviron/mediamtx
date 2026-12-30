@@ -80,9 +80,9 @@ func generateWebTransportCert() (*tls.Certificate, error) {
 // - JIT TLS certificate generation and rotation (WebTransport-compatible: ECDSA P-256, 14-day validity)
 type Server struct {
 	Address            string
-	UDPReadBufferSize  uint
-	UDPWriteBufferSize uint
-	UDPMaxPayloadSize  int
+	UDPReadBufferSize  uint64
+	UDPWriteBufferSize uint64
+	UDPMaxPayloadSize  uint64
 	EnableWebTransport bool
 	Handler            http.Handler
 	Parent             logger.Writer

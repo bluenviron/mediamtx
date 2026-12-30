@@ -18,8 +18,8 @@ import (
 	"github.com/bluenviron/mediamtx/internal/stream"
 )
 
-func maxPayloadSize(v int) int {
-	return ((v - 16) / 188) * 188
+func maxPayloadSize(v uint64) int {
+	return ((int(v) - 16) / 188) * 188
 }
 
 // Dest is a SRT forward destination.
@@ -27,7 +27,7 @@ type Dest struct {
 	Stream            *stream.Stream
 	Dest              string
 	WriteTimeout      conf.Duration
-	UDPMaxPayloadSize int
+	UDPMaxPayloadSize uint64
 	Parent            logger.Writer
 
 	mutex   sync.RWMutex
@@ -167,6 +167,16 @@ func (d *Dest) runInner(ctx context.Context, address string, srtConf srtlib.Conf
 
 	r := &stream.Reader{Parent: d}
 
+	bw := bufio.NewWriterSize(conn, int(srtConf.PayloadSize))
+
+	err = mpegts.FromStream(d.Stream.OrigDesc, r, bw, conn, time.Duration(d.WriteTimeout))
+	if err != nil {
+		return err
+	}
+
+	d.Stream.AddReader(r)
+	defer d.Stream.RemoveReader(r)
+
 	d.mutex.Lock()
 	d.address = address
 	d.conn = conn
@@ -180,16 +190,6 @@ func (d *Dest) runInner(ctx context.Context, address string, srtConf srtlib.Conf
 		d.reader = nil
 		d.mutex.Unlock()
 	}()
-
-	bw := bufio.NewWriterSize(conn, int(srtConf.PayloadSize))
-
-	err = mpegts.FromStream(d.Stream.OrigDesc, r, bw, conn, time.Duration(d.WriteTimeout))
-	if err != nil {
-		return err
-	}
-
-	d.Stream.AddReader(r)
-	defer d.Stream.RemoveReader(r)
 
 	select {
 	case readErr := <-r.Error():

@@ -198,12 +198,12 @@ type Server struct {
 	TrustedProxies               conf.IPNetworks
 	ReadTimeout                  conf.Duration
 	WriteTimeout                 conf.Duration
-	UDPReadBufferSize            uint
-	UDPWriteBufferSize           uint
+	UDPReadBufferSize            uint64
+	UDPWriteBufferSize           uint64
 	LocalUDPAddress              string
 	LocalTCPAddress              string
 	SupportsIPv6                 bool
-	UDPMaxPayloadSize            int
+	UDPMaxPayloadSize            uint64
 	IPsFromInterfaces            bool
 	IPsFromInterfacesList        []string
 	IPsFromInterfacesExcludeList []string
@@ -280,8 +280,8 @@ func (s *Server) Initialize() error {
 	}
 
 	s.net = &webrtc.Net{
-		UDPReadBufferSize:  int(s.UDPReadBufferSize),
-		UDPWriteBufferSize: int(s.UDPWriteBufferSize),
+		UDPReadBufferSize:  s.UDPReadBufferSize,
+		UDPWriteBufferSize: s.UDPWriteBufferSize,
 	}
 
 	if s.LocalUDPAddress != "" {

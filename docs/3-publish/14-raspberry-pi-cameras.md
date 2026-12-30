@@ -9,22 +9,9 @@ The server must run on a Raspberry Pi, with one of the following operating syste
 
 Both 32-bit and 64-bit architectures are supported.
 
-The setup procedure depends on whether you want to run the server outside or inside Docker:
+There are some requisites depending on the way _MediaMTX_ was installed:
 
-- If you want to run the standard (non-Dockerized) version of the server:
-  1. Download the server executable. If you're using 64-bit version of the operative system, make sure to pick the `arm64` variant.
-
-  2. Edit `mediamtx.yml` and replace everything inside section `paths` with the following content:
-
-  ```yml
-  paths:
-    cam:
-      source: rpiCamera
-  ```
-
-  The resulting stream will be available on path `/cam`.
-
-- If you want to run the server inside Docker, you need to use the `1-rpi` image and launch the container with some additional flags:
+- If _MediaMTX_ was installed as a [Docker container](../1-kickoff/2-install.md#docker-container), you need to use the `1-rpi` image and launch the container with some additional flags:
 
   ```sh
   docker run --rm -it \
@@ -32,9 +19,32 @@ The setup procedure depends on whether you want to run the server outside or ins
   --privileged \
   --tmpfs /dev/shm:exec \
   -v /run/udev:/run/udev:ro \
-  -e MTX_PATHS_CAM_SOURCE=rpiCamera \
+  -v ./mediamtx-conf:/etc/mediamtx \
+  -w /etc/mediamtx \
   bluenviron/mediamtx:1-rpi
   ```
+
+- If _MediaMTX_ was installed as a [Ubuntu/Debian package](../1-kickoff/2-install.md#ubuntudebian-package), add the `mediamtx` user to the `video` group:
+
+  ```sh
+  sudo adduser mediamtx video
+  ```
+
+  and restart the service:
+
+  ```sh
+  sudo systemctl restart mediamtx
+  ```
+
+Then edit `mediamtx.yml` and add a `paths` entry with the following content:
+
+```yml
+paths:
+  cam:
+    source: rpiCamera
+```
+
+The resulting stream will be available on path `/cam`.
 
 The Raspberry Pi Camera can be controlled through a wide range of parameters, that are listed in the [configuration file](../6-references/1-configuration-file.md).
 
