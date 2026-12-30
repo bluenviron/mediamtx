@@ -2,6 +2,7 @@
 package mpegts
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"reflect"
@@ -20,6 +21,22 @@ import (
 var errNoSupportedCodecs = errors.New(
 	"the stream doesn't contain any supported codec, which are currently " +
 		"H265, H264, MPEG-4 Video, MPEG-1/2 Video, Opus, MPEG-4 Audio, MPEG-1/2 Audio, AC-3")
+
+func hasCompleteMPEG1VideoStartCodes(frame []byte) bool {
+	startCodePrefix := []byte{0, 0, 1}
+
+	for {
+		if len(frame) < 4 || !bytes.HasPrefix(frame, startCodePrefix) {
+			return false
+		}
+
+		next := bytes.Index(frame[4:], startCodePrefix)
+		if next < 0 {
+			return true
+		}
+		frame = frame[next+4:]
+	}
+}
 
 // ToStream maps a MPEG-TS stream to a MediaMTX stream.
 func ToStream(
@@ -100,6 +117,10 @@ func ToStream(
 
 			r.OnDataMPEG1Video(track, func(pts int64, frame []byte) error {
 				pts = td.Decode(pts)
+
+				if !hasCompleteMPEG1VideoStartCodes(frame) {
+					return fmt.Errorf("invalid MPEG-1/2 video slice")
+				}
 
 				(*subStream).WriteUnit(medi, medi.Formats[0], &unit.Unit{
 					PTS:     pts, // no conversion is needed since clock rate is 90khz in both MPEG-TS and RTSP
