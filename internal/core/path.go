@@ -1250,7 +1250,7 @@ func (pa *path) RemoveReader(req defs.PathRemoveReaderReq) {
 }
 
 // APIPathsGet implements defs.APIPathManager.
-func (pa *path) APIPathsGet(req pathAPIPathsGetReq) (*defs.APIPath, error) {
+func (pa *path) APIPathsGet(reqCtx context.Context, req pathAPIPathsGetReq) (*defs.APIPath, error) {
 	req.res = make(chan pathAPIPathsGetRes)
 	select {
 	case pa.chAPIPathsGet <- req:
@@ -1259,6 +1259,9 @@ func (pa *path) APIPathsGet(req pathAPIPathsGetReq) (*defs.APIPath, error) {
 
 	case <-pa.ctx.Done():
 		return nil, fmt.Errorf("terminated")
+
+	case <-reqCtx.Done():
+		return nil, reqCtx.Err()
 	}
 }
 
@@ -1291,7 +1294,10 @@ func (pa *path) APIForwardDestsGet(destID uuid.UUID) (*defs.APIForwardDest, erro
 	return item, nil
 }
 
-func (pa *path) APIStaticSourcesGet(req pathAPIStaticSourcesGetReq) (*defs.APIStaticSource, error) {
+func (pa *path) APIStaticSourcesGet(
+	reqCtx context.Context,
+	req pathAPIStaticSourcesGetReq,
+) (*defs.APIStaticSource, error) {
 	req.res = make(chan pathAPIStaticSourcesGetRes)
 	select {
 	case pa.chAPIStaticSourcesGet <- req:
@@ -1300,5 +1306,8 @@ func (pa *path) APIStaticSourcesGet(req pathAPIStaticSourcesGetReq) (*defs.APISt
 
 	case <-pa.ctx.Done():
 		return nil, fmt.Errorf("terminated")
+
+	case <-reqCtx.Done():
+		return nil, reqCtx.Err()
 	}
 }

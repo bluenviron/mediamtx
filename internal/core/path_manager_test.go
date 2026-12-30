@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"net/http"
 	"regexp"
 	"testing"
@@ -78,7 +79,7 @@ func TestPathManagerDynamicPathAutoDeletion(t *testing.T) {
 
 			time.Sleep(100 * time.Millisecond)
 
-			data, err := pm.APIPathsList()
+			data, err := pm.APIPathsList(context.Background())
 			require.NoError(t, err)
 
 			require.Empty(t, data.Items)
@@ -158,6 +159,67 @@ func TestPathManagerAuthExpiration(t *testing.T) {
 	require.Equal(t, &expiresAt, res.AuthRes.ExpiresAt)
 }
 
+func TestPathManagerAPICanceledRequest(t *testing.T) {
+	authStarted := make(chan struct{})
+	authDone := make(chan struct{})
+
+	pm := &pathManager{
+		authManager: &test.AuthManager{
+			AuthenticateImpl: func(_ *auth.Request) (*auth.Result, *auth.Error) {
+				close(authStarted)
+				<-authDone
+				return &auth.Result{}, nil
+			},
+		},
+		pathConfs: map[string]*conf.Path{
+			"mypath": {Name: "mypath", Source: "publisher"},
+		},
+		parent: test.NilLogger,
+	}
+	pm.initialize()
+	defer pm.close()
+
+	// keep the path manager busy with a slow authentication
+	findDone := make(chan struct{})
+	go func() {
+		defer close(findDone)
+		pm.FindPathConf(defs.PathFindPathConfReq{ //nolint:errcheck
+			AccessRequest: defs.PathAccessRequest{Name: "mypath"},
+		})
+	}()
+	<-authStarted
+	defer func() {
+		close(authDone)
+		<-findDone
+	}()
+
+	for _, ca := range []string{
+		"paths list",
+		"paths get",
+		"static sources get",
+	} {
+		t.Run(ca, func(t *testing.T) {
+			ctx, ctxCancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer ctxCancel()
+
+			var err error
+
+			switch ca {
+			case "paths list":
+				_, err = pm.APIPathsList(ctx)
+
+			case "paths get":
+				_, err = pm.APIPathsGet(ctx, "mypath")
+
+			case "static sources get":
+				_, err = pm.APIStaticSourcesGet(ctx, "mypath")
+			}
+
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+		})
+	}
+}
+
 func TestPathManagerConfigHotReload(t *testing.T) {
 	// Start MediaMTX with basic configuration
 	p, ok := newInstance(t, "api: yes\n"+
@@ -192,7 +254,7 @@ func TestPathManagerConfigHotReload(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 
 	// Verify the path exists and is using the "all" configuration
-	pathData, err := p.pathManager.APIPathsGet("undefined_stream")
+	pathData, err := p.pathManager.APIPathsGet(context.Background(), "undefined_stream")
 	require.NoError(t, err)
 	require.Equal(t, "undefined_stream", pathData.Name)
 	require.Equal(t, "all", pathData.ConfName)
@@ -212,7 +274,7 @@ func TestPathManagerConfigHotReload(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 
 	// Verify the path now uses the new specific configuration
-	pathData, err = p.pathManager.APIPathsGet("undefined_stream")
+	pathData, err = p.pathManager.APIPathsGet(context.Background(), "undefined_stream")
 	require.NoError(t, err)
 	require.Equal(t, "undefined_stream", pathData.Name)
 	require.Equal(t, "undefined_stream", pathData.ConfName) // Should now use the specific config
@@ -242,7 +304,7 @@ func TestPathManagerConfigHotReload(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 
 	// Verify the path now uses the old configuration
-	pathData, err = p.pathManager.APIPathsGet("undefined_stream")
+	pathData, err = p.pathManager.APIPathsGet(context.Background(), "undefined_stream")
 	require.NoError(t, err)
 	require.Equal(t, "undefined_stream", pathData.Name)
 	require.Equal(t, "all", pathData.ConfName)
