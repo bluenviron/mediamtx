@@ -18,12 +18,16 @@ const (
 // start next segment from the oldest next sample, in order to avoid negative basetimes (impossible) in fMP4.
 // keep starting position within a certain distance from the newest next sample to avoid big basetimes.
 func nextSegmentStartingPos(tracks []*formatFMP4Track) (time.Time, time.Duration) {
+	// start from the samples, not from 0: DTS can be negative for a long time
+	// after a timestamp jump, and a search from 0 then finds no track at all.
 	var maxDTS time.Duration
+	found := false
 	for _, track := range tracks {
 		if track.nextSample != nil {
 			dts := timestampToDuration(track.nextSample.dts, int(track.initTrack.TimeScale))
-			if dts > maxDTS {
+			if !found || dts > maxDTS {
 				maxDTS = dts
+				found = true
 			}
 		}
 	}
