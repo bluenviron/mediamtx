@@ -107,6 +107,34 @@ func TestFindAllPathsWithSegmentsCanceledDuringWalk(t *testing.T) {
 	}
 }
 
+func TestFindAllPathsWithSegmentsUnreadableSubdir(t *testing.T) {
+	for _, ca := range []string{"fixed", "regexp"} {
+		t.Run(ca, func(t *testing.T) {
+			dir := t.TempDir()
+
+			err := os.Mkdir(filepath.Join(dir, "lost+found"), 0o000)
+			require.NoError(t, err)
+
+			err = os.WriteFile(filepath.Join(dir, "path1_2015-05-19_22-15-25-000427.mp4"), []byte{1}, 0o644)
+			require.NoError(t, err)
+
+			pathConf := &conf.Path{
+				Name:         "path1",
+				RecordPath:   filepath.Join(dir, "%path_%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			}
+			if ca == "regexp" {
+				pathConf.Name = "~^.*$"
+				pathConf.Regexp = regexp.MustCompile("^.*$")
+			}
+
+			paths, err := recordstore.FindAllPathsWithSegments(t.Context(), map[string]*conf.Path{pathConf.Name: pathConf})
+			require.NoError(t, err)
+			require.Equal(t, []string{"path1"}, paths)
+		})
+	}
+}
+
 func TestFindSegments(t *testing.T) {
 	for _, ca := range []string{
 		"no filtering",
@@ -179,6 +207,58 @@ func TestFindSegments(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFindSegmentsUnreadableSubdir(t *testing.T) {
+	dir := t.TempDir()
+
+	err := os.Mkdir(filepath.Join(dir, "lost+found"), 0o000)
+	require.NoError(t, err)
+
+	fpath := filepath.Join(dir, "path1_2015-05-19_22-15-25-000427.mp4")
+	err = os.WriteFile(fpath, []byte{1}, 0o644)
+	require.NoError(t, err)
+
+	segments, err := recordstore.FindSegments(
+		t.Context(),
+		&conf.Path{
+			Name:         "path1",
+			RecordPath:   filepath.Join(dir, "%path_%Y-%m-%d_%H-%M-%S-%f"),
+			RecordFormat: conf.RecordFormatFMP4,
+		},
+		"path1",
+		nil,
+		nil,
+	)
+	require.NoError(t, err)
+	require.Equal(t, []*recordstore.Segment{{
+		Fpath: fpath,
+		Start: time.Date(2015, 5, 19, 22, 15, 25, 427000, time.Local),
+	}}, segments)
+}
+
+func TestFindSegmentsUnreadableRootDir(t *testing.T) {
+	if os.Geteuid() <= 0 {
+		t.Skip("permissions are not enforced")
+	}
+
+	dir := t.TempDir()
+
+	err := os.Mkdir(filepath.Join(dir, "path1"), 0o000)
+	require.NoError(t, err)
+
+	_, err = recordstore.FindSegments(
+		t.Context(),
+		&conf.Path{
+			Name:         "path1",
+			RecordPath:   filepath.Join(dir, "%path/%Y-%m-%d_%H-%M-%S-%f"),
+			RecordFormat: conf.RecordFormatFMP4,
+		},
+		"path1",
+		nil,
+		nil,
+	)
+	require.ErrorIs(t, err, os.ErrPermission)
 }
 
 func TestFindSegmentsCanceledContext(t *testing.T) {
