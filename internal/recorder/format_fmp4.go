@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	rtspformat "github.com/bluenviron/gortsplib/v5/pkg/format"
@@ -449,6 +450,13 @@ func (f *formatFMP4) initialize() bool {
 
 						dts, err := dtsExtractor.Extract(u.Payload.(unit.PayloadH264), u.PTS)
 						if err != nil {
+							if strings.Contains(err.Error(), "too many reordered frames") {
+								// discard frames until the next random access frame, so that
+								// the reader is not disconnected when frames are dropped mid-stream
+								dtsExtractor = nil
+								f.ri.Log(logger.Warn, "H264: %s; skipping access units until the next random access frame", err.Error())
+								return nil
+							}
 							return err
 						}
 
