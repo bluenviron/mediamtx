@@ -24,7 +24,7 @@ jobs:
 
       - run: go generate ./...
 
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v10
         with:
           version: v2.16.0
 
