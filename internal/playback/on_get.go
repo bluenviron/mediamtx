@@ -234,8 +234,10 @@ func (s *Server) onGet(ctx *gin.Context) {
 			return
 		}
 
-		// something has already been written: abort and write logs only
-		s.Log(logger.Error, err.Error())
-		return
+		// something has already been written, do not send back anything.
+		// print the log if it's not a user-canceled request.
+		if !errors.Is(ctx.Request.Context().Err(), context.Canceled) {
+			s.Log(logger.Error, err.Error())
+		}
 	}
 }
