@@ -84,6 +84,15 @@ func (t *formatMPEGTSTrack) write(
 		t.f.currentSegment.initialize()
 		t.f.dw.setTarget(t.f.currentSegment)
 
+		// PAT and PMT are written automatically only before random access units of the PCR track,
+		// that is the first track that received data. When the PCR track is not the one that
+		// triggered the segment switch (i.e. audio when video is present), the new segment would
+		// start without tables and could not be decoded on its own (RFC 8216, section 3.2).
+		_, err = t.f.mw.WriteTables()
+		if err != nil {
+			return err
+		}
+
 	case (dts - t.f.currentSegment.lastFlush) >= t.f.ri.partDuration:
 		err := t.f.bw.Flush()
 		if err != nil {
