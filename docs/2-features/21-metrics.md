@@ -102,6 +102,9 @@ srt_conns_packets_received_belated{path="[path]",state="[state]"} 123
 srt_conns_packets_send_drop{path="[path]",state="[state]"} 123
 srt_conns_packets_received_drop{path="[path]",state="[state]"} 123
 srt_conns_packets_received_undecrypt{path="[path]",state="[state]"} 123
+srt_conns_packets_sent_filter_extra{path="[path]",state="[state]"} 123
+srt_conns_packets_received_filter_extra{path="[path]",state="[state]"} 123
+srt_conns_packets_received_filter_supply{path="[path]",state="[state]"} 123
 srt_conns_bytes_sent{path="[path]",state="[state]"} 187
 srt_conns_bytes_received{path="[path]",state="[state]"} 1234
 srt_conns_bytes_sent_unique{path="[path]",state="[state]"} 123

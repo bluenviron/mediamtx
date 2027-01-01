@@ -836,6 +836,12 @@ func TestMetrics(t *testing.T) {
 			"remoteAddr=\"5.5.5.5:4321\",state=\"publish\"} 6\n"+
 			"srt_conns_packets_received_undecrypt{id=\"a0b1c2d3-e4f5-6789-abcd-ef0123456789\",path=\"mypath\","+
 			"remoteAddr=\"5.5.5.5:4321\",state=\"publish\"} 0\n"+
+			"srt_conns_packets_sent_filter_extra{id=\"a0b1c2d3-e4f5-6789-abcd-ef0123456789\",path=\"mypath\","+
+			"remoteAddr=\"5.5.5.5:4321\",state=\"publish\"} 0\n"+
+			"srt_conns_packets_received_filter_extra{id=\"a0b1c2d3-e4f5-6789-abcd-ef0123456789\",path=\"mypath\","+
+			"remoteAddr=\"5.5.5.5:4321\",state=\"publish\"} 0\n"+
+			"srt_conns_packets_received_filter_supply{id=\"a0b1c2d3-e4f5-6789-abcd-ef0123456789\",path=\"mypath\","+
+			"remoteAddr=\"5.5.5.5:4321\",state=\"publish\"} 0\n"+
 			"srt_conns_bytes_sent{id=\"a0b1c2d3-e4f5-6789-abcd-ef0123456789\",path=\"mypath\","+
 			"remoteAddr=\"5.5.5.5:4321\",state=\"publish\"} 12345\n"+
 			"srt_conns_bytes_received{id=\"a0b1c2d3-e4f5-6789-abcd-ef0123456789\",path=\"mypath\","+
@@ -1083,6 +1089,9 @@ func TestZeroMetricsFallback(t *testing.T) {
 			"srt_conns_packets_send_drop 0\n"+
 			"srt_conns_packets_received_drop 0\n"+
 			"srt_conns_packets_received_undecrypt 0\n"+
+			"srt_conns_packets_sent_filter_extra 0\n"+
+			"srt_conns_packets_received_filter_extra 0\n"+
+			"srt_conns_packets_received_filter_supply 0\n"+
 			"srt_conns_bytes_sent 0\n"+
 			"srt_conns_bytes_received 0\n"+
 			"srt_conns_bytes_sent_unique 0\n"+
@@ -1532,6 +1541,12 @@ func TestFilter(t *testing.T) {
 						`srt_conns_packets_received_drop{id="a0b1c2d3-e4f5-6789-abcd-ef0123456789",`+
 						`path="mypath",remoteAddr="5.5.5.5:4321",state="publish"} 6`+"\n"+
 						`srt_conns_packets_received_undecrypt{id="a0b1c2d3-e4f5-6789-abcd-ef0123456789",`+
+						`path="mypath",remoteAddr="5.5.5.5:4321",state="publish"} 0`+"\n"+
+						`srt_conns_packets_sent_filter_extra{id="a0b1c2d3-e4f5-6789-abcd-ef0123456789",`+
+						`path="mypath",remoteAddr="5.5.5.5:4321",state="publish"} 0`+"\n"+
+						`srt_conns_packets_received_filter_extra{id="a0b1c2d3-e4f5-6789-abcd-ef0123456789",`+
+						`path="mypath",remoteAddr="5.5.5.5:4321",state="publish"} 0`+"\n"+
+						`srt_conns_packets_received_filter_supply{id="a0b1c2d3-e4f5-6789-abcd-ef0123456789",`+
 						`path="mypath",remoteAddr="5.5.5.5:4321",state="publish"} 0`+"\n"+
 						`srt_conns_bytes_sent{id="a0b1c2d3-e4f5-6789-abcd-ef0123456789",`+
 						`path="mypath",remoteAddr="5.5.5.5:4321",state="publish"} 12345`+"\n"+
