@@ -99,7 +99,7 @@ docker build . -t my-mediamtx
 
 ## Ubuntu/Debian package
 
-Visit the [Releases page](https://github.com/bluenviron/mediamtx/releases) on GitHub, download ad install the `.deb` package corresponding to your architecture.
+Visit the [Releases page](https://github.com/bluenviron/mediamtx/releases) on GitHub, download ad install the `.deb` package corresponding to your architecture. The `.deb` also installs an [APT repository](https://github.com/bluenviron/mediamtx-apt), that allows to receive automatic updates.
 
 You also need to configure a _MediaMTX_ user/password pair in the configuration file `/etc/mediamtx/mediamtx.yml`:
 
@@ -117,7 +117,7 @@ authInternalUsers:
       - action: pprof
 ```
 
-When _MediaMTX_ is installed as a DEB package, it can access to the `/var/lib/mediamtx` folder only. Every file that it needs to read or write, including certificates and recordings, must be in that folder.
+When _MediaMTX_ is installed as a DEB package, it can access the `/var/lib/mediamtx` folder only. Every file that it needs to read or write, including certificates and recordings, must be in that folder.
 
 ## Standalone binary
 

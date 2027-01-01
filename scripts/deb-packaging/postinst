@@ -16,6 +16,23 @@ if [ "$1" = configure ]; then
         chown root:mediamtx "$conf"
         chmod 0640 "$conf"
     fi
+
+    install -d -m 0755 /etc/apt/keyrings
+    cat > /etc/apt/keyrings/mediamtx.asc <<'EOF'
+@@MEDIAAMTX_ASC@@
+EOF
+    chmod 0644 /etc/apt/keyrings/mediamtx.asc
+
+    install -d -m 0755 /etc/apt/sources.list.d
+    cat > /etc/apt/sources.list.d/mediamtx.sources <<EOF
+Types: deb
+URIs: https://bluenviron.github.io/mediamtx-apt/
+Suites: stable
+Components: main
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/mediamtx.asc
+EOF
+    chmod 0644 /etc/apt/sources.list.d/mediamtx.sources
 fi
 
 deb-systemd-helper unmask "$unit" >/dev/null || true

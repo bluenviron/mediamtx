@@ -38,6 +38,15 @@ build_deb() {
     ' tmp-deb/mediamtx.yml > tmp-deb/mediamtx.yml.new
     mv tmp-deb/mediamtx.yml.new tmp-deb/mediamtx.yml
 
+    awk '
+        /^@@MEDIAAMTX_ASC@@$$/ {
+            while ((getline keyline < "scripts/deb-packaging/mediamtx.asc") > 0)
+                print keyline
+            next
+        }
+        { print }
+    ' scripts/deb-packaging/postinst > tmp-deb/postinst
+
     nfpm package -p deb -f scripts/deb-packaging/nfpm.yaml -t debs/
 
     rm -rf tmp-deb

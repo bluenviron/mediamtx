@@ -21,7 +21,12 @@ Then recreate the container as described in [Install](2-install.md#docker-contai
 
 ## Ubuntu/Debian package
 
-Repeat the installation procedure.
+The DEB package automatically installs an APT repository. Update APT cache and then _MediaMTX_:
+
+```sh
+sudo apt update
+sudo apt install --only-upgrade mediamtx1
+```
 
 ## Standalone binary
 
