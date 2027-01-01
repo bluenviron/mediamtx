@@ -22,8 +22,8 @@ func portOfAddress(address string) int {
 type parameters struct {
 	LiveProtocol       string        `json:"liveProtocol"`
 	AvailableProtocols []string      `json:"availableProtocols"`
-	AllStreamsRows     int           `json:"allStreamsRows"`
-	AllStreamsCols     int           `json:"allStreamsCols"`
+	AllStreamsRows     uint64        `json:"allStreamsRows"`
+	AllStreamsCols     uint64        `json:"allStreamsCols"`
 	Host               string        `json:"host"`
 	RTSPPort           int           `json:"rtspPort"`
 	RTSPEncryptedOnly  bool          `json:"rtspEncryptedOnly"`

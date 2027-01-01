@@ -21,7 +21,7 @@ type Reader struct {
 	Parent            logger.Writer
 
 	onDatas                 map[*description.Media]map[format.Format]OnDataFunc
-	queueSize               int
+	queueSize               uint64
 	buffer                  *ringbuffer.RingBuffer
 	outboundFramesDiscarded *counterdumper.Dumper
 
@@ -78,7 +78,7 @@ func (r *Reader) Error() chan error {
 }
 
 func (r *Reader) start() {
-	buffer, _ := ringbuffer.New(uint64(r.queueSize))
+	buffer, _ := ringbuffer.New(r.queueSize)
 	r.buffer = buffer
 	r.err = make(chan error)
 

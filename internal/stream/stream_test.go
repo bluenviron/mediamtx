@@ -420,7 +420,6 @@ func TestStreamAlwaysAvailableErrors(t *testing.T) {
 								Type:          2,
 								SampleRate:    44100,
 								ChannelConfig: 7,
-								ChannelCount:  8, //nolint:staticcheck
 							},
 						}},
 					},
@@ -772,7 +771,6 @@ func TestStreamAlwaysAvailable(t *testing.T) {
 									Type:          2,
 									SampleRate:    44100,
 									ChannelConfig: 2,
-									ChannelCount:  2, //nolint:staticcheck
 								},
 							},
 							Samples: []*pmp4.Sample{
@@ -1055,7 +1053,6 @@ func TestStreamAlwaysAvailable(t *testing.T) {
 								Type:          2,
 								SampleRate:    44100,
 								ChannelConfig: 2,
-								ChannelCount:  2, //nolint:staticcheck
 							},
 						}},
 					},
@@ -1120,7 +1117,7 @@ func TestStreamAlwaysAvailableMPEG4AudioElements(t *testing.T) {
 	// elements that ISO 14496-3 expects in each channel configuration
 	for _, ca := range []struct {
 		name         string
-		channelCount int
+		channelCount uint64
 		elements     []string
 	}{
 		{"1 channel", 1, []string{"SCE"}},

@@ -4,10 +4,11 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"golang.org/x/crypto/nacl/secretbox"
 
 	"github.com/bluenviron/mediamtx/internal/conf"
+	"github.com/bluenviron/mediamtx/internal/conf/jsonwrapper"
 	"github.com/bluenviron/mediamtx/internal/logger"
 )
 
@@ -97,7 +99,7 @@ func TestConfFromFile(t *testing.T) {
 			RecordMaxPartSize:          50 * 1024 * 1024,
 			RecordSegmentDuration:      3600000000000,
 			RecordDeleteAfter:          86400000000000,
-			RTSPUDPSourcePortRange:     []uint{32768, 60999},
+			RTSPUDPSourcePortRange:     []uint64{32768, 60999},
 			MoQTransport:               conf.MoQTransportQUIC,
 			WHEPSTUNGatherTimeout:      5 * conf.Duration(time.Second),
 			WHEPHandshakeTimeout:       10 * conf.Duration(time.Second),
@@ -346,6 +348,28 @@ func TestConfFromEnv(t *testing.T) {
 		require.Equal(t, "rtsp://testing", pa.Source)
 	})
 
+	t.Run("override null path", func(t *testing.T) {
+		t.Setenv("MTX_PATHS_CAM_SOURCE", "rtsp://testing")
+		file := createTempFile(t, []byte("paths:\n  cam: null\n"))
+
+		cfg, _, err := conf.Load(file, nil, nil)
+		require.NoError(t, err)
+		require.Equal(t, "rtsp://testing", cfg.Paths["cam"].Source)
+	})
+
+	t.Run("ignore non-exact keys for scalar decoders", func(t *testing.T) {
+		t.Setenv("MTX_PROTOCOLS_EXTRA", "tcp")
+		t.Setenv("MTX_PATHS_CAM_SOURCEONDEMANDSTARTTIMEOUT_EXTRA", "1s")
+		t.Setenv("MTX_PATHS_CAM_RUNONDEMANDSTARTTIMEOUT", "2s")
+		file := createTempFile(t, []byte("pathDefaults:\n  sourceOnDemandStartTimeout: 3s\n"))
+
+		cfg, _, err := conf.Load(file, nil, nil)
+		require.NoError(t, err)
+		require.Nil(t, cfg.Protocols)
+		require.Equal(t, conf.Duration(3*time.Second), cfg.Paths["cam"].SourceOnDemandStartTimeout)
+		require.Equal(t, conf.Duration(2*time.Second), cfg.Paths["cam"].RunOnDemandStartTimeout)
+	})
+
 	t.Run("empty auth internal user ips", func(t *testing.T) {
 		t.Setenv("MTX_AUTHINTERNALUSERS_0_IPS", "")
 
@@ -391,6 +415,31 @@ func TestConfFromEnv(t *testing.T) {
 	})
 }
 
+func TestConfUDPMaxPayloadSizeFromEnv(t *testing.T) {
+	for _, ca := range []struct {
+		value uint64
+		err   string
+	}{
+		{0, "'udpMaxPayloadSize' must be at least 256"},
+		{255, "'udpMaxPayloadSize' must be at least 256"},
+		{256, ""},
+		{1472, ""},
+		{1473, "'udpMaxPayloadSize' must be at most 1472"},
+	} {
+		value := fmt.Sprint(ca.value)
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("MTX_UDPMAXPAYLOADSIZE", value)
+			cfg, _, err := conf.Load("", nil, nil)
+			if ca.err != "" {
+				require.EqualError(t, err, ca.err)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, ca.value, cfg.UDPMaxPayloadSize)
+			}
+		})
+	}
+}
+
 func TestConfAlwaysAvailableTracksFromEnv(t *testing.T) {
 	for _, codec := range []string{"MPEG4Audio", "G711", "LPCM"} {
 		t.Run(codec, func(t *testing.T) {
@@ -416,7 +465,7 @@ func TestConfAlwaysAvailableTracksFromFileAndEnv(t *testing.T) {
 
 	cfg, _, err := conf.Load(tmpf, nil, nil)
 	require.NoError(t, err)
-	require.Equal(t, 8000, cfg.Paths["mypath"].AlwaysAvailableTracks[0].SampleRate)
+	require.Equal(t, uint64(8000), cfg.Paths["mypath"].AlwaysAvailableTracks[0].SampleRate)
 }
 
 func TestConfEncryption(t *testing.T) {
@@ -637,9 +686,19 @@ func TestConfErrors(t *testing.T) {
 			"'writeQueueSize' must be a power of two",
 		},
 		{
+			"oversized writeQueueSize",
+			"writeQueueSize: 2097152\n",
+			"'writeQueueSize' must be at most 1048576",
+		},
+		{
+			"oversized readBufferCount",
+			"readBufferCount: 2097152\n",
+			"'writeQueueSize' must be at most 1048576",
+		},
+		{
 			"invalid udpMaxPayloadSize",
 			"udpMaxPayloadSize: 5000\n",
-			"'udpMaxPayloadSize' must be less than 1472",
+			"'udpMaxPayloadSize' must be at most 1472",
 		},
 		{
 			"invalid srtMinLatency",
@@ -649,12 +708,7 @@ func TestConfErrors(t *testing.T) {
 		{
 			"invalid srtLossMaxTTL",
 			"srtLossMaxTTL: 4294967296\n",
-			func() string {
-				if strconv.IntSize == 32 {
-					return "json: cannot unmarshal number 4294967296 into Go value of type uint"
-				}
-				return "'srtLossMaxTTL' must be between 0 and 4294967295"
-			}(),
+			"'srtLossMaxTTL' must be between 0 and 4294967295",
 		},
 		{
 			"invalid srtLossMinTTL",
@@ -1778,6 +1832,11 @@ func TestUIGridDimensions(t *testing.T) {
 		{"all streams rows", "uiAllStreamsRows: 7", "uiAllStreamsRows must be between 1 and 6"},
 		{"all streams columns", "uiAllStreamsCols: 7", "uiAllStreamsCols must be between 1 and 6"},
 		{
+			"zero dimensions use defaults",
+			"uiViews: [{name: Lobby, rows: 0, cols: 0, paths: [{name: cam, rows: 0, cols: 2}]}]",
+			"",
+		},
+		{
 			"view rows",
 			"uiViews: [{name: Lobby, rows: 7, paths: []}]",
 			"uiViews: rows for view 'Lobby' must be between 1 and 6",
@@ -1811,6 +1870,28 @@ func TestUIGridDimensions(t *testing.T) {
 				require.NoError(t, err)
 			}
 		})
+	}
+}
+
+func TestUIGridDimensionsRejectNegativeValues(t *testing.T) {
+	for _, ca := range []struct {
+		name   string
+		config string
+	}{
+		{"view", `{"uiViews":[{"name":"Lobby","%s":-1,"paths":[]}]}`},
+		{"path", `{"uiViews":[{"name":"Lobby","paths":[{"name":"cam","%s":-1}]}]}`},
+	} {
+		for _, key := range []string{"rows", "cols"} {
+			t.Run(ca.name+"/"+key, func(t *testing.T) {
+				data := fmt.Appendf(nil, ca.config, key)
+				_, _, err := conf.Load(createTempFile(t, data), nil, nil)
+				require.ErrorContains(t, err, "cannot unmarshal number -1 into Go value of type uint64")
+
+				var patch conf.OptionalGlobal
+				err = jsonwrapper.Unmarshal(data, &patch)
+				require.ErrorContains(t, err, "cannot unmarshal number -1 into Go value of type uint64")
+			})
+		}
 	}
 }
 
@@ -1945,4 +2026,131 @@ func TestConfAddDeprecatedCredentialsTwice(t *testing.T) {
 	c3 := c2.Clone()
 	require.NoError(t, c3.PatchPath("test", &patch))
 	require.Equal(t, c2, c3)
+}
+
+func TestConfFixedWidthMaxReaders(t *testing.T) {
+	const value = "18446744073709551615"
+
+	for _, input := range []string{"file", "env", "patch"} {
+		t.Run(input, func(t *testing.T) {
+			file := ""
+			switch input {
+			case "file":
+				file = createTempFile(t, []byte("pathDefaults:\n  maxReaders: "+value+"\n"))
+			case "env":
+				t.Setenv("MTX_PATHDEFAULTS_MAXREADERS", value)
+			}
+
+			cfg, _, err := conf.Load(file, nil, nil)
+			require.NoError(t, err)
+			if input == "patch" {
+				var patch conf.OptionalPath
+				require.NoError(t, jsonwrapper.Unmarshal([]byte(`{"maxReaders":`+value+`}`), &patch))
+				require.NoError(t, cfg.PatchPathDefaults(&patch))
+			}
+
+			require.Equal(t, uint64(math.MaxUint64), cfg.PathDefaults.MaxReaders)
+			encoded, err := json.Marshal(cfg.PathDefaults)
+			require.NoError(t, err)
+			require.Contains(t, string(encoded), `"maxReaders":`+value)
+		})
+	}
+}
+
+func TestConfMaxReadersRejectsNegativeValues(t *testing.T) {
+	t.Run("file", func(t *testing.T) {
+		file := createTempFile(t, []byte("pathDefaults:\n  maxReaders: -1\n"))
+		_, _, err := conf.Load(file, nil, nil)
+		require.ErrorContains(t, err, "cannot unmarshal number -1 into Go value of type uint64")
+	})
+
+	t.Run("env", func(t *testing.T) {
+		t.Setenv("MTX_PATHDEFAULTS_MAXREADERS", "-1")
+		_, _, err := conf.Load("", nil, nil)
+		require.ErrorContains(t, err, `MTX_PATHDEFAULTS_MAXREADERS: strconv.ParseUint: parsing "-1": invalid syntax`)
+	})
+
+	t.Run("patch", func(t *testing.T) {
+		var patch conf.OptionalPath
+		err := jsonwrapper.Unmarshal([]byte(`{"maxReaders":-1}`), &patch)
+		require.ErrorContains(t, err, "cannot unmarshal number -1 into Go value of type uint64")
+	})
+}
+
+func TestConfFixedWidthGlobalLimits(t *testing.T) {
+	const base = "rtspEncryption: optional\n"
+
+	for _, ca := range []struct {
+		key   string
+		value string
+		err   string
+	}{
+		{"writeQueueSize", "4294967296", "'writeQueueSize' must be at most 1048576"},
+		{"readBufferCount", "4294967296", "'writeQueueSize' must be at most 1048576"},
+		{"udpMaxPayloadSize", "4294968748", "'udpMaxPayloadSize' must be at most 1472"},
+		{"udpReadBufferSize", "2147483648", "'udpReadBufferSize' must be at most 2147483647"},
+		{"udpWriteBufferSize", "2147483648", "'udpWriteBufferSize' must be at most 2147483647"},
+		{"rtspUDPReadBufferSize", "2147483648", "'rtspUDPReadBufferSize' must be at most 2147483647"},
+		{"hlsSegmentCount", "2147483648", "'hlsSegmentCount' must be at most 2147483647"},
+		{"uiAllStreamsRows", "4294967298", "uiAllStreamsRows must be between 1 and 6"},
+		{"uiAllStreamsCols", "4294967298", "uiAllStreamsCols must be between 1 and 6"},
+		{"multicastRTPPort", "4294975298", "'multicastRTPPort' must be between 1 and 65535"},
+		{"multicastRTCPPort", "4294975299", "'multicastRTCPPort' must be between 1 and 65535"},
+		{"multicastSRTPPort", "4294975302", "'multicastSRTPPort' must be between 1 and 65535"},
+		{"multicastSRTCPPort", "4294975303", "'multicastSRTCPPort' must be between 1 and 65535"},
+		{"multicastRTPPort", "8001", "'multicastRTPPort' must be even"},
+		{"multicastRTCPPort", "8005", "'multicastRTCPPort' must be one greater than 'multicastRTPPort'"},
+		{"srtLossMaxTTL", "4294967296", "'srtLossMaxTTL' must be between 0 and 4294967295"},
+	} {
+		t.Run(ca.key+"/"+ca.value, func(t *testing.T) {
+			file := createTempFile(t, fmt.Appendf(nil, base+"%s: %s\n", ca.key, ca.value))
+			_, _, err := conf.Load(file, nil, nil)
+			require.EqualError(t, err, ca.err)
+
+			cfg, _, err := conf.Load(createTempFile(t, []byte(base)), nil, nil)
+			require.NoError(t, err)
+			var patch conf.OptionalGlobal
+			require.NoError(t, jsonwrapper.Unmarshal(fmt.Appendf(nil, `{"%s":%s}`, ca.key, ca.value), &patch))
+			require.EqualError(t, cfg.PatchGlobal(&patch), ca.err)
+		})
+	}
+}
+
+func TestConfUnsignedGlobalFieldsRejectNegativeValues(t *testing.T) {
+	for _, key := range []string{
+		"readBufferCount", "writeQueueSize", "udpMaxPayloadSize", "uiAllStreamsRows", "uiAllStreamsCols",
+		"multicastRTPPort", "multicastRTCPPort", "multicastSRTPPort", "multicastSRTCPPort", "hlsSegmentCount",
+	} {
+		t.Run(key, func(t *testing.T) {
+			t.Run("file", func(t *testing.T) {
+				file := createTempFile(t, []byte(key+": -1\n"))
+				_, _, err := conf.Load(file, nil, nil)
+				require.ErrorContains(t, err, "cannot unmarshal number -1 into Go value of type uint64")
+			})
+
+			t.Run("env", func(t *testing.T) {
+				envKey := "MTX_" + strings.ToUpper(key)
+				t.Setenv(envKey, "-1")
+				_, _, err := conf.Load("", nil, nil)
+				require.ErrorContains(t, err, envKey+`: strconv.ParseUint: parsing "-1": invalid syntax`)
+			})
+
+			t.Run("patch", func(t *testing.T) {
+				var patch conf.OptionalGlobal
+				err := jsonwrapper.Unmarshal(fmt.Appendf(nil, `{"%s":-1}`, key), &patch)
+				require.ErrorContains(t, err, "cannot unmarshal number -1 into Go value of type uint64")
+			})
+		})
+	}
+}
+
+func TestConfFixedWidthEnvOverrides(t *testing.T) {
+	t.Setenv("MTX_SRTLOSSMAXTTL", "4294967295")
+	t.Setenv("RTSP_PATHS_CAM_RTSPUDPSOURCEPORTRANGE", "30000,40000")
+	t.Setenv("MTX_PATHS_CAM_RTSPUDPSOURCEPORTRANGE", "65534,65535")
+
+	cfg, _, err := conf.Load("", nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, uint64(math.MaxUint32), cfg.SRTLossMaxTTL)
+	require.Equal(t, []uint64{65534, 65535}, cfg.Paths["cam"].RTSPUDPSourcePortRange)
 }

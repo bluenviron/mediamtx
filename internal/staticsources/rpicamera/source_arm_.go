@@ -35,8 +35,8 @@ func rtspRTPMaxUnencryptedPacketSize(udpMaxPayloadSize int, rtspEncryption conf.
 	return udpMaxPayloadSize
 }
 
-func rtspRTPMaxPayloadSize(udpMaxPayloadSize int, rtspEncryption conf.Encryption) int {
-	return rtspRTPMaxUnencryptedPacketSize(udpMaxPayloadSize, rtspEncryption) - rtpHeaderSize
+func rtspRTPMaxPayloadSize(udpMaxPayloadSize uint64, rtspEncryption conf.Encryption) int {
+	return rtspRTPMaxUnencryptedPacketSize(int(udpMaxPayloadSize), rtspEncryption) - rtpHeaderSize
 }
 
 type secondaryReader struct {

@@ -18,8 +18,8 @@ import (
 	"github.com/bluenviron/mediamtx/internal/stream"
 )
 
-func maxPayloadSize(v int) int {
-	return ((v - 16) / 188) * 188
+func maxPayloadSize(v uint64) int {
+	return ((int(v) - 16) / 188) * 188
 }
 
 // Dest is a SRT forward destination.
@@ -27,7 +27,7 @@ type Dest struct {
 	Stream            *stream.Stream
 	Dest              string
 	WriteTimeout      conf.Duration
-	UDPMaxPayloadSize int
+	UDPMaxPayloadSize uint64
 	Parent            logger.Writer
 
 	mutex   sync.RWMutex

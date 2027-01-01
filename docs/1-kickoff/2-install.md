@@ -39,6 +39,8 @@ In `mediamtx.yml` set `rtspTransports` to `[tcp]`. This is meant to disable the 
 ```sh
 docker run --rm -it \
 --network=host \
+-v ./mediamtx-conf:/etc/mediamtx \
+-w /etc/mediamtx \
 bluenviron/mediamtx:1
 ```
 

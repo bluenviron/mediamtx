@@ -6,8 +6,8 @@ const minInitialPacketSize = 1200
 
 // InitialPacketSize converts udpMaxPayloadSize into a value suitable for quic.Config.InitialPacketSize.
 // 0 means default.
-func InitialPacketSize(udpMaxPayloadSize int) uint16 {
-	if udpMaxPayloadSize <= 0 {
+func InitialPacketSize(udpMaxPayloadSize uint64) uint16 {
+	if udpMaxPayloadSize == 0 {
 		return 0
 	}
 	if udpMaxPayloadSize < minInitialPacketSize {

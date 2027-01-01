@@ -755,7 +755,7 @@ func TestUDPBufferSize(t *testing.T) {
 			externalCmdPool.Initialize()
 			defer externalCmdPool.Close()
 
-			bufSize := uint(106496)
+			bufSize := uint64(106496)
 
 			s := &Server{
 				Address:           "127.0.0.1:0",

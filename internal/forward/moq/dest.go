@@ -29,7 +29,7 @@ type Dest struct {
 	Transport         conf.MoQTransport
 	ReadTimeout       conf.Duration
 	WriteTimeout      conf.Duration
-	UDPMaxPayloadSize int
+	UDPMaxPayloadSize uint64
 	Parent            logger.Writer
 
 	mutex         sync.RWMutex

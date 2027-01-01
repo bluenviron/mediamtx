@@ -47,15 +47,17 @@ func (r *Reorderer) Initialize() {
 	r.pending = make(map[uint64]pendingSubGroup)
 }
 
-// Push pushes a subgroup and calls onReady, in order, for each subgroup that is now in order.
+// Push pushes a subgroup and delivers ready subgroups in order.
+// Calls to onReady are serialized per Reorderer. onReady must not call Push on it.
 func (r *Reorderer) Push(
 	h subgroup.Header,
 	objs subgroup.Objects,
 	onReady func(subgroup.Header, subgroup.Objects) error,
 ) error {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	ready := r.push(pendingSubGroup{header: h, objects: objs})
-	r.mu.Unlock()
 
 	for _, sg := range ready {
 		err := onReady(sg.header, sg.objects)

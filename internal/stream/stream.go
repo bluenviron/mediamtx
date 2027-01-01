@@ -33,10 +33,6 @@ func rtspRTPMaxUnencryptedPacketSize(udpMaxPayloadSize int, rtspEncryption conf.
 	return udpMaxPayloadSize
 }
 
-func rtspRTPMaxPayloadSize(udpMaxPayloadSize int, rtspEncryption conf.Encryption) int {
-	return rtspRTPMaxUnencryptedPacketSize(udpMaxPayloadSize, rtspEncryption) - rtpHeaderSize
-}
-
 func mediasFromAlwaysAvailableFile(alwaysAvailableFile string) ([]*description.Media, error) {
 	f, err := os.Open(alwaysAvailableFile)
 	if err != nil {
@@ -113,7 +109,6 @@ func mediasFromAlwaysAvailableFile(alwaysAvailableFile string) ([]*description.M
 						Type:          codec.Config.Type,
 						SampleRate:    codec.Config.SampleRate,
 						ChannelConfig: codec.Config.ChannelConfig,
-						ChannelCount:  codec.Config.ChannelCount, //nolint:staticcheck
 					},
 				}},
 			})
@@ -203,9 +198,8 @@ func mediasFromAlwaysAvailableTracks(alwaysAvailableTracks []conf.AlwaysAvailabl
 					IndexDeltaLength: 3,
 					Config: &mpeg4audio.AudioSpecificConfig{
 						Type:          mpeg4audio.ObjectTypeAACLC,
-						SampleRate:    track.SampleRate,
+						SampleRate:    int(track.SampleRate),
 						ChannelConfig: channelConfig,
-						ChannelCount:  track.ChannelCount, //nolint:staticcheck
 					},
 				}},
 			})
@@ -225,8 +219,8 @@ func mediasFromAlwaysAvailableTracks(alwaysAvailableTracks []conf.AlwaysAvailabl
 						}
 					}(),
 					MULaw:        track.MULaw,
-					SampleRate:   track.SampleRate,
-					ChannelCount: track.ChannelCount,
+					SampleRate:   int(track.SampleRate),
+					ChannelCount: int(track.ChannelCount),
 				}},
 			})
 
@@ -236,8 +230,8 @@ func mediasFromAlwaysAvailableTracks(alwaysAvailableTracks []conf.AlwaysAvailabl
 				Formats: []format.Format{&format.LPCM{
 					PayloadTyp:   96,
 					BitDepth:     16,
-					SampleRate:   track.SampleRate,
-					ChannelCount: track.ChannelCount,
+					SampleRate:   int(track.SampleRate),
+					ChannelCount: int(track.ChannelCount),
 				}},
 			})
 		}
@@ -302,8 +296,8 @@ type Stream struct {
 	AlwaysAvailable       bool
 	AlwaysAvailableTracks []conf.AlwaysAvailableTrack
 	AlwaysAvailableFile   string
-	WriteQueueSize        int
-	UDPMaxPayloadSize     int
+	WriteQueueSize        uint64
+	UDPMaxPayloadSize     uint64
 	RTSPEncryption        conf.Encryption
 	ReplaceNTP            bool
 	Parent                logger.Writer
@@ -347,8 +341,8 @@ func (s *Stream) Initialize() error {
 		s.OrigDesc = s.offlineDesc
 	}
 
-	s.rtspRTPMaxUnencryptedPacketSize = rtspRTPMaxUnencryptedPacketSize(s.UDPMaxPayloadSize, s.RTSPEncryption)
-	s.rtspRTPMaxPayloadSize = rtspRTPMaxPayloadSize(s.UDPMaxPayloadSize, s.RTSPEncryption)
+	s.rtspRTPMaxUnencryptedPacketSize = rtspRTPMaxUnencryptedPacketSize(int(s.UDPMaxPayloadSize), s.RTSPEncryption)
+	s.rtspRTPMaxPayloadSize = s.rtspRTPMaxUnencryptedPacketSize - rtpHeaderSize
 
 	s.medias = make(map[*description.Media]*streamMedia)
 	s.readers = make(map[*Reader]struct{})

@@ -89,10 +89,10 @@ type pathManager struct {
 	dumpPackets        bool
 	readTimeout        conf.Duration
 	writeTimeout       conf.Duration
-	writeQueueSize     int
-	udpReadBufferSize  uint
-	udpWriteBufferSize uint
-	udpMaxPayloadSize  int
+	writeQueueSize     uint64
+	udpReadBufferSize  uint64
+	udpWriteBufferSize uint64
+	udpMaxPayloadSize  uint64
 	rtspEncryption     conf.Encryption
 	supportsIPv6       bool
 	pathConfs          map[string]*conf.Path

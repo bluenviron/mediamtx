@@ -16,3 +16,4 @@ We also provide instructions for forwarding streams to specific services:
 
 - [YouTube](../5-forward/7-youtube.md)
 - [Twitch](../5-forward/8-twitch.md)
+- [CDNsun](../5-forward/9-cdnsun.md)

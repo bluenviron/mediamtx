@@ -49,7 +49,6 @@ func writeSegment1(t *testing.T, fpath string) {
 					Config: mpeg4audio.AudioSpecificConfig{
 						Type:          mpeg4audio.ObjectTypeAACLC,
 						SampleRate:    48000,
-						ChannelCount:  2, //nolint:staticcheck
 						ChannelConfig: 2,
 					},
 				},
@@ -131,7 +130,6 @@ func writeSegment2(t *testing.T, fpath string) {
 						Type:          mpeg4audio.ObjectTypeAACLC,
 						SampleRate:    48000,
 						ChannelConfig: 2,
-						ChannelCount:  2, //nolint:staticcheck
 					},
 				},
 			},
@@ -275,7 +273,6 @@ func TestOnGet(t *testing.T) {
 								Config: mpeg4audio.AudioSpecificConfig{
 									Type:          mpeg4audio.ObjectTypeAACLC,
 									SampleRate:    48000,
-									ChannelCount:  2, //nolint:staticcheck
 									ChannelConfig: 2,
 								},
 							},

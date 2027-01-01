@@ -129,7 +129,7 @@ type DestHandler struct {
 	Conf              conf.ForwardDest
 	ReadTimeout       conf.Duration
 	WriteTimeout      conf.Duration
-	UDPMaxPayloadSize int
+	UDPMaxPayloadSize uint64
 	PathName          string
 	Matches           []string
 	Parent            logger.Writer
