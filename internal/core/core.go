@@ -1006,6 +1006,7 @@ func (p *Core) createResources(initial bool) error {
 			MinLatency:          p.conf.SRTMinLatency,
 			LossMaxTTL:          p.conf.SRTLossMaxTTL,
 			LossMinTTL:          p.conf.SRTLossMinTTL,
+			LossMaxDelay:        p.conf.SRTLossMaxDelay,
 			RTSPAddress:         p.conf.RTSPAddress,
 			ReadTimeout:         p.conf.ReadTimeout,
 			WriteTimeout:        p.conf.WriteTimeout,
@@ -1406,6 +1407,7 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.SRTMinLatency != p.conf.SRTMinLatency ||
 		newConf.SRTLossMaxTTL != p.conf.SRTLossMaxTTL ||
 		newConf.SRTLossMinTTL != p.conf.SRTLossMinTTL ||
+		newConf.SRTLossMaxDelay != p.conf.SRTLossMaxDelay ||
 		newConf.RTSPAddress != p.conf.RTSPAddress ||
 		newConf.ReadTimeout != p.conf.ReadTimeout ||
 		newConf.WriteTimeout != p.conf.WriteTimeout ||

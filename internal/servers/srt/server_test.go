@@ -415,6 +415,7 @@ func TestServerPublish(t *testing.T) {
 		MinLatency:          conf.Duration(200 * time.Millisecond),
 		LossMaxTTL:          10,
 		LossMinTTL:          5,
+		LossMaxDelay:        conf.Duration(50 * time.Millisecond),
 		RTSPAddress:         "",
 		ReadTimeout:         conf.Duration(10 * time.Second),
 		WriteTimeout:        conf.Duration(10 * time.Second),

@@ -474,6 +474,12 @@ srtLossMaxTTL: 0
 # Useful with senders that bond multiple links, where reordering comes in bursts.
 # It must not be greater than srtLossMaxTTL. Setting it equal to srtLossMaxTTL keeps the tolerance fixed.
 srtLossMinTTL: 0
+# Maximum delay of loss reports of SRT publishers within the reorder tolerance.
+# A gap is reported as soon as it's this old, even if fewer packets than the reorder tolerance
+# followed it. The tolerance counts packets, so in time it depends on the bitrate;
+# this bounds it in time, as the delay between the links of a bonding sender. 0 disables it.
+# It requires srtLossMaxTTL to be greater than 0.
+srtLossMaxDelay: 0s
 
 ###############################################
 # MoQ server

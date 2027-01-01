@@ -717,6 +717,11 @@ func TestConfErrors(t *testing.T) {
 			"'srtLossMinTTL' must not be greater than 'srtLossMaxTTL'",
 		},
 		{
+			"invalid srtLossMaxDelay",
+			"srtLossMaxDelay: 50ms\n",
+			"'srtLossMaxDelay' requires 'srtLossMaxTTL' to be greater than 0",
+		},
+		{
 			"invalid ICE server",
 			"webrtcICEServers: [testing]\n",
 			"invalid ICE server: 'testing'",
