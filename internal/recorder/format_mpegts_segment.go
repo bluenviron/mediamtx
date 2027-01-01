@@ -59,7 +59,7 @@ func (s *formatMPEGTSSegment) Write(p []byte) (int, error) {
 			return 0, err
 		}
 
-		fi, err := os.Create(s.path)
+		fi, err := createSegmentFile(s.path)
 		if err != nil {
 			return 0, err
 		}

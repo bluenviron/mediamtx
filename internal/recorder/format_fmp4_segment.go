@@ -175,7 +175,7 @@ func (s *formatFMP4Segment) closeCurPart() error {
 			return err
 		}
 
-		fi, err := os.Create(s.path)
+		fi, err := createSegmentFile(s.path)
 		if err != nil {
 			return err
 		}
