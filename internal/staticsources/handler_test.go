@@ -96,8 +96,9 @@ func newLifecycleHandler(
 
 	h := &staticsources.Handler{
 		Conf: &conf.Path{
-			Source: "udp+rtp://127.0.0.1:" + strconv.Itoa(port),
-			RTPSDP: testSDP,
+			Source:           "udp+rtp://127.0.0.1:" + strconv.Itoa(port),
+			SourceRetryPause: conf.Duration(5 * time.Second),
+			RTPSDP:           testSDP,
 		},
 		ReadTimeout: conf.Duration(readTimeout),
 		Parent:      p,
@@ -187,8 +188,9 @@ func TestHandlerResolveSource(t *testing.T) {
 
 	h := &staticsources.Handler{
 		Conf: &conf.Path{
-			Source: "udp+rtp://127.0.0.1:$G1?source=$MTX_QUERY",
-			RTPSDP: testSDP,
+			Source:           "udp+rtp://127.0.0.1:$G1?source=$MTX_QUERY",
+			SourceRetryPause: conf.Duration(5 * time.Second),
+			RTPSDP:           testSDP,
 		},
 		ReadTimeout: conf.Duration(30 * time.Second),
 		Matches:     []string{"path_" + strconv.Itoa(port), strconv.Itoa(port)},

@@ -87,6 +87,7 @@ func TestConfFromFile(t *testing.T) {
 		require.Equal(t, &conf.Path{
 			Name:                       "cam1",
 			Source:                     "publisher",
+			SourceRetryPause:           5 * conf.Duration(time.Second),
 			SourceOnDemandStartTimeout: 10 * conf.Duration(time.Second),
 			SourceOnDemandCloseAfter:   10 * conf.Duration(time.Second),
 			OverridePublisher:          true,
@@ -228,6 +229,49 @@ func TestConfFromFile(t *testing.T) {
 			_, _, err := conf.Load(tmpf, nil, nil)
 			require.NoError(t, err)
 		})
+	}
+}
+
+func TestSourceRetryPause(t *testing.T) {
+	t.Run("default", func(t *testing.T) {
+		cfg, _, err := conf.Load(createTempFile(t, []byte("paths:\n  cam:\n")), nil, nil)
+		require.NoError(t, err)
+		require.Equal(t, conf.Duration(5*time.Second), cfg.Paths["cam"].SourceRetryPause)
+	})
+
+	t.Run("template", func(t *testing.T) {
+		cfg, _, err := conf.Load("../../mediamtx.yml", nil, nil)
+		require.NoError(t, err)
+		require.Equal(t, conf.Duration(5*time.Second), cfg.PathDefaults.SourceRetryPause)
+	})
+
+	t.Run("inherit and override", func(t *testing.T) {
+		file := createTempFile(t, []byte("pathDefaults:\n  sourceRetryPause: 2s\n"+
+			"paths:\n  cam1:\n  cam2:\n    sourceRetryPause: 250ms\n"))
+		cfg, _, err := conf.Load(file, nil, nil)
+		require.NoError(t, err)
+		require.Equal(t, conf.Duration(2*time.Second), cfg.Paths["cam1"].SourceRetryPause)
+		require.Equal(t, conf.Duration(250*time.Millisecond), cfg.Paths["cam2"].SourceRetryPause)
+	})
+
+	for _, ca := range []struct {
+		value string
+		err   string
+	}{
+		{"0s", "'sourceRetryPause' must be greater than zero"},
+		{"-1s", "'sourceRetryPause' must be greater than zero"},
+		{"invalid", "invalid duration"},
+	} {
+		for name, prefix := range map[string]string{
+			"pathDefaults": "pathDefaults:\n  ",
+			"paths":        "paths:\n  cam:\n    ",
+		} {
+			t.Run(name+" "+ca.value, func(t *testing.T) {
+				file := createTempFile(t, []byte(prefix+"sourceRetryPause: "+ca.value+"\n"))
+				_, _, err := conf.Load(file, nil, nil)
+				require.ErrorContains(t, err, ca.err)
+			})
+		}
 	}
 }
 

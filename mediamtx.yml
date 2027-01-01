@@ -534,6 +534,8 @@ pathDefaults:
   # or invalid, you can provide the fingerprint of the certificate in order to
   # validate it anyway. Take a look at the documentation to get it.
   sourceFingerprint:
+  # Time to wait before retrying a failed static source. Must be greater than zero.
+  sourceRetryPause: 5s
   # If the source is a URL, it will be pulled only when at least
   # one reader is connected, saving bandwidth.
   sourceOnDemand: false
