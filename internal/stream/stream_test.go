@@ -493,6 +493,58 @@ func TestStreamAlwaysAvailableErrors(t *testing.T) {
 	}
 }
 
+func TestStreamAlwaysAvailableReorderedTracks(t *testing.T) {
+	strm := &stream.Stream{
+		AlwaysAvailable: true,
+		AlwaysAvailableTracks: []conf.AlwaysAvailableTrack{
+			{Codec: conf.CodecH264},
+			{Codec: conf.CodecOpus},
+		},
+		WriteQueueSize:    512,
+		UDPMaxPayloadSize: 1462,
+		ReplaceNTP:        true,
+		Parent:            test.NilLogger,
+	}
+	err := strm.Initialize()
+	require.NoError(t, err)
+	defer strm.Close()
+
+	desc := &description.Session{Medias: []*description.Media{
+		{
+			Type:    description.MediaTypeAudio,
+			Formats: []format.Format{&format.Opus{}},
+		},
+		{
+			Type:    description.MediaTypeVideo,
+			Formats: []format.Format{&format.H264{PacketizationMode: 1}},
+		},
+	}}
+	subStream := &stream.SubStream{Stream: strm, InDesc: desc}
+	require.NoError(t, subStream.Initialize())
+
+	videoReceived := make(chan struct{})
+	r := &stream.Reader{}
+	r.OnData(strm.OrigDesc.Medias[0], strm.OrigDesc.Medias[0].Formats[0], func(_ *unit.Unit) error {
+		close(videoReceived)
+		return nil
+	})
+	strm.AddReader(r)
+	defer strm.RemoveReader(r)
+
+	subStream.WriteUnit(desc.Medias[1], desc.Medias[1].Formats[0], &unit.Unit{
+		PTS: 90000,
+		Payload: unit.PayloadH264{
+			{5, 2}, // IDR
+		},
+	})
+
+	select {
+	case <-videoReceived:
+	case <-time.After(time.Second):
+		t.Fatal("video unit was not routed to the matching track")
+	}
+}
+
 func TestStreamAlwaysAvailableAbsoluteTimestamps(t *testing.T) {
 	strm := &stream.Stream{
 		AlwaysAvailable: true,
