@@ -12,7 +12,7 @@
 
 /**
  * @callback OnAudioMuted
- * @param {boolean} muted - whether the audio is muted.
+ * @param {boolean} muted - whether the audio context is suspended or interrupted.
  */
 
 /**
@@ -26,7 +26,7 @@
  * @property {HTMLElement} videoElement - element where the video canvas will be appended.
  * @property {OnError} onError - called when there's an error.
  * @property {OnSubscribed} onSubscribed - called when track subscription is successful.
- * @property {OnAudioMuted} onAudioMuted - called when audio is muted or unmuted.
+ * @property {OnAudioMuted} onAudioMuted - called when audio playback is blocked or resumed.
  */
 
 /** Media-over-QUIC reader. */
@@ -73,6 +73,8 @@ class MediaMTXMoQReader {
   #audioTrack = null;
   #audioTrackAlias = null;
   #audioCtx = null;
+  #audioGain = null;
+  #volume = 1;
   #audioDecoder = null;
   #audioReorderer = null;
 
@@ -86,15 +88,33 @@ class MediaMTXMoQReader {
   }
 
   /**
-   * Unmute the reader.
+   * Set the playback volume.
+   * @param {number} volume - volume from 0 to 1.
+   */
+  setVolume(volume) {
+    if (!Number.isFinite(volume) || volume < 0 || volume > 1) {
+      throw new RangeError("volume must be between 0 and 1");
+    }
+    this.#volume = volume;
+    if (this.#audioGain === null) {
+      return;
+    }
+
+    const gain = this.#audioGain.gain;
+    if (this.#audioCtx.state === "running") {
+      // Smooth volume changes to avoid clicks.
+      gain.setTargetAtTime(volume, this.#audioCtx.currentTime, 0.01);
+    } else {
+      gain.value = volume;
+    }
+  }
+
+  /**
+   * Resume audio playback without changing the volume.
    */
   unmute() {
     if (this.#audioCtx !== null) {
-      this.#audioCtx.resume().then(() => {
-        if (this.#conf.onAudioMuted !== undefined) {
-          this.#conf.onAudioMuted(false);
-        }
-      });
+      this.#audioCtx.resume().catch((err) => console.error(err));
     }
   }
 
@@ -138,6 +158,8 @@ class MediaMTXMoQReader {
       }
 
       if (this.#audioCtx !== null) {
+        this.#audioGain = null;
+        this.#audioCtx.onstatechange = null;
         this.#audioCtx.close();
         this.#audioCtx = null;
       }
@@ -751,12 +773,16 @@ class MediaMTXMoQReader {
     } else {
       this.#audioTrackAlias = trackAlias;
       this.#audioCtx = new AudioContext();
+      this.#audioGain = this.#audioCtx.createGain();
+      this.#audioGain.gain.value = this.#volume;
+      this.#audioGain.connect(this.#audioCtx.destination);
 
-      if (
-        this.#audioCtx.state === "suspended" &&
-        this.#conf.onAudioMuted !== undefined
-      ) {
-        this.#conf.onAudioMuted(true);
+      if (this.#conf.onAudioMuted !== undefined) {
+        const ctx = this.#audioCtx;
+        const updateMuted = () =>
+          this.#conf.onAudioMuted(ctx.state !== "running");
+        ctx.onstatechange = updateMuted;
+        updateMuted();
       }
 
       let playbackTime = null;
@@ -780,7 +806,7 @@ class MediaMTXMoQReader {
 
               const src = this.#audioCtx.createBufferSource();
               src.buffer = buf;
-              src.connect(this.#audioCtx.destination);
+              src.connect(this.#audioGain);
 
               if (
                 playbackTime === null ||

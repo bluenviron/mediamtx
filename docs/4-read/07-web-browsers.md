@@ -45,7 +45,11 @@ Live streams can be embedded into an external website by using the WebRTC or HLS
 The simplest way to embed a live stream in a web page, using the Media-over-QUIC protocol, consists in adding an `<iframe>` tag to the body section of the HTML:
 
 ```html
-<iframe src="https://mediamtx-ip:8892/mystream" scrolling="no"></iframe>
+<iframe
+  src="https://mediamtx-ip:8892/mystream"
+  scrolling="no"
+  allowfullscreen
+></iframe>
 ```
 
 ### WebRTC in iframe
