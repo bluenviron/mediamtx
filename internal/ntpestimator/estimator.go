@@ -19,7 +19,8 @@ func multiplyAndDivide(v, m, d time.Duration) time.Duration {
 
 // Estimator is a NTP estimator.
 type Estimator struct {
-	ClockRate int
+	ClockRate      int
+	MaxFutureDrift time.Duration
 
 	refNTP time.Time
 	refPTS int64
@@ -43,7 +44,7 @@ func (e *Estimator) Estimate(pts int64) time.Time {
 
 	computed := e.refNTP.Add(multiplyAndDivide(time.Duration(pts-e.refPTS), time.Second, time.Duration(e.ClockRate)))
 
-	if computed.After(now) || computed.Before(now.Add(-maxTimeDifference)) {
+	if computed.After(now.Add(e.MaxFutureDrift)) || computed.Before(now.Add(-maxTimeDifference)) {
 		e.refNTP = now
 		e.refPTS = pts
 		return now

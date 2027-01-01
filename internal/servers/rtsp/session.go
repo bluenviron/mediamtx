@@ -391,7 +391,7 @@ func (s *session) onRecord(_ *gortsplib.ServerHandlerOnRecordCtx) (*base.Respons
 					Author:        s,
 					Desc:          desc,
 					UseRTPPackets: false,
-					ReplaceNTP:    true,
+					ReplaceNTP:    false,
 					ConfToMatch:   s.pathConf,
 					AccessRequest: defs.PathAccessRequest{
 						Name:     s.rsession.Path()[1:],

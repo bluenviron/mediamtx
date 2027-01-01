@@ -183,7 +183,7 @@ func (s *Source) runReader(nc net.Conn) error {
 	res := s.Parent.SetReady(defs.PathSourceStaticSetReadyReq{
 		Desc:          &description.Session{Medias: medias},
 		UseRTPPackets: false,
-		ReplaceNTP:    true,
+		ReplaceNTP:    false,
 	})
 	if res.Err != nil {
 		return res.Err

@@ -340,7 +340,7 @@ func TestServerPublishMPEGTS(t *testing.T) {
 		}
 	}()
 
-	dataReceived := make(chan struct{})
+	dataReceived := make(chan *unit.Unit, 1)
 
 	pathConf := &conf.Path{RTSPDemuxMpegts: true}
 
@@ -355,7 +355,7 @@ func TestServerPublishMPEGTS(t *testing.T) {
 			require.Equal(t, "param=value", req.AccessRequest.Query)
 			require.True(t, req.AccessRequest.SkipAuth)
 			require.False(t, req.UseRTPPackets)
-			require.True(t, req.ReplaceNTP)
+			require.False(t, req.ReplaceNTP)
 			require.Same(t, pathConf, req.ConfToMatch)
 			require.Equal(t, &description.Session{Medias: []*description.Media{{
 				Type: description.MediaTypeVideo,
@@ -367,6 +367,7 @@ func TestServerPublishMPEGTS(t *testing.T) {
 
 			strm = &stream.Stream{
 				OrigDesc:          req.Desc,
+				ReplaceNTP:        req.ReplaceNTP,
 				WriteQueueSize:    512,
 				UDPMaxPayloadSize: 1462,
 				Parent:            test.NilLogger,
@@ -389,12 +390,7 @@ func TestServerPublishMPEGTS(t *testing.T) {
 				strm.OrigDesc.Medias[0].Formats[0],
 				func(u *unit.Unit) error {
 					if n == 0 {
-						require.Equal(t, unit.PayloadH264{
-							test.FormatH264.SPS,
-							test.FormatH264.PPS,
-							{5, 1},
-						}, u.Payload)
-						close(dataReceived)
+						dataReceived <- u
 					}
 					n++
 					return nil
@@ -475,7 +471,17 @@ func TestServerPublishMPEGTS(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	<-dataReceived
+	select {
+	case u := <-dataReceived:
+		require.False(t, u.NTP.IsZero())
+		require.Equal(t, unit.PayloadH264{
+			test.FormatH264.SPS,
+			test.FormatH264.PPS,
+			{5, 1},
+		}, u.Payload)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the demuxed unit")
+	}
 }
 
 func TestServerRead(t *testing.T) {
