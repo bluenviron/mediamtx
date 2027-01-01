@@ -8,11 +8,13 @@ Binaries published in the [Releases](https://github.com/bluenviron/mediamtx/rele
 
 2. The release workflow pulls the source code and builds binaries.
 
-3. The release workflow computes SHA256 checksums of binaries and publishes them to a public blockchain (Sigstore Public Good Instance) through [GitHub Attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations).
+3. The Windows binary is signed by [SigPath](https://signpath.io/).
 
-4. Checksums and binaries are published on the Release page.
+4. The release workflow computes SHA256 checksums of binaries and publishes them to a public blockchain (Sigstore Public Good Instance) through [GitHub Attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations).
 
-5. Binaries can be downloaded by users.
+5. Checksums and binaries are published on the Release page.
+
+6. Binaries can be downloaded by users.
 
 It is possible to verify that SHA256 checksums of binaries correspond to the one published on Sigstore by running:
 

@@ -6,12 +6,11 @@ on:
       - "v*"
 
 permissions:
+  actions: read
   id-token: write
   attestations: write
   artifact-metadata: write
   contents: write
-  issues: write
-  pull-requests: write
 
 jobs:
   binaries:
@@ -38,6 +37,47 @@ jobs:
             for (const file of await readdir('binaries')) {
               await artifact.uploadArtifact(file, [join('binaries', file)], 'binaries', { skipArchive: true });
             }
+
+  sign_windows_bin:
+    needs: binaries
+    if: github.repository == 'bluenviron/mediamtx'
+    runs-on: ubuntu-24.04
+
+    steps:
+      - id: pull_artifact
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+              ...context.repo,
+              run_id: context.runId,
+            });
+            const windows = artifacts.filter(({ name }) => /^mediamtx_.+_windows_amd64\.zip$/.test(name));
+            if (windows.length !== 1) {
+              throw new Error(`Expected one Windows amd64 release ZIP, found ${windows.length}`);
+            }
+            core.setOutput('artifact-id', windows[0].id);
+            core.setOutput('artifact-name', windows[0].name);
+
+      - uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_RELEASE_API_TOKEN }}
+          organization-id: d0247d36-80a1-41c6-bc54-7d70d99bdfe8
+          project-slug: mediamtx
+          signing-policy-slug: <TODO_RELEASE_SLUG>
+          artifact-configuration-slug: windows-zip
+          github-artifact-id: ${{ steps.pull_artifact.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+          skip-decompress: true
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.pull_artifact.outputs.artifact-name }}
+          path: signed/${{ steps.pull_artifact.outputs.artifact-name }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
 
   debs:
     needs: binaries
@@ -73,7 +113,8 @@ jobs:
             }
 
   notarize:
-    needs: debs
+    needs: [debs, sign_windows_bin]
+    if: github.repository == 'bluenviron/mediamtx'
     runs-on: ubuntu-24.04
 
     steps:
@@ -97,6 +138,7 @@ jobs:
 
   github_release:
     needs: notarize
+    if: github.repository == 'bluenviron/mediamtx'
     runs-on: ubuntu-24.04
 
     steps:
@@ -153,6 +195,8 @@ jobs:
               '',
               `Binaries are compiled by the [Release workflow](${repoUrl}/actions/workflows/release.yml), which is a fully-visible process that prevents any change or external interference from source code to artifacts.`,
               '',
+              'Windows binaries are signed by [SigPath](https://signpath.io/).',
+              '',
               'Checksums of binaries are published in a public blockchain by using [GitHub Attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) and can be verified by running:',
               '',
               '```',
@@ -181,7 +225,8 @@ jobs:
             }
 
   dockerhub:
-    needs: binaries
+    needs: notarize
+    if: github.repository == 'bluenviron/mediamtx'
     runs-on: ubuntu-24.04
 
     steps:
