@@ -121,7 +121,7 @@ func (s *Server) Initialize() error {
 	// Pre-resolve SRT target address.
 	srtAddr, err := net.ResolveUDPAddr("udp", s.SRTAddress)
 	if err != nil {
-		s.ln.Close()
+		s.ln.Close() //nolint:errcheck
 		return err
 	}
 	if srtAddr.IP == nil || srtAddr.IP.IsUnspecified() {
@@ -167,13 +167,13 @@ func (s *Server) Close() {
 	}
 
 	close(s.done)
-	s.ln.Close()
+	s.ln.Close() //nolint:errcheck
 
 	s.mu.Lock()
 	s.closed = true
 	for _, g := range s.groups {
 		if g.srtConn != nil {
-			g.srtConn.Close()
+			g.srtConn.Close() //nolint:errcheck
 		}
 	}
 	// Clear all maps so post-close method calls are true no-ops.
@@ -283,7 +283,7 @@ func (s *Server) handleReg1(data []byte, addr *net.UDPAddr) {
 	s.connIndex[addrPort] = g
 	s.mu.Unlock()
 
-	if err := s.sendReg2(addr, fullID); err != nil {
+	if err = s.sendReg2(addr, fullID); err != nil {
 		s.mu.Lock()
 		delete(s.groups, fullID)
 		delete(s.connIndex, addrPort)
@@ -482,13 +482,13 @@ func (s *Server) createSRTConn(g *group) (*net.UDPConn, error) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		srtConn.Close()
+		srtConn.Close() //nolint:errcheck
 		return nil, net.ErrClosed
 	}
 	// Double-check: another goroutine may have created it concurrently.
 	if g.srtConn != nil {
 		s.mu.Unlock()
-		srtConn.Close()
+		srtConn.Close() //nolint:errcheck
 		return g.srtConn, nil
 	}
 	g.srtConn = srtConn
@@ -541,7 +541,7 @@ func (s *Server) srtReadLoop(g *group) {
 			}
 			s.mu.Unlock()
 			for _, a := range addrs {
-				if _, err := s.ln.WriteToUDP(pktData, a); err != nil {
+				if _, err = s.ln.WriteToUDP(pktData, a); err != nil {
 					s.Log(logger.Debug, "group %s: failed to send SRT ACK to %s: %v", g.shortID(), a, err)
 				}
 			}
@@ -549,7 +549,7 @@ func (s *Server) srtReadLoop(g *group) {
 			dst := g.lastAddr
 			s.mu.Unlock()
 			if dst != nil {
-				if _, err := s.ln.WriteToUDP(pktData, dst); err != nil {
+				if _, err = s.ln.WriteToUDP(pktData, dst); err != nil {
 					s.Log(logger.Debug, "group %s: failed to route SRT packet to %s: %v", g.shortID(), dst, err)
 				}
 			}
@@ -586,7 +586,7 @@ func (s *Server) cleanup() {
 			}
 			if g.srtConn != nil {
 				delete(s.srtAddrIndex, g.srtAddrKey)
-				g.srtConn.Close()
+				g.srtConn.Close() //nolint:errcheck
 			}
 			delete(s.groups, id)
 			s.Log(logger.Debug, "group %s: timed out (path: %s)", g.shortID(), g.path)
@@ -621,7 +621,7 @@ func (s *Server) cleanup() {
 		if len(g.conns) == 0 {
 			if g.srtConn != nil {
 				delete(s.srtAddrIndex, g.srtAddrKey)
-				g.srtConn.Close()
+				g.srtConn.Close() //nolint:errcheck
 			}
 			delete(s.groups, id)
 			s.Log(logger.Debug, "group %s: removed, no connections remaining (path: %s)", g.shortID(), g.path)
@@ -662,7 +662,7 @@ func (s *Server) CloseGroupByAddr(srtConnAddr string) {
 	delete(s.srtAddrIndex, key)
 	delete(s.groups, g.id)
 	if g.srtConn != nil {
-		g.srtConn.Close()
+		g.srtConn.Close() //nolint:errcheck
 	}
 
 	s.Log(logger.Debug, "group %s: closed by SRT (path: %s)", g.shortID(), g.path)
