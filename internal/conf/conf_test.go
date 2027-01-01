@@ -1022,6 +1022,13 @@ func TestConfErrors(t *testing.T) {
 			`'recordPath' must contain either %s or %Y %m %d %H %M %S`,
 		},
 		{
+			"invalid record path with sourceID",
+			"paths:\n" +
+				"  my_path:\n" +
+				"    recordPath: '%path/%sourceID/invalid'\n",
+			`'recordPath' must contain either %s or %Y %m %d %H %M %S`,
+		},
+		{
 			"invalid record path 3",
 			"playback: true\n" +
 				"paths:\n" +

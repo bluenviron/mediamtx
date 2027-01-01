@@ -207,3 +207,51 @@ func TestFindSegmentsCanceledContext(t *testing.T) {
 	)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+func TestFindSegmentsWithSourceID(t *testing.T) {
+	dir := t.TempDir()
+
+	sid1 := "93a8f4c2-7e89-4c53-8d21-123456789abc"
+	sid2 := "57b3e984-8f12-4a67-9e34-abcdef123456"
+
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "live", "room1", sid1), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "live", "room1", sid2), 0o755))
+
+	seg1 := filepath.Join(dir, "live", "room1", sid1, "2026-12-19_08-00-00-123456.mp4")
+	seg2 := filepath.Join(dir, "live", "room1", sid2, "2026-12-20_09-30-00-345678.mp4")
+	segNoID := filepath.Join(dir, "live", "room1", "2026-12-21_10-00-00-000000.mp4")
+
+	require.NoError(t, os.WriteFile(seg1, []byte{1}, 0o644))
+	require.NoError(t, os.WriteFile(seg2, []byte{1}, 0o644))
+	require.NoError(t, os.WriteFile(segNoID, []byte{1}, 0o644))
+
+	pathConf := &conf.Path{
+		Name:         "~^live/.*$",
+		Regexp:       regexp.MustCompile("^live/.*$"),
+		RecordPath:   filepath.Join(dir, "%path/%sourceID/%Y-%m-%d_%H-%M-%S-%f"),
+		RecordFormat: conf.RecordFormatFMP4,
+	}
+
+	paths, err := recordstore.FindAllPathsWithSegments(t.Context(), map[string]*conf.Path{
+		pathConf.Name: pathConf,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"live/room1"}, paths)
+
+	segments, err := recordstore.FindSegments(t.Context(), pathConf, "live/room1", nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, []*recordstore.Segment{
+		{
+			Fpath: seg1,
+			Start: time.Date(2026, 12, 19, 8, 0, 0, 123456000, time.Local),
+		},
+		{
+			Fpath: seg2,
+			Start: time.Date(2026, 12, 20, 9, 30, 0, 345678000, time.Local),
+		},
+		{
+			Fpath: segNoID,
+			Start: time.Date(2026, 12, 21, 10, 0, 0, 0, time.Local),
+		},
+	}, segments)
+}

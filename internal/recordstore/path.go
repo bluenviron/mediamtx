@@ -106,8 +106,30 @@ func CommonPath(v string) string {
 
 // Path is a path of a recording segment.
 type Path struct {
-	Start time.Time
-	Path  string
+	Start    time.Time
+	Path     string
+	SourceID string
+}
+
+const sourceIDRegexp = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+
+// ReplaceSourceID replaces %sourceID in a recording path format.
+// When sourceID is empty, standalone %sourceID directory components are collapsed
+// so no empty path separators remain.
+func ReplaceSourceID(format string, sourceID string) string {
+	if sourceID != "" {
+		return strings.ReplaceAll(format, "%sourceID", sourceID)
+	}
+
+	for strings.Contains(format, "/%sourceID/") {
+		format = strings.ReplaceAll(format, "/%sourceID/", "/")
+	}
+	for strings.Contains(format, "\\%sourceID\\") {
+		format = strings.ReplaceAll(format, "\\%sourceID\\", "\\")
+	}
+	format = strings.TrimPrefix(format, "%sourceID/")
+	format = strings.TrimPrefix(format, "%sourceID\\")
+	return strings.ReplaceAll(format, "%sourceID", "")
 }
 
 // Decode decodes a Path.
@@ -133,7 +155,23 @@ func (p *Path) Decode(format string, v string) bool {
 		re = strings.ReplaceAll(re, string(ch), "\\"+string(ch))
 	}
 
-	re = strings.ReplaceAll(re, "%path", "(.*?)")
+	if strings.Contains(re, "%sourceID") {
+		re = strings.ReplaceAll(re, "%path", "(.+?)")
+	} else {
+		re = strings.ReplaceAll(re, "%path", "(.*?)")
+	}
+	for strings.Contains(re, "/%sourceID/") {
+		re = strings.ReplaceAll(re, "/%sourceID/", "(?:/("+sourceIDRegexp+"))?/")
+	}
+	for strings.Contains(re, `\\%sourceID\\`) {
+		re = strings.ReplaceAll(re, `\\%sourceID\\`, `(?:\\(`+sourceIDRegexp+`))?\\`)
+	}
+	if after, ok := strings.CutPrefix(re, "%sourceID/"); ok {
+		re = "(?:(" + sourceIDRegexp + ")/)?" + after
+	} else if after2, ok2 := strings.CutPrefix(re, `%sourceID\\`); ok2 {
+		re = `(?:(` + sourceIDRegexp + `)\\)?` + after2
+	}
+	re = strings.ReplaceAll(re, "%sourceID", "("+sourceIDRegexp+"|)")
 	re = strings.ReplaceAll(re, "%Y", "([0-9]{4})")
 	re = strings.ReplaceAll(re, "%m", "([0-9]{2})")
 	re = strings.ReplaceAll(re, "%d", "([0-9]{2})")
@@ -157,6 +195,7 @@ func (p *Path) Decode(format string, v string) bool {
 
 		for _, va := range []string{
 			"%path",
+			"%sourceID",
 			"%Y",
 			"%m",
 			"%d",
@@ -169,6 +208,7 @@ func (p *Path) Decode(format string, v string) bool {
 		} {
 			if strings.HasPrefix(cur, va) {
 				groupMapping = append(groupMapping, va)
+				break
 			}
 		}
 
@@ -183,6 +223,9 @@ func (p *Path) Decode(format string, v string) bool {
 	values := make(map[string]string)
 
 	for i, match := range matches[1:] {
+		if existing, ok := values[groupMapping[i]]; ok && existing != match {
+			return false
+		}
 		values[groupMapping[i]] = match
 	}
 
@@ -200,6 +243,9 @@ func (p *Path) Decode(format string, v string) bool {
 		switch k {
 		case "%path":
 			p.Path = v
+
+		case "%sourceID":
+			p.SourceID = v
 
 		case "%Y":
 			tmp, _ := strconv.ParseInt(v, 10, 32)
@@ -257,6 +303,7 @@ func (p Path) EncodeWithLocation(format string, loc *time.Location) string {
 	p.Start = p.Start.In(loc)
 
 	format = strings.ReplaceAll(format, "%path", p.Path)
+	format = ReplaceSourceID(format, p.SourceID)
 	format = strings.ReplaceAll(format, "%Y", strconv.FormatInt(int64(p.Start.Year()), 10))
 	format = strings.ReplaceAll(format, "%m", leadingZeros(int(p.Start.Month()), 2))
 	format = strings.ReplaceAll(format, "%d", leadingZeros(p.Start.Day(), 2))

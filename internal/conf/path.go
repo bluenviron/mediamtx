@@ -658,21 +658,23 @@ func (pconf *Path) validateShared(conf *Conf) error {
 
 	// Record
 
-	if !strings.Contains(pconf.RecordPath, "%path") {
+	recordPathNoSourceID := strings.ReplaceAll(pconf.RecordPath, "%sourceID", "")
+
+	if !strings.Contains(recordPathNoSourceID, "%path") {
 		return fmt.Errorf("'recordPath' must contain %%path")
 	}
 
-	if !strings.Contains(pconf.RecordPath, "%s") &&
-		(!strings.Contains(pconf.RecordPath, "%Y") ||
-			!strings.Contains(pconf.RecordPath, "%m") ||
-			!strings.Contains(pconf.RecordPath, "%d") ||
-			!strings.Contains(pconf.RecordPath, "%H") ||
-			!strings.Contains(pconf.RecordPath, "%M") ||
-			!strings.Contains(pconf.RecordPath, "%S")) {
+	if !strings.Contains(recordPathNoSourceID, "%s") &&
+		(!strings.Contains(recordPathNoSourceID, "%Y") ||
+			!strings.Contains(recordPathNoSourceID, "%m") ||
+			!strings.Contains(recordPathNoSourceID, "%d") ||
+			!strings.Contains(recordPathNoSourceID, "%H") ||
+			!strings.Contains(recordPathNoSourceID, "%M") ||
+			!strings.Contains(recordPathNoSourceID, "%S")) {
 		return fmt.Errorf("'recordPath' must contain either %%s or %%Y %%m %%d %%H %%M %%S")
 	}
 
-	if conf.Playback && !strings.Contains(pconf.RecordPath, "%f") {
+	if conf.Playback && !strings.Contains(recordPathNoSourceID, "%f") {
 		return fmt.Errorf("'recordPath' must contain %%f")
 	}
 
@@ -1042,9 +1044,11 @@ func (pconf *Path) validate(
 
 	// Record
 
+	recordPathNoSourceID := strings.ReplaceAll(pconf.RecordPath, "%sourceID", "")
+
 	if pconf.Record &&
-		!strings.Contains(pconf.RecordPath, "%z") &&
-		!strings.Contains(pconf.RecordPath, "%s") {
+		!strings.Contains(recordPathNoSourceID, "%z") &&
+		!strings.Contains(recordPathNoSourceID, "%s") {
 		l.Log(logger.Warn, "path '%s': recordPath without '%%z' causes segments to be overwritten "+
 			"or placed at wrong time during daylight saving time switches", name)
 	}
