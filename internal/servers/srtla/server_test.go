@@ -585,3 +585,205 @@ func doRegistrationJoin(t *testing.T, client *net.UDPConn, srtlaAddr *net.UDPAdd
 	require.Equal(t, srtlaReg3Len, n)
 	require.Equal(t, uint16(srtlaTypeReg3), binary.BigEndian.Uint16(buf[:2]))
 }
+
+func newTestServer(t *testing.T) (*Server, *net.UDPConn, *net.UDPAddr) {
+	t.Helper()
+
+	srtBackend := allocateUDPListener(t)
+	t.Cleanup(func() { srtBackend.Close() }) //nolint:errcheck
+
+	s := &Server{
+		Address:    "127.0.0.1:0",
+		SRTAddress: srtBackend.LocalAddr().String(),
+		Parent:     &testLogger{},
+	}
+	require.NoError(t, s.Initialize())
+	t.Cleanup(s.Close)
+
+	return s, srtBackend, s.ln.LocalAddr().(*net.UDPAddr)
+}
+
+func newTestClient(t *testing.T) *net.UDPConn {
+	t.Helper()
+
+	client, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	t.Cleanup(func() { client.Close() }) //nolint:errcheck
+
+	return client
+}
+
+func readRegReply(t *testing.T, client *net.UDPConn) uint16 {
+	t.Helper()
+
+	buf := make([]byte, 512)
+	require.NoError(t, client.SetReadDeadline(time.Now().Add(2*time.Second)))
+	n, _, err := client.ReadFromUDP(buf)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, n, 2)
+
+	return binary.BigEndian.Uint16(buf[:2])
+}
+
+// sendData sends one SRT data packet over the link and waits for it at the SRT backend,
+// which creates the group's SRT connection.
+func sendData(t *testing.T, client *net.UDPConn, srtlaAddr *net.UDPAddr, srtBackend *net.UDPConn) *net.UDPAddr {
+	t.Helper()
+
+	pkt := make([]byte, srtMinPacketSize)
+	binary.BigEndian.PutUint32(pkt[:4], 1)
+	_, err := client.WriteToUDP(pkt, srtlaAddr)
+	require.NoError(t, err)
+
+	buf := make([]byte, 256)
+	require.NoError(t, srtBackend.SetReadDeadline(time.Now().Add(2*time.Second)))
+	_, from, err := srtBackend.ReadFromUDP(buf)
+	require.NoError(t, err)
+
+	return from
+}
+
+func TestServerReg2UnknownGroup(t *testing.T) {
+	_, _, srtlaAddr := newTestServer(t)
+	client := newTestClient(t)
+
+	reg2 := make([]byte, srtlaReg2Len)
+	binary.BigEndian.PutUint16(reg2[:2], srtlaTypeReg2)
+	reg2[2] = 0xAA
+	_, err := client.WriteToUDP(reg2, srtlaAddr)
+	require.NoError(t, err)
+
+	require.Equal(t, uint16(srtlaTypeRegNGP), readRegReply(t, client))
+}
+
+func TestServerReg1Twice(t *testing.T) {
+	_, _, srtlaAddr := newTestServer(t)
+	client := newTestClient(t)
+
+	doRegistration(t, client, srtlaAddr)
+
+	reg1 := make([]byte, srtlaReg1Len)
+	binary.BigEndian.PutUint16(reg1[:2], srtlaTypeReg1)
+	_, err := client.WriteToUDP(reg1, srtlaAddr)
+	require.NoError(t, err)
+
+	require.Equal(t, uint16(srtlaTypeRegErr), readRegReply(t, client))
+}
+
+func TestServerReg2FromOtherGroup(t *testing.T) {
+	_, _, srtlaAddr := newTestServer(t)
+	client1 := newTestClient(t)
+	client2 := newTestClient(t)
+
+	fullID1 := doRegistration(t, client1, srtlaAddr)
+	doRegistration(t, client2, srtlaAddr)
+
+	// client2 belongs to its own group and can't join the first one.
+	reg2 := make([]byte, srtlaReg2Len)
+	binary.BigEndian.PutUint16(reg2[:2], srtlaTypeReg2)
+	copy(reg2[2:], fullID1[:])
+	_, err := client2.WriteToUDP(reg2, srtlaAddr)
+	require.NoError(t, err)
+
+	require.Equal(t, uint16(srtlaTypeRegErr), readRegReply(t, client2))
+}
+
+func TestServerCleanup(t *testing.T) {
+	t.Run("group timeout", func(t *testing.T) {
+		s, srtBackend, srtlaAddr := newTestServer(t)
+		client := newTestClient(t)
+
+		fullID := doRegistration(t, client, srtlaAddr)
+		doRegistrationJoin(t, client, srtlaAddr, fullID)
+		sendData(t, client, srtlaAddr, srtBackend)
+
+		s.mu.Lock()
+		s.groups[fullID].lastSeen = time.Now().Add(-2 * groupTimeout)
+		s.mu.Unlock()
+
+		s.cleanup()
+
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		require.Empty(t, s.groups)
+		require.Empty(t, s.connIndex)
+		require.Empty(t, s.srtAddrIndex)
+	})
+
+	t.Run("connection timeout", func(t *testing.T) {
+		s, _, srtlaAddr := newTestServer(t)
+		client1 := newTestClient(t)
+		client2 := newTestClient(t)
+
+		fullID := doRegistration(t, client1, srtlaAddr)
+		doRegistrationJoin(t, client1, srtlaAddr, fullID)
+		doRegistrationJoin(t, client2, srtlaAddr, fullID)
+
+		// the link that got the last packet times out: the other one takes over.
+		s.mu.Lock()
+		g := s.groups[fullID]
+		require.Len(t, g.conns, 2)
+		g.lastAddr = client1.LocalAddr().(*net.UDPAddr)
+		for _, c := range g.conns {
+			if c.addrPort == udpAddrToAddrPort(g.lastAddr) {
+				c.lastSeen = time.Now().Add(-2 * connTimeout)
+			}
+		}
+		s.mu.Unlock()
+
+		s.cleanup()
+
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		require.Len(t, g.conns, 1)
+		require.Equal(t, udpAddrToAddrPort(client2.LocalAddr().(*net.UDPAddr)), udpAddrToAddrPort(g.lastAddr))
+		require.Len(t, s.groups, 1)
+	})
+
+	t.Run("no connections left", func(t *testing.T) {
+		s, srtBackend, srtlaAddr := newTestServer(t)
+		client := newTestClient(t)
+
+		fullID := doRegistration(t, client, srtlaAddr)
+		doRegistrationJoin(t, client, srtlaAddr, fullID)
+		sendData(t, client, srtlaAddr, srtBackend)
+
+		s.mu.Lock()
+		for _, c := range s.groups[fullID].conns {
+			c.lastSeen = time.Now().Add(-2 * connTimeout)
+		}
+		s.mu.Unlock()
+
+		s.cleanup()
+
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		require.Empty(t, s.groups)
+		require.Empty(t, s.srtAddrIndex)
+	})
+}
+
+func TestServerCloseGroupByAddr(t *testing.T) {
+	s, srtBackend, srtlaAddr := newTestServer(t)
+	client := newTestClient(t)
+
+	fullID := doRegistration(t, client, srtlaAddr)
+	doRegistrationJoin(t, client, srtlaAddr, fullID)
+	from := sendData(t, client, srtlaAddr, srtBackend)
+
+	// an unknown address is ignored
+	s.CloseGroupByAddr("127.0.0.1:1")
+	s.mu.Lock()
+	require.Len(t, s.groups, 1)
+	s.mu.Unlock()
+
+	// the SRT server sees the group's connection from this address
+	s.SetGroupPath(from.String(), "mypath")
+	s.CloseGroupByAddr(from.String())
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	require.Empty(t, s.groups)
+	require.Empty(t, s.connIndex)
+	require.Empty(t, s.srtAddrIndex)
+}

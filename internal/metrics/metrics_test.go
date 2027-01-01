@@ -1995,3 +1995,72 @@ func BenchmarkFullMetricsHandler(b *testing.B) {
 		res.Body.Close()
 	}
 }
+
+type dummySRTLAServer struct {
+	groups []defs.APISRTLAGroup
+}
+
+func (s *dummySRTLAServer) APISRTLAGroupsList() []defs.APISRTLAGroup {
+	return s.groups
+}
+
+func TestSRTLAMetrics(t *testing.T) {
+	for _, ca := range []string{"groups", "no groups"} {
+		t.Run(ca, func(t *testing.T) {
+			m := Metrics{
+				Address:      "localhost:9998",
+				AllowOrigins: []string{"*"},
+				ReadTimeout:  conf.Duration(10 * time.Second),
+				WriteTimeout: conf.Duration(10 * time.Second),
+				AuthManager:  test.NilAuthManager,
+				Parent:       test.NilLogger,
+			}
+			err := m.Initialize()
+			require.NoError(t, err)
+			defer m.Close()
+
+			srv := &dummySRTLAServer{}
+			if ca == "groups" {
+				srv.groups = []defs.APISRTLAGroup{{
+					ID:             "a1b2c3d4",
+					Path:           "mypath",
+					ConnsActive:    3,
+					BytesReceived:  1000,
+					BytesForwarded: 900,
+				}}
+			}
+			m.SetSRTLAServer(srv)
+
+			tr := &http.Transport{}
+			defer tr.CloseIdleConnections()
+			hc := &http.Client{Transport: tr}
+
+			res, err := hc.Get("http://localhost:9998/metrics?type=srtla_groups")
+			require.NoError(t, err)
+			defer res.Body.Close()
+
+			byts, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+
+			if ca == "groups" {
+				require.Equal(t,
+					"# SRTLA groups\n"+
+						"srtla_groups{id=\"a1b2c3d4\",path=\"mypath\"} 1\n"+
+						"srtla_groups_conns_active{id=\"a1b2c3d4\",path=\"mypath\"} 3\n"+
+						"srtla_groups_bytes_received{id=\"a1b2c3d4\",path=\"mypath\"} 1000\n"+
+						"srtla_groups_bytes_forwarded{id=\"a1b2c3d4\",path=\"mypath\"} 900\n"+
+						"\n",
+					string(byts))
+			} else {
+				require.Equal(t,
+					"# SRTLA groups\n"+
+						"srtla_groups 0\n"+
+						"srtla_groups_conns_active 0\n"+
+						"srtla_groups_bytes_received 0\n"+
+						"srtla_groups_bytes_forwarded 0\n"+
+						"\n",
+					string(byts))
+			}
+		})
+	}
+}
