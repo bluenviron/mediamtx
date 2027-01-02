@@ -208,6 +208,9 @@ func ToStream(
 			})
 
 		case *codecs.MPEG4Audio:
+			config := tcodec.Config
+			config.ChannelCount = 0 //nolint:staticcheck
+
 			medi = &description.Media{
 				Type: description.MediaTypeAudio,
 				Formats: []format.Format{&format.MPEG4Audio{
@@ -215,7 +218,7 @@ func ToStream(
 					SizeLength:       13,
 					IndexLength:      3,
 					IndexDeltaLength: 3,
-					Config:           &tcodec.Config,
+					Config:           &config,
 				}},
 			}
 			newClockRate := medi.Formats[0].ClockRate()

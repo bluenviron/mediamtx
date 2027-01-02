@@ -138,7 +138,6 @@ func TestToStream(t *testing.T) {
 									AudioSpecificConfig: &mpeg4audio.AudioSpecificConfig{
 										Type:          2,
 										SampleRate:    48000,
-										ChannelCount:  2, //nolint:staticcheck
 										ChannelConfig: 2,
 									},
 									LatmBufferFullness: 255,

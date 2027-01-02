@@ -677,6 +677,7 @@ func TestRecorderFMP4VP9Size(t *testing.T) {
 			Width:             1920,
 			Height:            804,
 			Profile:           0,
+			Level:             10,
 			BitDepth:          8,
 			ChromaSubsampling: 1,
 		},

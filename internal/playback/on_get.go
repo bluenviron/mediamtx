@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
+	mcodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/gin-gonic/gin"
 
 	"github.com/bluenviron/mediamtx/internal/conf"
@@ -66,6 +67,22 @@ func seekAndMux(
 		}
 
 		defer f.Close()
+
+		for _, track := range firstInit.Tracks {
+			// The reader populates deprecated fields that would override the exact values during muxing.
+			switch codec := track.Codec.(type) {
+			case *mcodecs.MPEG4Audio:
+				codec.Config.ChannelCount = 0 //nolint:staticcheck
+
+			case *mcodecs.AC3:
+				codec.SampleRate = 0   //nolint:staticcheck
+				codec.ChannelCount = 0 //nolint:staticcheck
+
+			case *mcodecs.EAC3:
+				codec.SampleRate = 0   //nolint:staticcheck
+				codec.ChannelCount = 0 //nolint:staticcheck
+			}
+		}
 
 		m.writeInit(&fmp4.Init{
 			Tracks: firstInit.Tracks,

@@ -166,6 +166,9 @@ func ToStream(
 			})
 
 		case *tscodecs.MPEG4Audio:
+			config := codec.Config
+			config.ChannelCount = 0 //nolint:staticcheck
+
 			medi = &description.Media{
 				Type: description.MediaTypeAudio,
 				Formats: []format.Format{&format.MPEG4Audio{
@@ -173,7 +176,7 @@ func ToStream(
 					SizeLength:       13,
 					IndexLength:      3,
 					IndexDeltaLength: 3,
-					Config:           &codec.Config,
+					Config:           &config,
 				}},
 			}
 
@@ -192,13 +195,14 @@ func ToStream(
 			// Although in theory this can be streamed with RTSP (RFC6416 with cpresent=1),
 			// in practice there is no player that supports it.
 			// Therefore, convert the stream to a LATM stream with out-of-band configuration.
+			streamMuxConfig := cloneStreamMuxConfigWithoutDeprecatedParams(&codec.StreamMuxConfig)
 			medi = &description.Media{
 				Type: description.MediaTypeAudio,
 				Formats: []format.Format{&format.MPEG4AudioLATM{
 					PayloadTyp:      96,
 					CPresent:        false,
 					ProfileLevelID:  30,
-					StreamMuxConfig: &codec.StreamMuxConfig,
+					StreamMuxConfig: streamMuxConfig,
 				}},
 			}
 			clockRate := medi.Formats[0].ClockRate()
@@ -223,7 +227,7 @@ func ToStream(
 
 					var elOut mpeg4audio.AudioMuxElement
 					elOut.MuxConfigPresent = false
-					elOut.StreamMuxConfig = &codec.StreamMuxConfig
+					elOut.StreamMuxConfig = streamMuxConfig
 					elOut.Payloads = elIn.Payloads
 					buf, err := elOut.Marshal()
 					if err != nil {

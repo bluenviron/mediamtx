@@ -202,6 +202,10 @@ func FromStream(
 					})
 
 			case *format.Opus:
+				if forma.ChannelCount < 1 || forma.ChannelCount > 8 {
+					continue
+				}
+
 				track := &mcmpegts.Track{Codec: &tscodecs.Opus{
 					Desc: &substructs.OpusAudioDescriptor{
 						ChannelConfigCode: uint8(forma.ChannelCount),
@@ -253,8 +257,11 @@ func FromStream(
 					})
 
 			case *format.MPEG4Audio:
+				config := *forma.Config
+				config.ChannelCount = 0 //nolint:staticcheck
+
 				track := &mcmpegts.Track{Codec: &tscodecs.MPEG4Audio{
-					Config: *forma.Config,
+					Config: config,
 				}}
 
 				addTrack(
@@ -281,6 +288,8 @@ func FromStream(
 				track := &mcmpegts.Track{Codec: &tscodecs.MPEG4AudioLATM{}}
 
 				if !forma.CPresent {
+					streamMuxConfig := cloneStreamMuxConfigWithoutDeprecatedParams(forma.StreamMuxConfig)
+
 					addTrack(
 						media,
 						forma,
@@ -300,7 +309,7 @@ func FromStream(
 
 							var elOut mpeg4audio.AudioMuxElement
 							elOut.MuxConfigPresent = true
-							elOut.StreamMuxConfig = forma.StreamMuxConfig
+							elOut.StreamMuxConfig = streamMuxConfig
 							elOut.UseSameStreamMux = false
 							elOut.Payloads = elIn.Payloads
 							buf, err := elOut.Marshal()
@@ -364,7 +373,7 @@ func FromStream(
 					})
 
 			case *format.AC3:
-				track := &mcmpegts.Track{Codec: &tscodecs.AC3{}}
+				track := &mcmpegts.Track{Codec: &tscodecs.AC3{ChannelCount: forma.ChannelCount}}
 
 				addTrack(
 					media,

@@ -294,7 +294,10 @@ func FromStream(desc *description.Session) (*catalog.Catalog, []FromStreamSetupT
 
 			case *format.MPEG4Audio:
 				if forma.Config != nil {
-					enc, err := forma.Config.Marshal()
+					config := *forma.Config
+					config.ChannelCount = 0 //nolint:staticcheck
+
+					enc, err := config.Marshal()
 					if err != nil {
 						return nil, nil, err
 					}

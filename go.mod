@@ -10,10 +10,10 @@ require (
 	github.com/abema/go-mp4 v1.8.0
 	github.com/alecthomas/kong v1.17.0
 	github.com/asticode/go-astits v1.17.0
-	github.com/bluenviron/gohlslib/v2 v2.4.10
+	github.com/bluenviron/gohlslib/v2 v2.4.11-0.20270102142448-535e8760e6fb
 	github.com/bluenviron/gortmplib v1.0.7
 	github.com/bluenviron/gortsplib/v5 v5.8.0
-	github.com/bluenviron/mediacommon/v2 v2.11.1-0.20261230150343-d79431f42181
+	github.com/bluenviron/mediacommon/v2 v2.11.1-0.20270102145015-e356bd3e8e5d
 	github.com/datarhei/gosrt v0.14.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gin-contrib/pprof v1.5.10

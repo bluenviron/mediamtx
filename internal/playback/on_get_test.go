@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -1331,6 +1332,101 @@ func TestOnGetIncompleteSegmentHeader(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestOnGetAudioCodecParameters(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "mypath"), 0o755))
+
+	var init fmp4.Init
+	part := &fmp4.Part{}
+	for i, codec := range []mcodecs.Codec{
+		// Older recordings used mapping family 0 even for multichannel Opus.
+		&mcodecs.Opus{ChannelCount: 6},
+		&mcodecs.Opus{
+			ChannelCount:         6,
+			ChannelMappingFamily: 255,
+			StreamCount:          6,
+			ChannelMapping:       []uint8{0, 1, 2, 3, 4, 5},
+		},
+		// Dual mono has the same channel count as stereo, but a different Acmod.
+		&mcodecs.AC3{Bsid: 8, Acmod: 0, BitRateCode: 7},
+		// Two extra channel pairs in a dependent substream, for ten channels total.
+		&mcodecs.EAC3{DataRate: 640, Acmod: 7, LfeOn: true, NumDepSub: 1, ChanLoc: 3},
+	} {
+		id := i + 1
+		init.Tracks = append(init.Tracks, &fmp4.InitTrack{ID: id, TimeScale: 48000, Codec: codec})
+		part.Tracks = append(part.Tracks, &fmp4.PartTrack{
+			ID: id,
+			Samples: []*fmp4.Sample{
+				{Duration: 960, Payload: []byte{1}},
+				{Duration: 960, Payload: []byte{2}},
+			},
+		})
+	}
+	var header seekablebuffer.Buffer
+	require.NoError(t, init.Marshal(&header))
+
+	var parsedInit fmp4.Init
+	require.NoError(t, parsedInit.Unmarshal(bytes.NewReader(header.Bytes())))
+	expected := make([]mcodecs.Codec, len(parsedInit.Tracks))
+	for i, track := range parsedInit.Tracks {
+		expected[i] = track.Codec
+	}
+
+	parts := fmp4.Parts{part}
+	var fragment seekablebuffer.Buffer
+	require.NoError(t, parts.Marshal(&fragment))
+	start := time.Date(2008, 11, 7, 11, 22, 0, 0, time.Local)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "mypath", "2008-11-07_11-22-00-000000.mp4"),
+		append(header.Bytes(), fragment.Bytes()...), 0o644))
+
+	s := &playback.Server{
+		Address:      "127.0.0.1:0",
+		ReadTimeout:  conf.Duration(5 * time.Second),
+		WriteTimeout: conf.Duration(5 * time.Second),
+		PathConfs: map[string]*conf.Path{
+			"mypath": {
+				Name:         "mypath",
+				RecordPath:   filepath.Join(dir, "%path/%Y-%m-%d_%H-%M-%S-%f"),
+				RecordFormat: conf.RecordFormatFMP4,
+			},
+		},
+		AuthManager: test.NilAuthManager,
+		Parent:      test.NilLogger,
+	}
+	require.NoError(t, s.Initialize())
+	defer s.Close()
+
+	for _, format := range []string{"fmp4", "mp4"} {
+		t.Run(format, func(t *testing.T) {
+			query := url.Values{
+				"path":     {"mypath"},
+				"start":    {start.Format(time.RFC3339)},
+				"duration": {"1"},
+				"format":   {format},
+			}
+			res := httptest.NewRecorder()
+			s.HTTPHandler().ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/get?"+query.Encode(), nil))
+			require.Equal(t, http.StatusOK, res.Code, "%s", res.Body)
+
+			var codecs []mcodecs.Codec
+			if format == "fmp4" {
+				var out fmp4.Init
+				require.NoError(t, out.Unmarshal(bytes.NewReader(res.Body.Bytes())))
+				for _, track := range out.Tracks {
+					codecs = append(codecs, track.Codec)
+				}
+			} else {
+				var out pmp4.Presentation
+				require.NoError(t, out.Unmarshal(bytes.NewReader(res.Body.Bytes())))
+				for _, track := range out.Tracks {
+					codecs = append(codecs, track.Codec)
+				}
+			}
+			require.Equal(t, expected, codecs)
+		})
 	}
 }
 
