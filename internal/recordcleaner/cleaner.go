@@ -3,6 +3,7 @@ package recordcleaner
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -150,6 +151,15 @@ func (c *Cleaner) deleteEmptyDirs(pathConf *conf.Path) {
 		}
 
 		if info.IsDir() {
+			// do not remove directories that are not accessible, like "lost+found"
+			f, err2 := os.Open(fpath)
+			if errors.Is(err2, fs.ErrPermission) {
+				return fs.SkipDir
+			}
+			if err2 == nil {
+				f.Close()
+			}
+
 			os.Remove(fpath)
 		}
 

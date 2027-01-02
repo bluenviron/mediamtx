@@ -18,6 +18,12 @@ var ErrNoSegmentsFound = errors.New("no recording segments found")
 
 var errFound = errors.New("found")
 
+// canSkipDir checks whether a subdirectory can be skipped after an error.
+// This happens when it is not accessible, like "lost+found", or has been deleted in the meanwhile.
+func canSkipDir(err error) bool {
+	return errors.Is(err, fs.ErrPermission) || errors.Is(err, fs.ErrNotExist)
+}
+
 // PathHasSegments checks whether a path has at least one recording segment.
 func PathHasSegments(ctx context.Context, pathConf *conf.Path, pathName string) (bool, error) {
 	if err := conf.IsValidPathName(pathName); err != nil {
@@ -37,7 +43,7 @@ func PathHasSegments(ctx context.Context, pathConf *conf.Path, pathName string) 
 
 	err := filepath.WalkDir(commonPath, func(fpath string, info fs.DirEntry, err error) error {
 		if err != nil {
-			if fpath == commonPath && errors.Is(err, fs.ErrNotExist) {
+			if errors.Is(err, fs.ErrNotExist) || (fpath != commonPath && canSkipDir(err)) {
 				return nil
 			}
 			return err
@@ -82,6 +88,9 @@ func regexpPathFindPathsWithSegments(ctx context.Context, pathConf *conf.Path) m
 		}
 
 		if err != nil {
+			if fpath != commonPath && canSkipDir(err) {
+				return nil
+			}
 			return err
 		}
 
@@ -173,7 +182,10 @@ func FindSegments(
 
 	err := filepath.WalkDir(commonPath, func(fpath string, info fs.DirEntry, err error) error {
 		if err != nil {
-			if fpath == commonPath && errors.Is(err, fs.ErrNotExist) {
+			if fpath != commonPath && canSkipDir(err) {
+				return nil
+			}
+			if errors.Is(err, fs.ErrNotExist) {
 				return ErrNoSegmentsFound
 			}
 
