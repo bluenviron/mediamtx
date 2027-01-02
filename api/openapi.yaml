@@ -730,6 +730,11 @@ components:
           type: string
         srtcpAddress:
           type: string
+        srtla:
+          type: boolean
+          description: SRTLA server
+        srtlaAddress:
+          type: string
         srtpAddress:
           type: string
         sysLogPrefix:
