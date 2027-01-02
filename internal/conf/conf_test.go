@@ -1754,7 +1754,7 @@ func TestAlwaysAvailableFileErrorMagicBytes(t *testing.T) {
 		"    alwaysAvailableFile: "+tmpf+"\n"))
 
 	_, _, err := conf.Load(tmpConf, nil, nil)
-	require.EqualError(t, err, "invalid 'alwaysAvailableFile': file is not MP4, magic bytes are [69 70 71 72]")
+	require.EqualError(t, err, "invalid 'alwaysAvailableFile': invalid magic bytes: [69 70 71 72]")
 }
 
 func TestUIDependencies(t *testing.T) {

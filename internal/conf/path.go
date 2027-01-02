@@ -1,9 +1,7 @@
 package conf
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"math"
 	"net"
 	"net/url"
@@ -197,42 +195,12 @@ func rtspValidateURL(source string, allowTunnels bool) (*base.URL, error) {
 	return u, nil
 }
 
-func checkMP4MagicBytes(f io.ReadSeeker) error {
-	magicBytes := make([]byte, 4)
-
-	_, err := f.Seek(4, io.SeekStart)
-	if err != nil {
-		return err
-	}
-
-	_, err = io.ReadFull(f, magicBytes)
-	if err != nil {
-		return err
-	}
-
-	if !bytes.Equal(magicBytes, []byte("ftyp")) {
-		return fmt.Errorf("file is not MP4, magic bytes are %v", magicBytes)
-	}
-
-	_, err = f.Seek(0, io.SeekStart)
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
 func checkAlwaysAvailableFile(fpath string) error {
 	f, err := os.Open(fpath)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-
-	err = checkMP4MagicBytes(f)
-	if err != nil {
-		return err
-	}
 
 	br := &bufferedreadseeker.ReadSeeker{R: f}
 	err = br.Initialize()
@@ -244,10 +212,6 @@ func checkAlwaysAvailableFile(fpath string) error {
 	err = presentation.Unmarshal(br)
 	if err != nil {
 		return err
-	}
-
-	if len(presentation.Tracks) == 0 {
-		return fmt.Errorf("file does not contain any track")
 	}
 
 	for _, track := range presentation.Tracks {
