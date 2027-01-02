@@ -60,7 +60,8 @@ func isHTTP(req *Request) bool {
 
 func matchesPermission(perms []conf.AuthInternalUserPermission, req *Request) bool {
 	for _, perm := range perms {
-		if perm.Action == req.Action {
+		if perm.Action == req.Action &&
+			(perm.Protocol == conf.AuthProtocolUndefined || perm.Protocol == req.Protocol) {
 			if perm.Action == conf.AuthActionPublish ||
 				perm.Action == conf.AuthActionRead ||
 				perm.Action == conf.AuthActionPlayback {

@@ -126,6 +126,17 @@ components:
         - http
         - jwt
 
+    AuthProtocol:
+      type: string
+      enum:
+        - ""
+        - rtsp
+        - rtmp
+        - hls
+        - webrtc
+        - srt
+        - moq
+
     Encryption:
       type: string
       enum:
@@ -332,6 +343,8 @@ components:
           $ref: "#/components/schemas/AuthAction"
         path:
           type: string
+        protocol:
+          $ref: "#/components/schemas/AuthProtocol"
 
     Error:
       type: object

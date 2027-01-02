@@ -427,6 +427,9 @@ func isStructEnum(rt reflect.Type) bool {
 	case reflect.TypeOf(conf.AuthMethod("")):
 		return true
 
+	case reflect.TypeOf(conf.AuthProtocol("")):
+		return true
+
 	case reflect.TypeOf(conf.Encryption("")):
 		return true
 

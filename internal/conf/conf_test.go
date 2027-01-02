@@ -382,6 +382,14 @@ func TestConfFromEnv(t *testing.T) {
 		require.Equal(t, defaultAuthInternalUsers()[0].Permissions, cfg.AuthInternalUsers[0].Permissions)
 	})
 
+	t.Run("auth protocol", func(t *testing.T) {
+		t.Setenv("MTX_AUTHINTERNALUSERS_0_PERMISSIONS_0_PROTOCOL", "rtmp")
+
+		cfg, _, err := conf.Load("", nil, nil)
+		require.NoError(t, err)
+		require.Equal(t, conf.AuthProtocolRTMP, cfg.AuthInternalUsers[0].Permissions[0].Protocol)
+	})
+
 	t.Run("empty log destinations", func(t *testing.T) {
 		t.Setenv("MTX_LOGDESTINATIONS", "")
 
@@ -632,6 +640,30 @@ func TestConfRedactedInternalPassword(t *testing.T) {
 	}
 }
 
+func TestConfAuthProtocol(t *testing.T) {
+	for _, ca := range []conf.AuthProtocol{
+		conf.AuthProtocolUndefined,
+		conf.AuthProtocolRTSP,
+		conf.AuthProtocolRTMP,
+		conf.AuthProtocolHLS,
+		conf.AuthProtocolWebRTC,
+		conf.AuthProtocolSRT,
+		conf.AuthProtocolMoQ,
+	} {
+		t.Run(string(ca), func(t *testing.T) {
+			tmpf := createTempFile(t, []byte("authInternalUsers:\n"+
+				"- user: any\n"+
+				"  permissions:\n"+
+				"  - action: publish\n"+
+				"    protocol: "+string(ca)+"\n"))
+
+			cfg, _, err := conf.Load(tmpf, nil, nil)
+			require.NoError(t, err)
+			require.Equal(t, ca, cfg.AuthInternalUsers[0].Permissions[0].Protocol)
+		})
+	}
+}
+
 func TestConfDeprecatedWebRTCICEServersIPv6(t *testing.T) {
 	tmpf := createTempFile(t, []byte(
 		"webrtcICEServers:\n"+
@@ -735,6 +767,15 @@ func TestConfErrors(t *testing.T) {
 			"authInternalUsers:\n" +
 				"- users: test\n",
 			"json: unknown field \"authInternalUsers[0].users\"",
+		},
+		{
+			"invalid auth protocol",
+			"authInternalUsers:\n" +
+				"- user: any\n" +
+				"  permissions:\n" +
+				"  - action: publish\n" +
+				"    protocol: rtmps\n",
+			"invalid auth protocol: 'rtmps'",
 		},
 		{
 			"invalid path name",

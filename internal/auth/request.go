@@ -9,16 +9,16 @@ import (
 )
 
 // Protocol is a protocol.
-type Protocol string
+type Protocol = conf.AuthProtocol
 
 // protocols.
 const (
-	ProtocolRTSP   Protocol = "rtsp"
-	ProtocolRTMP   Protocol = "rtmp"
-	ProtocolHLS    Protocol = "hls"
-	ProtocolWebRTC Protocol = "webrtc"
-	ProtocolSRT    Protocol = "srt"
-	ProtocolMoQ    Protocol = "moq"
+	ProtocolRTSP   = conf.AuthProtocolRTSP
+	ProtocolRTMP   = conf.AuthProtocolRTMP
+	ProtocolHLS    = conf.AuthProtocolHLS
+	ProtocolWebRTC = conf.AuthProtocolWebRTC
+	ProtocolSRT    = conf.AuthProtocolSRT
+	ProtocolMoQ    = conf.AuthProtocolMoQ
 )
 
 // Request is an authentication request.
