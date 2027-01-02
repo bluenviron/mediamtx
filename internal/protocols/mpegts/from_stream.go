@@ -202,6 +202,10 @@ func FromStream(
 					})
 
 			case *format.Opus:
+				if forma.ChannelCount < 1 || forma.ChannelCount > 8 {
+					continue
+				}
+
 				track := &mcmpegts.Track{Codec: &tscodecs.Opus{
 					Desc: &substructs.OpusAudioDescriptor{
 						ChannelConfigCode: uint8(forma.ChannelCount),
@@ -364,7 +368,7 @@ func FromStream(
 					})
 
 			case *format.AC3:
-				track := &mcmpegts.Track{Codec: &tscodecs.AC3{}}
+				track := &mcmpegts.Track{Codec: &tscodecs.AC3{ChannelCount: forma.ChannelCount}}
 
 				addTrack(
 					media,
