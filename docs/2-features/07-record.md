@@ -63,13 +63,15 @@ To upload recordings to a remote location, you can use _MediaMTX_ together with 
 
    ```yml
    pathDefaults:
-     # this is needed to sync segments after a crash.
+     # this is needed to upload segments after a crash.
      # replace myconfig with the name of the rclone config.
-     runOnInit: rclone sync -v ./recordings myconfig:/my-path/recordings
+     runOnInit: rclone copy -v ./recordings myconfig:/my-path/recordings
 
      # this is called when a segment has been finalized.
      # replace myconfig with the name of the rclone config.
-     runOnRecordSegmentComplete: rclone sync -v --min-age=1ms ./recordings myconfig:/my-path/recordings
+     runOnRecordSegmentComplete: rclone copy -v --min-age=1ms ./recordings myconfig:/my-path/recordings
    ```
 
-   If you want to delete local segments after they are uploaded, replace `rclone sync` with `rclone move`.
+   If you want to delete local segments after they are uploaded, replace `rclone copy` with `rclone move`.
+
+   Do not use `rclone sync`, since it deletes remote segments that are no longer present locally, including the ones removed by `recordDeleteAfter`.
