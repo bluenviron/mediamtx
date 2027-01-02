@@ -284,7 +284,7 @@ func (s *session) initialize() {
 	s.chInitialRequest = make(chan initialRequestReq)
 	s.chAddCandidates = make(chan addSessionCandidatesReq)
 
-	s.Log(logger.Info, "created by %s", s.remoteAddr)
+	s.Log(logger.Info, nil, "created by %s", s.remoteAddr)
 
 	s.wg.Add(1)
 
@@ -292,9 +292,9 @@ func (s *session) initialize() {
 }
 
 // Log implements logger.Writer.
-func (s *session) Log(level logger.Level, format string, args ...any) {
+func (s *session) Log(level logger.Level, tags []string, format string, args ...any) {
 	id := hex.EncodeToString(s.uuid[:4])
-	s.parent.Log(level, "[session %v] "+format, append([]any{id}, args...)...)
+	s.parent.Log(level, append([]string{"session " + id}, tags...), format, args...)
 }
 
 func (s *session) Close() {
@@ -310,7 +310,7 @@ func (s *session) run() {
 
 	s.parent.closeSession(s)
 
-	s.Log(logger.Info, "closed: %v", err)
+	s.Log(logger.Info, nil, "closed: %v", err)
 }
 
 func (s *session) runInner() error {
@@ -644,7 +644,7 @@ func (s *session) runRead(errGroupCtx context.Context, errGroup *errgroup.Group,
 	s.pc = pc
 	s.mutex.Unlock()
 
-	s.Log(logger.Info, "is reading from path '%s', %s",
+	s.Log(logger.Info, nil, "is reading from path '%s', %s",
 		res.Path.Name(), defs.FormatsInfo(r.Formats()))
 
 	onUnreadHook := hooks.OnRead(hooks.OnReadParams{

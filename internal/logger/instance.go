@@ -6,24 +6,33 @@ import (
 )
 
 type instance struct {
-	Level        Level
-	Destinations []Destination
-	Structured   bool
-	File         string
-	SysLogPrefix string
-	Stdout       io.Writer
+	Level                  Level
+	Destinations           []Destination
+	Structured             bool
+	StructuredSeparateTags bool
+	File                   string
+	SysLogPrefix           string
+	Stdout                 io.Writer
 
 	dests []destination
 }
 
 func (i *instance) initialize() error {
+	entryFmt := entryFormatPlain
+	if i.Structured {
+		entryFmt = entryFormatStructured
+		if i.StructuredSeparateTags {
+			entryFmt = entryFormatStructuredSeparateTags
+		}
+	}
+
 	for _, destType := range i.Destinations {
 		switch destType {
 		case DestinationStdout:
-			i.dests = append(i.dests, newDestionationStdout(i.Structured, i.Stdout))
+			i.dests = append(i.dests, newDestionationStdout(entryFmt, i.Stdout))
 
 		case DestinationFile:
-			dest, err := newDestinationFile(i.Structured, i.File)
+			dest, err := newDestinationFile(entryFmt, i.File)
 			if err != nil {
 				i.close()
 				return err
@@ -50,12 +59,12 @@ func (i *instance) close() {
 	i.dests = nil
 }
 
-func (i *instance) log(t time.Time, level Level, format string, args ...any) {
+func (i *instance) log(t time.Time, level Level, tags []string, format string, args ...any) {
 	if level < i.Level {
 		return
 	}
 
 	for _, dest := range i.dests {
-		dest.log(t, level, format, args...)
+		dest.log(t, level, tags, format, args...)
 	}
 }

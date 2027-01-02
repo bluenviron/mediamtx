@@ -153,7 +153,7 @@ func (pm *pathManager) initialize() {
 		}
 	}
 
-	pm.Log(logger.Debug, "path manager created")
+	pm.Log(logger.Debug, nil, "path manager created")
 
 	pm.wg.Add(1)
 	go pm.run()
@@ -164,7 +164,7 @@ func (pm *pathManager) initialize() {
 }
 
 func (pm *pathManager) close() {
-	pm.Log(logger.Debug, "path manager is shutting down")
+	pm.Log(logger.Debug, nil, "path manager is shutting down")
 
 	if pm.metrics != nil {
 		pm.metrics.SetPathManager(nil)
@@ -175,8 +175,8 @@ func (pm *pathManager) close() {
 }
 
 // Log implements logger.Writer.
-func (pm *pathManager) Log(level logger.Level, format string, args ...any) {
-	pm.parent.Log(level, format, args...)
+func (pm *pathManager) Log(level logger.Level, tags []string, format string, args ...any) {
+	pm.parent.Log(level, tags, format, args...)
 }
 
 func (pm *pathManager) run() {

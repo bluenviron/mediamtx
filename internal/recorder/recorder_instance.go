@@ -36,8 +36,8 @@ type recorderInstance struct {
 }
 
 // Log implements logger.Writer.
-func (ri *recorderInstance) Log(level logger.Level, format string, args ...any) {
-	ri.parent.Log(level, format, args...)
+func (ri *recorderInstance) Log(level logger.Level, tags []string, format string, args ...any) {
+	ri.parent.Log(level, tags, format, args...)
 }
 
 func (ri *recorderInstance) initialize() {
@@ -89,7 +89,7 @@ func (ri *recorderInstance) run() {
 	if !ri.skip {
 		select {
 		case err := <-ri.reader.Error():
-			ri.Log(logger.Error, err.Error())
+			ri.Log(logger.Error, nil, "%s", err.Error())
 
 		case <-ri.terminate:
 		}

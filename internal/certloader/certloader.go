@@ -124,7 +124,7 @@ func (cl *CertLoader) initializeAuto() (bool, error) {
 		return true, nil
 	}
 
-	cl.Parent.Log(logger.Warn, "certificate %s not found, generating it from scratch", cl.KeyPath)
+	cl.Parent.Log(logger.Warn, nil, "certificate %s not found, generating it from scratch", cl.KeyPath)
 
 	certPEM, keyPEM, err := generateTLSCert()
 	if err != nil {
@@ -133,11 +133,11 @@ func (cl *CertLoader) initializeAuto() (bool, error) {
 
 	keyWriteErr := os.WriteFile(cl.KeyPath, keyPEM, 0o600)
 	if keyWriteErr != nil {
-		cl.Parent.Log(logger.Warn, "failed to save TLS key to %s: %v", cl.KeyPath, keyWriteErr)
+		cl.Parent.Log(logger.Warn, nil, "failed to save TLS key to %s: %v", cl.KeyPath, keyWriteErr)
 	}
 	certWriteErr := os.WriteFile(cl.CertPath, certPEM, 0o600)
 	if certWriteErr != nil {
-		cl.Parent.Log(logger.Warn, "failed to save TLS cert to %s: %v", cl.CertPath, certWriteErr)
+		cl.Parent.Log(logger.Warn, nil, "failed to save TLS cert to %s: %v", cl.CertPath, certWriteErr)
 	}
 
 	cert, _ := tls.X509KeyPair(certPEM, keyPEM)
@@ -180,7 +180,7 @@ func (cl *CertLoader) watch() {
 		case <-cl.certWatcher.Watch():
 			cert, err := tls.LoadX509KeyPair(cl.CertPath, cl.KeyPath)
 			if err != nil {
-				cl.Parent.Log(logger.Error, "certloader failed to load after change to %s: %s", cl.CertPath, err.Error())
+				cl.Parent.Log(logger.Error, nil, "certloader failed to load after change to %s: %s", cl.CertPath, err.Error())
 				continue
 			}
 
@@ -188,12 +188,12 @@ func (cl *CertLoader) watch() {
 			cl.cert = &cert
 			cl.certMu.Unlock()
 
-			cl.Parent.Log(logger.Info, "certificate reloaded after change to %s", cl.CertPath)
+			cl.Parent.Log(logger.Info, nil, "certificate reloaded after change to %s", cl.CertPath)
 
 		case <-cl.keyWatcher.Watch():
 			cert, err := tls.LoadX509KeyPair(cl.CertPath, cl.KeyPath)
 			if err != nil {
-				cl.Parent.Log(logger.Error, "certloader failed to load after change to %s: %s", cl.KeyPath, err.Error())
+				cl.Parent.Log(logger.Error, nil, "certloader failed to load after change to %s: %s", cl.KeyPath, err.Error())
 				continue
 			}
 
@@ -201,7 +201,7 @@ func (cl *CertLoader) watch() {
 			cl.cert = &cert
 			cl.certMu.Unlock()
 
-			cl.Parent.Log(logger.Info, "certificate reloaded after change to %s", cl.KeyPath)
+			cl.Parent.Log(logger.Info, nil, "certificate reloaded after change to %s", cl.KeyPath)
 
 		case <-cl.terminate:
 			return

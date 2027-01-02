@@ -162,7 +162,7 @@ func (ss *SubStream) Initialize() error {
 
 	if ss.Stream.AlwaysAvailable {
 		if ss.Stream.offlineSubStream != nil {
-			ss.Stream.Parent.Log(logger.Info, "stream is online")
+			ss.Stream.Parent.Log(logger.Info, nil, "stream is online")
 
 			// wait for the entire duration of the last sample of the offline sub stream
 			// to minimize errors in clients.

@@ -77,7 +77,7 @@ func (s *session) initialize() {
 
 	s.inboundRTPPacketsLost = &counterdumper.Dumper{
 		OnReport: func(val uint64) {
-			s.Log(logger.Warn, "%d RTP %s lost",
+			s.Log(logger.Warn, nil, "%d RTP %s lost",
 				val,
 				func() string {
 					if val == 1 {
@@ -92,9 +92,9 @@ func (s *session) initialize() {
 	s.inboundRTPPacketsInError = &errordumper.Dumper{
 		OnReport: func(val uint64, last error) {
 			if val == 1 {
-				s.Log(logger.Warn, "decode error: %v", last)
+				s.Log(logger.Warn, nil, "decode error: %v", last)
 			} else {
-				s.Log(logger.Warn, "%d decode errors, last was: %v", val, last)
+				s.Log(logger.Warn, nil, "%d decode errors, last was: %v", val, last)
 			}
 		},
 	}
@@ -102,7 +102,7 @@ func (s *session) initialize() {
 
 	s.outboundRTPPacketsDiscarded = &counterdumper.Dumper{
 		OnReport: func(val uint64) {
-			s.Log(logger.Warn, "reader is too slow, discarding %d %s",
+			s.Log(logger.Warn, nil, "reader is too slow, discarding %d %s",
 				val,
 				func() string {
 					if val == 1 {
@@ -114,7 +114,7 @@ func (s *session) initialize() {
 	}
 	s.outboundRTPPacketsDiscarded.Start()
 
-	s.Log(logger.Info, "created by %v", s.rconn.NetConn().RemoteAddr())
+	s.Log(logger.Info, nil, "created by %v", s.rconn.NetConn().RemoteAddr())
 }
 
 // Close closes a Session.
@@ -129,9 +129,9 @@ func (s *session) remoteAddr() net.Addr {
 }
 
 // Log implements logger.Writer.
-func (s *session) Log(level logger.Level, format string, args ...any) {
+func (s *session) Log(level logger.Level, tags []string, format string, args ...any) {
 	id := hex.EncodeToString(s.uuid[:4])
-	s.parent.Log(level, "[session %s] "+format, append([]any{id}, args...)...)
+	s.parent.Log(level, append([]string{"session " + id}, tags...), format, args...)
 }
 
 // onClose is called by rtspServer.
@@ -174,7 +174,7 @@ func (s *session) onClose(err error) {
 	s.inboundRTPPacketsInError.Stop()
 	s.inboundRTPPacketsLost.Stop()
 
-	s.Log(logger.Info, "destroyed: %v", err)
+	s.Log(logger.Info, nil, "destroyed: %v", err)
 }
 
 // onAnnounce is called by rtspServer.
@@ -358,7 +358,7 @@ func (s *session) onPlay(_ *gortsplib.ServerHandlerOnPlayCtx) (*base.Response, e
 	h := make(base.Header)
 
 	if s.rsession.State() == gortsplib.ServerSessionStatePrePlay {
-		s.Log(logger.Info, "is reading from path '%s', with %s, %s",
+		s.Log(logger.Info, nil, "is reading from path '%s', with %s, %s",
 			s.path.Name(),
 			s.rsession.Transport().Protocol,
 			defs.MediasInfo(s.rsession.Medias()))
@@ -384,7 +384,7 @@ func (s *session) onRecord(_ *gortsplib.ServerHandlerOnRecordCtx) (*base.Respons
 	if s.pathConf.RTSPDemuxMpegts {
 		mpegtsMedia, mpegtsFormat := rtsp.FindSingleMPEGTSFormat(s.rsession.AnnouncedDescription())
 		if mpegtsFormat != nil {
-			s.Log(logger.Info, "MPEG-TS demux mode enabled, starting demuxer...")
+			s.Log(logger.Info, nil, "MPEG-TS demux mode enabled, starting demuxer...")
 
 			onTracks := func(desc *description.Session) (*stream.SubStream, error) {
 				res, err := s.pathManager.AddPublisher(defs.PathAddPublisherReq{
@@ -417,7 +417,7 @@ func (s *session) onRecord(_ *gortsplib.ServerHandlerOnRecordCtx) (*base.Respons
 				DecodeErrors: s.inboundRTPPacketsInError,
 				OnTracks:     onTracks,
 				OnError: func(err error) {
-					s.Log(logger.Error, "demux error: %v", err)
+					s.Log(logger.Error, nil, "demux error: %v", err)
 					s.Close()
 				},
 			}

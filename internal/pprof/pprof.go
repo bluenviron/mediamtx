@@ -78,7 +78,7 @@ func (pp *PPROF) Initialize() error {
 	} else {
 		str += " (TCP/HTTPS)"
 	}
-	pp.Log(logger.Info, str)
+	pp.Log(logger.Info, nil, "%s", str)
 
 	return nil
 }
@@ -90,21 +90,21 @@ func (pp *PPROF) HTTPHandler() http.Handler {
 
 // Close closes PPROF.
 func (pp *PPROF) Close() {
-	pp.Log(logger.Info, "closing")
+	pp.Log(logger.Info, nil, "closing")
 
 	pp.httpServer.Close()
 
-	pp.Log(logger.Debug, "closed")
+	pp.Log(logger.Debug, nil, "closed")
 }
 
 func (pp *PPROF) onListenError(ctx context.Context, err error) {
-	pp.Log(logger.Error, "%s", err)
+	pp.Log(logger.Error, nil, "%s", err)
 	pp.Parent.OnFatalError(ctx, err)
 }
 
 // Log implements logger.Writer.
-func (pp *PPROF) Log(level logger.Level, format string, args ...any) {
-	pp.Parent.Log(level, "[pprof] "+format, args...)
+func (pp *PPROF) Log(level logger.Level, tags []string, format string, args ...any) {
+	pp.Parent.Log(level, append([]string{"pprof"}, tags...), format, args...)
 }
 
 func (pp *PPROF) middlewarePreflightRequests(ctx *gin.Context) {
@@ -146,7 +146,7 @@ func (pp *PPROF) middlewareAuth(ctx *gin.Context) {
 
 		auth.LogAndDelayError(&logger.InlineWriter{
 			Parent: pp,
-			Prefix: fmt.Sprintf("[conn %v]", httpp.RemoteAddr(ctx)),
+			Tag:    "conn " + httpp.RemoteAddr(ctx),
 		}, err)
 
 		pp.writeErrorNoLog(ctx, http.StatusUnauthorized, fmt.Errorf("authentication error"))

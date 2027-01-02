@@ -12,7 +12,7 @@ type ServerParent struct {
 }
 
 // Log implements logger.Writer.
-func (*ServerParent) Log(logger.Level, string, ...any) {
+func (*ServerParent) Log(logger.Level, []string, string, ...any) {
 }
 
 // OnFatalError implements serverParent.

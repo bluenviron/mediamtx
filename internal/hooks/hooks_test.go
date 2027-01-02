@@ -39,7 +39,7 @@ func TestHookCommandExited(t *testing.T) {
 	var mutex sync.Mutex
 	logged := map[string]int{}
 
-	l := test.Logger(func(_ logger.Level, format string, args ...any) {
+	l := test.Logger(func(_ logger.Level, _ []string, format string, args ...any) {
 		mutex.Lock()
 		defer mutex.Unlock()
 		logged[fmt.Sprintf(format, args...)]++

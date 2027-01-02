@@ -205,12 +205,12 @@ func (s *Server) rotateCert() {
 		case <-t.C:
 			cert, err := generateWebTransportCert()
 			if err != nil {
-				s.Parent.Log(logger.Error, "failed to rotate WebTransport certificate: %v", err)
+				s.Parent.Log(logger.Error, nil, "failed to rotate WebTransport certificate: %v", err)
 			} else {
 				s.certMu.Lock()
 				s.cert = cert
 				s.certMu.Unlock()
-				s.Parent.Log(logger.Info, "WebTransport certificate rotated")
+				s.Parent.Log(logger.Info, nil, "WebTransport certificate rotated")
 			}
 			t.Reset(certRotation)
 

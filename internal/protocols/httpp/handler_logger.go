@@ -79,11 +79,11 @@ type handlerLogger struct {
 }
 
 func (h *handlerLogger) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h.log.Log(logger.Debug, "[conn %v] [c->s] %s", r.RemoteAddr, RequestForLog(r))
+	h.log.Log(logger.Debug, []string{"conn " + r.RemoteAddr, "c->s"}, "%s", RequestForLog(r))
 
 	resRecorder := &responseRecorder{w: w}
 
 	h.h.ServeHTTP(resRecorder, r)
 
-	h.log.Log(logger.Debug, "[conn %v] [s->c] %s", r.RemoteAddr, resRecorder.dump())
+	h.log.Log(logger.Debug, []string{"conn " + r.RemoteAddr, "s->c"}, "%s", resRecorder.dump())
 }

@@ -76,7 +76,7 @@ func (c *conn) initialize() {
 	c.uuid = uuid.New()
 	c.created = time.Now()
 
-	c.Log(logger.Info, "opened")
+	c.Log(logger.Info, nil, "opened")
 
 	c.onDisconnectHook = hooks.OnConnect(hooks.OnConnectParams{
 		Logger:              c,
@@ -98,8 +98,8 @@ func (c *conn) initialize() {
 }
 
 // Log implements logger.Writer.
-func (c *conn) Log(level logger.Level, format string, args ...any) {
-	c.parent.Log(level, "[conn %v] "+format, append([]any{c.rconn.NetConn().RemoteAddr()}, args...)...)
+func (c *conn) Log(level logger.Level, tags []string, format string, args ...any) {
+	c.parent.Log(level, append([]string{fmt.Sprintf("conn %v", c.rconn.NetConn().RemoteAddr())}, tags...), format, args...)
 }
 
 // Conn returns the RTSP connection.
@@ -117,19 +117,19 @@ func (c *conn) ip() net.IP {
 
 // onClose is called by rtspServer.
 func (c *conn) onClose(err error) {
-	c.Log(logger.Info, "closed: %v", err)
+	c.Log(logger.Info, nil, "closed: %v", err)
 
 	c.onDisconnectHook()
 }
 
 // onRequest is called by rtspServer.
 func (c *conn) onRequest(req *base.Request) {
-	c.Log(logger.Debug, "[c->s] %s", rtsp.RequestForLog(req))
+	c.Log(logger.Debug, []string{"c->s"}, "%s", rtsp.RequestForLog(req))
 }
 
 // OnResponse is called by rtspServer.
 func (c *conn) OnResponse(res *base.Response) {
-	c.Log(logger.Debug, "[s->c] %v", res)
+	c.Log(logger.Debug, []string{"s->c"}, "%v", res)
 }
 
 // onDescribe is called by rtspServer.

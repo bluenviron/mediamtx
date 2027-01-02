@@ -163,7 +163,7 @@ func (ssf *subStreamFormat) writeUnitInner(u *unit.Unit) error {
 
 					ssf.streamFormat.rtpTimeOffset = rtpTimestamp - uint32(u.PTS)
 
-					ssf.streamFormat.parent.Log(logger.Info,
+					ssf.streamFormat.parent.Log(logger.Info, nil,
 						"RTP packets are too big (%d > %d), remuxing them into smaller ones",
 						packetSize, maxPacketSize)
 					break

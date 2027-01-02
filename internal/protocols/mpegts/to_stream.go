@@ -291,7 +291,7 @@ func ToStream(
 	}
 
 	for _, id := range unsupportedTracks {
-		l.Log(logger.Warn, "skipping track %d (unsupported codec)", id)
+		l.Log(logger.Warn, nil, "skipping track %d (unsupported codec)", id)
 	}
 
 	return medias, nil

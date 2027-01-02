@@ -284,7 +284,7 @@ func (a *API) Initialize() error {
 	} else {
 		str += " (TCP/HTTPS)"
 	}
-	a.Log(logger.Info, str)
+	a.Log(logger.Info, nil, "%s", str)
 
 	return nil
 }
@@ -296,26 +296,26 @@ func (a *API) HTTPHandler() http.Handler {
 
 // Close closes the API.
 func (a *API) Close() {
-	a.Log(logger.Info, "closing")
+	a.Log(logger.Info, nil, "closing")
 
 	a.httpServer.Close()
 
-	a.Log(logger.Debug, "closed")
+	a.Log(logger.Debug, nil, "closed")
 }
 
 func (a *API) onListenError(ctx context.Context, err error) {
-	a.Log(logger.Error, "%s", err)
+	a.Log(logger.Error, nil, "%s", err)
 	a.Parent.OnFatalError(ctx, err)
 }
 
 // Log implements logger.Writer.
-func (a *API) Log(level logger.Level, format string, args ...any) {
-	a.Parent.Log(level, "[API] "+format, args...)
+func (a *API) Log(level logger.Level, tags []string, format string, args ...any) {
+	a.Parent.Log(level, append([]string{"API"}, tags...), format, args...)
 }
 
 func (a *API) writeError(ctx *gin.Context, status int, err error) {
 	// show error in logs
-	a.Log(logger.Error, err.Error())
+	a.Log(logger.Error, nil, "%s", err.Error())
 
 	// add error to response
 	ctx.AbortWithStatusJSON(status, &defs.APIError{
@@ -379,7 +379,7 @@ func (a *API) middlewareAuth(ctx *gin.Context) {
 
 		auth.LogAndDelayError(&logger.InlineWriter{
 			Parent: a,
-			Prefix: fmt.Sprintf("[conn %v]", httpp.RemoteAddr(ctx)),
+			Tag:    "conn " + httpp.RemoteAddr(ctx),
 		}, err)
 
 		a.writeErrorNoLog(ctx, http.StatusUnauthorized, fmt.Errorf("authentication error"))

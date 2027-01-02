@@ -512,7 +512,7 @@ func FromStream(
 	for _, origMedia := range origDesc.Medias {
 		for _, origFormat := range origMedia.Formats {
 			if !slices.Contains(setuppedFormats, origFormat) {
-				r.Parent.Log(logger.Warn, "skipping track %d (%s)", n, formatlabel.FormatToLabel(origFormat))
+				r.Parent.Log(logger.Warn, nil, "skipping track %d (%s)", n, formatlabel.FormatToLabel(origFormat))
 			}
 			n++
 		}

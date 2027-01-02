@@ -70,7 +70,7 @@ func (sf *streamFormat) initialize() error {
 	sf.outFormat = cloneFormatShallow(sf.origFormat)
 
 	if forma, ok := sf.outFormat.(*format.H264); ok && forma.PacketizationMode == 0 {
-		sf.parent.Log(logger.Info, "remuxing in order to change H264 packetization-mode from 0 to 1")
+		sf.parent.Log(logger.Info, nil, "remuxing in order to change H264 packetization-mode from 0 to 1")
 		forma.PacketizationMode = 1
 		sf.forceRemux = true
 	}

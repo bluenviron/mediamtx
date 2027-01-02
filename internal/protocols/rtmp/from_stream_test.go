@@ -893,7 +893,7 @@ func TestFromStreamNoSupportedCodecs(t *testing.T) {
 	}}}
 
 	r := &stream.Reader{
-		Parent: test.Logger(func(logger.Level, string, ...any) {
+		Parent: test.Logger(func(logger.Level, []string, string, ...any) {
 			t.Error("should not happen")
 		}),
 	}
@@ -919,7 +919,7 @@ func TestFromStreamSkipUnsupportedTracks(t *testing.T) {
 	n := 0
 
 	r := &stream.Reader{
-		Parent: test.Logger(func(l logger.Level, format string, args ...any) {
+		Parent: test.Logger(func(l logger.Level, _ []string, format string, args ...any) {
 			require.Equal(t, logger.Warn, l)
 			if n == 0 {
 				require.Equal(t, "skipping track 1 (VP8)", fmt.Sprintf(format, args...))

@@ -84,7 +84,7 @@ func (r *Reader) start() {
 
 	r.outboundFramesDiscarded = &counterdumper.Dumper{
 		OnReport: func(val uint64) {
-			r.Parent.Log(logger.Warn, "reader is too slow, discarding %d %s",
+			r.Parent.Log(logger.Warn, nil, "reader is too slow, discarding %d %s",
 				val,
 				func() string {
 					if val == 1 {

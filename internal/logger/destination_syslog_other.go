@@ -4,7 +4,6 @@ package logger
 
 import (
 	"bytes"
-	"fmt"
 	"log/syslog"
 	"time"
 )
@@ -25,10 +24,10 @@ func newDestinationSyslog(prefix string) (destination, error) {
 	}, nil
 }
 
-func (d *destinationSysLog) log(_ time.Time, level Level, format string, args ...any) {
+func (d *destinationSysLog) log(_ time.Time, level Level, tags []string, format string, args ...any) {
 	d.buf.Reset()
 
-	fmt.Fprintf(&d.buf, format, args...)
+	writePlainMessage(&d.buf, tags, format, args...)
 
 	switch level {
 	case Debug:

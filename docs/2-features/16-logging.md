@@ -50,16 +50,18 @@ Log collectors (like Loki, Logstash, CloudWatch and fluentd) parse logs in a mor
 ```yml
 # When destination is "stdout" or "file", emit logs in structured format (JSONL).
 logStructured: true
+# Place tags in a separate field instead of prefixing the message.
+logStructuredSeparateTags: true
 ```
 
 Obtaining:
 
-```
-{"timestamp":"20XX-YY-ZZT10:45:05.999999999+01:00","level":"INF","message":"[RTSP] listener opened on :8554 (TCP/RTSP), :8000 (UDP/RTP), :8001 (UDP/RTCP)"}
-{"timestamp":"20XX-YY-ZZT10:45:05.999999999+01:00","level":"INF","message":"[RTMP] listener opened on :1935"}
-{"timestamp":"20XX-YY-ZZT10:45:05.999999999+01:00","level":"INF","message":"[HLS] listener opened on :8888"}
-{"timestamp":"20XX-YY-ZZT10:45:05.999999999+01:00","level":"INF","message":"[WebRTC] listener opened on :8889 (TCP/HTTP), :8189 (UDP/ICE)"}
-{"timestamp":"20XX-YY-ZZT10:45:05.999999999+01:00","level":"INF","message":"[SRT] listener opened on :8890 (UDP)"}
+```jsonl
+{"timestamp":"20XX-YY-ZZT10:45:05.999999999+01:00","level":"INF","tags":["RTSP"],"message":"listener opened on :8554 (TCP/RTSP), :8000 (UDP/RTP), :8001 (UDP/RTCP)"}
+{"timestamp":"20XX-YY-ZZT10:45:05.999999999+01:00","level":"INF","tags":["RTMP"],"message":"listener opened on :1935"}
+{"timestamp":"20XX-YY-ZZT10:45:05.999999999+01:00","level":"INF","tags":["HLS"],"message":"listener opened on :8888"}
+{"timestamp":"20XX-YY-ZZT10:45:05.999999999+01:00","level":"INF","tags":["WebRTC"],"message":"listener opened on :8889 (TCP/HTTP), :8189 (UDP/ICE)"}
+{"timestamp":"20XX-YY-ZZT10:45:05.999999999+01:00","level":"INF","tags":["SRT"],"message":"listener opened on :8890 (UDP)"}
 ```
 
 ## Log file rotation

@@ -11,7 +11,7 @@ import (
 
 type nopLogger struct{}
 
-func (nopLogger) Log(logger.Level, string, ...any) {}
+func (nopLogger) Log(logger.Level, []string, string, ...any) {}
 
 func newTestReorderer(maxPendingSubGroups int, maxPendingBytes int) *Reorderer {
 	o := &Orchestrator{Parent: nopLogger{}, maxPendingBytes: maxPendingBytes}

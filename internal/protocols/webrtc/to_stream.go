@@ -170,7 +170,7 @@ func ToStream(
 			case ntpStateInitial:
 				ntp, avail := track.PacketNTP(pkt)
 				if !avail {
-					log.Log(logger.Warn, "received RTP packet without absolute time, skipping it")
+					log.Log(logger.Warn, nil, "received RTP packet without absolute time, skipping it")
 					return time.Time{}, false
 				}
 

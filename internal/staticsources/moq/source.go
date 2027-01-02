@@ -41,8 +41,8 @@ type Source struct {
 }
 
 // Log implements logger.Writer.
-func (s *Source) Log(level logger.Level, format string, args ...any) {
-	s.Parent.Log(level, "[MoQ source] "+format, args...)
+func (s *Source) Log(level logger.Level, tags []string, format string, args ...any) {
+	s.Parent.Log(level, append([]string{"MoQ source"}, tags...), format, args...)
 }
 
 func (s *Source) addInboundBytes(objects subgroup.Objects) {

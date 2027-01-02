@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -158,14 +159,14 @@ func (h *DestHandler) initialize() {
 }
 
 func (h *DestHandler) start(strm *stream.Stream) {
-	h.Log(logger.Debug, "starting")
+	h.Log(logger.Debug, nil, "starting")
 	h.ctx, h.ctxCancel = context.WithCancel(context.Background())
 	h.done = make(chan struct{})
 	go h.run(strm)
 }
 
 func (h *DestHandler) stop() {
-	h.Log(logger.Debug, "stopping")
+	h.Log(logger.Debug, nil, "stopping")
 	h.ctxCancel()
 	<-h.done
 }
@@ -188,10 +189,10 @@ func (h *DestHandler) getPos() int {
 }
 
 // Log implements logger.Writer.
-func (h *DestHandler) Log(level logger.Level, format string, args ...any) {
+func (h *DestHandler) Log(level logger.Level, tags []string, format string, args ...any) {
 	id := hex.EncodeToString(h.uuid[:4])
-	h.Parent.Log(level, "[%s dest %d %s] "+format,
-		append([]any{strings.ToUpper(string(h.protocol)), h.getPos(), id}, args...)...)
+	tag := fmt.Sprintf("%s dest %d %s", strings.ToUpper(string(h.protocol)), h.getPos(), id)
+	h.Parent.Log(level, append([]string{tag}, tags...), format, args...)
 }
 
 func (h *DestHandler) run(strm *stream.Stream) {
@@ -219,7 +220,7 @@ func (h *DestHandler) run(strm *stream.Stream) {
 		h.lastError = err.Error()
 		h.mutex.Unlock()
 
-		h.Log(logger.Error, err.Error())
+		h.Log(logger.Error, nil, "%s", err.Error())
 
 		timer := time.NewTimer(retryPause)
 		select {
@@ -293,7 +294,7 @@ func (h *DestHandler) runOnce(strm *stream.Stream) error {
 		panic("should not happen")
 	}
 
-	h.Log(logger.Info, "forwarding to '%s'", destURLForLog(resolvedDest))
+	h.Log(logger.Info, nil, "forwarding to '%s'", destURLForLog(resolvedDest))
 
 	h.mutex.Lock()
 	h.activeDest = dest

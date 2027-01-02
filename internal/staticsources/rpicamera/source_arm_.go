@@ -44,7 +44,7 @@ type secondaryReader struct {
 	ctxCancel func()
 }
 
-func (r *secondaryReader) Log(level logger.Level, format string, args ...interface{}) {
+func (r *secondaryReader) Log(level logger.Level, _ []string, format string, args ...interface{}) {
 }
 
 // Close implements reader.
@@ -173,7 +173,7 @@ func (s *Source) runPrimary(params defs.StaticSourceRunParams) error {
 
 		pkts, err2 := encode(au)
 		if err2 != nil {
-			s.Log(logger.Error, err2.Error())
+			s.Log(logger.Error, nil, "%s", err2.Error())
 			return
 		}
 
@@ -233,7 +233,7 @@ func (s *Source) runPrimary(params defs.StaticSourceRunParams) error {
 
 			pkts, err2 := encodeSecondary(au)
 			if err2 != nil {
-				s.Log(logger.Error, err2.Error())
+				s.Log(logger.Error, nil, "%s", err2.Error())
 				return
 			}
 

@@ -44,8 +44,8 @@ func (c *Cleaner) Close() {
 }
 
 // Log implements logger.Writer.
-func (c *Cleaner) Log(level logger.Level, format string, args ...any) {
-	c.Parent.Log(level, "[record cleaner]"+format, args...)
+func (c *Cleaner) Log(level logger.Level, tags []string, format string, args ...any) {
+	c.Parent.Log(level, append([]string{"record cleaner"}, tags...), format, args...)
 }
 
 // ReloadPathConfs is called by core.Core.
@@ -133,7 +133,7 @@ func (c *Cleaner) deleteExpiredSegments(now time.Time, pathName string, pathConf
 	}
 
 	for _, seg := range segments {
-		c.Log(logger.Debug, "removing %s", seg.Fpath)
+		c.Log(logger.Debug, nil, "removing %s", seg.Fpath)
 		os.Remove(seg.Fpath)
 	}
 

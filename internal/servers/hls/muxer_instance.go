@@ -72,7 +72,7 @@ type muxerInstance struct {
 }
 
 func (mi *muxerInstance) initialize() error {
-	mi.Log(logger.Debug, "instance created")
+	mi.Log(logger.Debug, nil, "instance created")
 
 	var muxerDirectory string
 
@@ -97,7 +97,7 @@ func (mi *muxerInstance) initialize() error {
 		SegmentMaxSize:     uint64(mi.segmentMaxSize),
 		Directory:          muxerDirectory,
 		OnEncodeError: func(err error) {
-			mi.Log(logger.Warn, err.Error())
+			mi.Log(logger.Warn, nil, "%s", err.Error())
 		},
 	}
 
@@ -120,7 +120,7 @@ func (mi *muxerInstance) initialize() error {
 		return err
 	}
 
-	mi.Log(logger.Info, "is converting into HLS, %s",
+	mi.Log(logger.Info, nil, "is converting into HLS, %s",
 		defs.FormatsInfo(mi.reader.Formats()))
 
 	mi.stream.AddReader(mi.reader)
@@ -134,8 +134,8 @@ func (mi *muxerInstance) initialize() error {
 }
 
 // Log implements logger.Writer.
-func (mi *muxerInstance) Log(level logger.Level, format string, args ...any) {
-	mi.parent.Log(level, format, args...)
+func (mi *muxerInstance) Log(level logger.Level, tags []string, format string, args ...any) {
+	mi.parent.Log(level, tags, format, args...)
 }
 
 func (mi *muxerInstance) close() {
@@ -157,7 +157,7 @@ func (mi *muxerInstance) run() {
 		os.Remove(mi.hmuxer.Directory)
 	}
 
-	mi.Log(logger.Debug, "instance destroyed: %v", err)
+	mi.Log(logger.Debug, nil, "instance destroyed: %v", err)
 
 	mi.parent.closeInstance(mi, err)
 }

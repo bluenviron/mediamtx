@@ -39,8 +39,8 @@ type Dest struct {
 }
 
 // Log implements logger.Writer.
-func (d *Dest) Log(level logger.Level, format string, args ...any) {
-	d.Parent.Log(level, format, args...)
+func (d *Dest) Log(level logger.Level, tags []string, format string, args ...any) {
+	d.Parent.Log(level, tags, format, args...)
 }
 
 // Info returns runtime information.

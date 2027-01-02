@@ -24,7 +24,7 @@ import (
 
 type testLogger struct{}
 
-func (testLogger) Log(logger.Level, string, ...any) {}
+func (testLogger) Log(logger.Level, []string, string, ...any) {}
 
 type testSource struct {
 	cb gortsplib.OnPacketRTPFunc

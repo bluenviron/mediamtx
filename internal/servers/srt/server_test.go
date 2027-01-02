@@ -37,10 +37,10 @@ type logRecorder struct {
 	logs  bytes.Buffer
 }
 
-func (l *logRecorder) Log(_ logger.Level, format string, args ...any) {
+func (l *logRecorder) Log(_ logger.Level, tags []string, format string, args ...any) {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
-	fmt.Fprintf(&l.logs, format+"\n", args...)
+	fmt.Fprintf(&l.logs, "%v %s\n", tags, fmt.Sprintf(format, args...))
 }
 
 func (l *logRecorder) String() string {

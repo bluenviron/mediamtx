@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -244,26 +245,31 @@ func (p *serverDummyPath) ExternalCmdEnv() externalcmd.Environment       { retur
 func (p *serverDummyPath) RemovePublisher(_ defs.PathRemovePublisherReq) {}
 func (p *serverDummyPath) RemoveReader(_ defs.PathRemoveReaderReq)       {}
 
-type logRecorder struct {
-	mutex sync.Mutex
-	logs  []string
+type logEntry struct {
+	tags    []string
+	message string
 }
 
-func (l *logRecorder) Log(_ logger.Level, format string, args ...any) {
+type logRecorder struct {
+	mutex sync.Mutex
+	logs  []logEntry
+}
+
+func (l *logRecorder) Log(_ logger.Level, tags []string, format string, args ...any) {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
-	l.logs = append(l.logs, fmt.Sprintf(format, args...))
+	l.logs = append(l.logs, logEntry{tags: tags, message: fmt.Sprintf(format, args...)})
 }
 
 func (l *logRecorder) OnFatalError(context.Context, error) {
 }
 
-func (l *logRecorder) contains(substr string) bool {
+func (l *logRecorder) contains(tag string, substr string) bool {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
 
 	for _, entry := range l.logs {
-		if strings.Contains(entry, substr) {
+		if (tag == "" || slices.Contains(entry.tags, tag)) && strings.Contains(entry.message, substr) {
 			return true
 		}
 	}
@@ -395,7 +401,7 @@ func TestServerPublishExpiration(t *testing.T) {
 	require.NoError(t, client.Initialize(ctx))
 	defer client.Close()
 
-	require.True(t, logs.contains("[s->c] SETUP path= authority="))
+	require.True(t, logs.contains("s->c", "SETUP path= authority="))
 
 	cat, err := json.Marshal(catalog.Catalog{Version: catalog.Version, Tracks: []catalog.Track{{
 		Name:      "0",
@@ -406,14 +412,14 @@ func TestServerPublishExpiration(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, client.WriteSubGroup(ctx, 0, 0, nil, cat))
 	require.NoError(t, client.Publish(ctx, "catalog", 0, nil))
-	require.True(t, logs.contains("[s->c] REQUEST_OK"))
+	require.True(t, logs.contains("s->c", "REQUEST_OK"))
 
 	require.Eventually(t, func() bool {
 		list, listErr := s.APISessionsList()
 		return listErr == nil && len(list.Items) == 1 && list.Items[0].State == defs.APIMoQSessionStatePublish
 	}, time.Second, 10*time.Millisecond)
 	require.Eventually(t, func() bool {
-		return logs.contains("closed: session expired")
+		return logs.contains("", "closed: session expired")
 	}, 5*time.Second, 20*time.Millisecond)
 }
 
@@ -1797,7 +1803,7 @@ func TestServerDraft23CatalogSubGroupRoutingErrors(t *testing.T) {
 			require.NoError(t, publisher.WriteSubGroup(ctx, ca.alias, 1, nil, encodedCatalog))
 
 			require.Eventually(t, func() bool {
-				return logs.contains("closed: " + ca.wantErr)
+				return logs.contains("", "closed: "+ca.wantErr)
 			}, 8*time.Second, 10*time.Millisecond)
 		})
 	}

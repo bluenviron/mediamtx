@@ -422,10 +422,10 @@ func (co *PeerConnection) Start() error {
 		close(co.stateChanged)
 		co.stateChanged = make(chan struct{})
 
-		co.Log.Log(logger.Debug, "peer connection state: "+state.String())
+		co.Log.Log(logger.Debug, nil, "peer connection state: "+state.String())
 
 		if state == webrtc.PeerConnectionStateConnected {
-			co.Log.Log(logger.Info, "peer connection established, local candidate: %v, remote candidate: %v",
+			co.Log.Log(logger.Info, nil, "peer connection established, local candidate: %v, remote candidate: %v",
 				co.LocalCandidate(), co.RemoteCandidate())
 		}
 	})
@@ -551,7 +551,7 @@ func (co *PeerConnection) addAdditionalCandidates(firstMedia *sdp.MediaDescripti
 				// networks without DNS, or with split-horizon / overlay DNS
 				// names that only resolve on the client. Skip it instead of
 				// failing the entire session, so the other entries still work.
-				co.Log.Log(logger.Warn, "cannot resolve additional host %q, skipping it: %v", host, err)
+				co.Log.Log(logger.Warn, nil, "cannot resolve additional host %q, skipping it: %v", host, err)
 				continue
 			}
 

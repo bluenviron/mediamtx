@@ -906,7 +906,7 @@ func (f *formatFMP4) initialize() bool {
 	}
 
 	if len(f.tracks) == 0 {
-		f.ri.Log(logger.Warn, "no supported tracks found, skipping recording")
+		f.ri.Log(logger.Warn, nil, "no supported tracks found, skipping recording")
 		return false
 	}
 
@@ -916,20 +916,20 @@ func (f *formatFMP4) initialize() bool {
 	for _, medi := range f.ri.stream.OrigDesc.Medias {
 		for _, forma := range medi.Formats {
 			if !slices.Contains(setuppedFormats, forma) {
-				f.ri.Log(logger.Warn, "skipping track %d (%s)", n, formatlabel.FormatToLabel(forma))
+				f.ri.Log(logger.Warn, nil, "skipping track %d (%s)", n, formatlabel.FormatToLabel(forma))
 			}
 			n++
 		}
 	}
 
-	f.ri.Log(logger.Info, "recording %s",
+	f.ri.Log(logger.Info, nil, "recording %s",
 		defs.FormatsInfo(setuppedFormats))
 
 	return true
 }
 
 func (f *formatFMP4) updateCodecParams() {
-	f.ri.Log(logger.Debug, "codec parameters have changed")
+	f.ri.Log(logger.Debug, nil, "codec parameters have changed")
 }
 
 func (f *formatFMP4) close() {

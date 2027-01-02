@@ -72,6 +72,8 @@ func createTempFile(t *testing.T, byts []byte) string {
 func TestConfFromFile(t *testing.T) {
 	t.Run("explicit path config", func(t *testing.T) {
 		tmpf := createTempFile(t, []byte("logLevel: debug\n"+
+			"logStructured: true\n"+
+			"logStructuredSeparateTags: true\n"+
 			"paths:\n"+
 			"  cam1:\n"+
 			"    runOnDemandStartTimeout: 5s\n"))
@@ -81,6 +83,8 @@ func TestConfFromFile(t *testing.T) {
 		require.Equal(t, tmpf, confPath)
 
 		require.Equal(t, conf.LogLevel(logger.Debug), cfg.LogLevel)
+		require.True(t, cfg.LogStructured)
+		require.True(t, cfg.LogStructuredSeparateTags)
 
 		pa, ok := cfg.Paths["cam1"]
 		require.Equal(t, true, ok)
@@ -133,8 +137,9 @@ func TestConfFromFile(t *testing.T) {
 	t.Run("empty file", func(t *testing.T) {
 		tmpf := createTempFile(t, []byte(``))
 
-		_, _, err := conf.Load(tmpf, nil, nil)
+		cfg, _, err := conf.Load(tmpf, nil, nil)
 		require.NoError(t, err)
+		require.False(t, cfg.LogStructuredSeparateTags)
 	})
 
 	t.Run("paths key without entries", func(t *testing.T) {

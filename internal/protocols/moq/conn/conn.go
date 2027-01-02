@@ -17,9 +17,9 @@ func readControlMessage(conn *Conn, r io.Reader) (controlmessage.Message, error)
 	msg, err := controlmessage.Read(r, conn.Version)
 	if err == nil {
 		if conn.Server {
-			conn.Log.Log(logger.Debug, "[c->s] %s", msg)
+			conn.Log.Log(logger.Debug, []string{"c->s"}, "%s", msg)
 		} else {
-			conn.Log.Log(logger.Debug, "[s->c] %s", msg)
+			conn.Log.Log(logger.Debug, []string{"s->c"}, "%s", msg)
 		}
 	}
 	return msg, err
@@ -27,9 +27,9 @@ func readControlMessage(conn *Conn, r io.Reader) (controlmessage.Message, error)
 
 func writeControlMessage(conn *Conn, w io.Writer, msg controlmessage.Message) error {
 	if conn.Server {
-		conn.Log.Log(logger.Debug, "[s->c] %s", msg)
+		conn.Log.Log(logger.Debug, []string{"s->c"}, "%s", msg)
 	} else {
-		conn.Log.Log(logger.Debug, "[c->s] %s", msg)
+		conn.Log.Log(logger.Debug, []string{"c->s"}, "%s", msg)
 	}
 	buf, err := msg.Marshal(conn.Version)
 	if err != nil {

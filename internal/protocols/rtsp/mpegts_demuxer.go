@@ -77,7 +77,7 @@ func (d *MPEGTSDemuxer) Initialize() error {
 		for _, data := range tsData {
 			_, writeErr := pw.Write(data)
 			if writeErr != nil {
-				d.Log.Log(logger.Warn, "demuxer pipe write error: %v", writeErr)
+				d.Log.Log(logger.Warn, nil, "demuxer pipe write error: %v", writeErr)
 				return
 			}
 		}
@@ -122,7 +122,7 @@ func (d *MPEGTSDemuxer) run(pr *io.PipeReader) {
 	_ = pr.Close()
 
 	if err != nil && !errors.Is(err, io.EOF) {
-		d.Log.Log(logger.Error, "MPEG-TS demuxer error: %v", err)
+		d.Log.Log(logger.Error, nil, "MPEG-TS demuxer error: %v", err)
 		if d.OnError != nil {
 			d.OnError(err)
 		}

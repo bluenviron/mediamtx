@@ -185,7 +185,7 @@ func (s *Server) Initialize() error {
 		return err
 	}
 
-	s.Log(logger.Info,
+	s.Log(logger.Info, nil,
 		"started with listeners on %s (TCP/HTTP2), %s (UDP/HTTP3), %s (UDP/QUIC)",
 		s.HTTP2Address,
 		s.HTTP3Address,
@@ -215,13 +215,13 @@ func (s *Server) HTTP3Handler(listener *httpp3.Server) http.Handler {
 }
 
 // Log implements logger.Writer.
-func (s *Server) Log(level logger.Level, format string, args ...any) {
-	s.Parent.Log(level, "[MoQ] "+format, args...)
+func (s *Server) Log(level logger.Level, tags []string, format string, args ...any) {
+	s.Parent.Log(level, append([]string{"MoQ"}, tags...), format, args...)
 }
 
 // Close closes the server.
 func (s *Server) Close() {
-	s.Log(logger.Info, "closing")
+	s.Log(logger.Info, nil, "closing")
 
 	if !interfaceIsEmpty(s.Metrics) {
 		s.Metrics.SetMoQServer(nil)
@@ -230,7 +230,7 @@ func (s *Server) Close() {
 	s.ctxCancel()
 	<-s.done
 
-	s.Log(logger.Debug, "closed")
+	s.Log(logger.Debug, nil, "closed")
 }
 
 func (s *Server) run() {
@@ -242,7 +242,7 @@ outer:
 	for {
 		select {
 		case err := <-s.chListenError:
-			s.Log(logger.Error, "%s", err)
+			s.Log(logger.Error, nil, "%s", err)
 			s.Parent.OnFatalError(s.ctx, err)
 			break outer
 

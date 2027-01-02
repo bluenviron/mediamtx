@@ -201,7 +201,7 @@ func (s *Server) Initialize() error {
 	} else {
 		str += " (TCP/RTMP)"
 	}
-	s.Log(logger.Info, str)
+	s.Log(logger.Info, nil, "%s", str)
 
 	l := &listener{
 		ln:     s.ln,
@@ -225,19 +225,19 @@ func (s *Server) Initialize() error {
 }
 
 // Log implements logger.Writer.
-func (s *Server) Log(level logger.Level, format string, args ...any) {
+func (s *Server) Log(level logger.Level, tags []string, format string, args ...any) {
 	label := func() string {
 		if s.Encryption {
 			return "RTMPS"
 		}
 		return "RTMP"
 	}()
-	s.Parent.Log(level, "[%s] "+format, append([]any{label}, args...)...)
+	s.Parent.Log(level, append([]string{label}, tags...), format, args...)
 }
 
 // Close closes the server.
 func (s *Server) Close() {
-	s.Log(logger.Info, "closing")
+	s.Log(logger.Info, nil, "closing")
 
 	if !interfaceIsEmpty(s.Metrics) {
 		if s.Encryption {
@@ -254,7 +254,7 @@ func (s *Server) Close() {
 		s.loader.Close()
 	}
 
-	s.Log(logger.Debug, "closed")
+	s.Log(logger.Debug, nil, "closed")
 }
 
 func (s *Server) run() {
@@ -264,7 +264,7 @@ outer:
 	for {
 		select {
 		case err := <-s.chListenError:
-			s.Log(logger.Error, "%s", err)
+			s.Log(logger.Error, nil, "%s", err)
 			s.Parent.OnFatalError(s.ctx, err)
 			break outer
 

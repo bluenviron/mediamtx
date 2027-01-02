@@ -12,6 +12,8 @@ logLevel: info
 logDestinations: [stdout]
 # When destination is "stdout" or "file", emit logs in structured format (JSONL).
 logStructured: false
+# When using structured logs, place tags in a separate field instead of prefixing the message.
+logStructuredSeparateTags: false
 # When "file" is in logDestinations, this is the file which will receive logs.
 logFile: mediamtx.log
 # When "syslog" is in logDestinations, use prefix for logs.

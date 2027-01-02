@@ -358,9 +358,9 @@ func (s *Stream) Initialize() error {
 	s.inboundFramesInError = &errordumper.Dumper{
 		OnReport: func(val uint64, last error) {
 			if val == 1 {
-				s.Parent.Log(logger.Warn, "processing error: %v", last)
+				s.Parent.Log(logger.Warn, nil, "processing error: %v", last)
 			} else {
-				s.Parent.Log(logger.Warn, "%d processing errors, last was: %v", val, last)
+				s.Parent.Log(logger.Warn, nil, "%d processing errors, last was: %v", val, last)
 			}
 		},
 	}
@@ -435,7 +435,7 @@ func (s *Stream) StartOfflineSubStream() error {
 	}
 
 	if s.offlineSubStream != nil {
-		s.Parent.Log(logger.Info, "stream is offline")
+		s.Parent.Log(logger.Info, nil, "stream is offline")
 	}
 
 	s.offlineSubStream = oss
@@ -595,7 +595,7 @@ func (s *Stream) writeRTSP(outMedia *description.Media, pkts []*rtp.Packet, ntp 
 		for _, pkt := range pkts {
 			err := s.rtspStream.WritePacketRTPWithNTP(outMedia, pkt, ntp)
 			if err != nil {
-				s.Parent.Log(logger.Error, "error writing packet to RTSP stream: %v", err)
+				s.Parent.Log(logger.Error, nil, "error writing packet to RTSP stream: %v", err)
 			}
 		}
 	}
@@ -604,7 +604,7 @@ func (s *Stream) writeRTSP(outMedia *description.Media, pkts []*rtp.Packet, ntp 
 		for _, pkt := range pkts {
 			err := s.rtspsStream.WritePacketRTPWithNTP(outMedia, pkt, ntp)
 			if err != nil {
-				s.Parent.Log(logger.Error, "error writing packet to RTSPS stream: %v", err)
+				s.Parent.Log(logger.Error, nil, "error writing packet to RTSPS stream: %v", err)
 			}
 		}
 	}

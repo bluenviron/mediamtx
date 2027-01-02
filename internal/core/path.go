@@ -208,7 +208,7 @@ func (pa *path) initialize() {
 	}
 	pa.forwardManager.Initialize()
 
-	pa.Log(logger.Debug, "created")
+	pa.Log(logger.Debug, nil, "created")
 
 	pa.wg.Add(1)
 	go pa.run()
@@ -223,8 +223,8 @@ func (pa *path) wait() {
 }
 
 // Log implements logger.Writer.
-func (pa *path) Log(level logger.Level, format string, args ...any) {
-	pa.parent.Log(level, "[path "+pa.name+"] "+format, args...)
+func (pa *path) Log(level logger.Level, tags []string, format string, args ...any) {
+	pa.parent.Log(level, append([]string{"path " + pa.name}, tags...), format, args...)
 }
 
 func (pa *path) Name() string {
@@ -323,7 +323,7 @@ func (pa *path) run() {
 		pa.setNotAvailable()
 	}
 
-	pa.Log(logger.Debug, "destroyed: %v", err)
+	pa.Log(logger.Debug, nil, "destroyed: %v", err)
 }
 
 func (pa *path) runInner() error {
@@ -613,7 +613,7 @@ func (pa *path) doAddPublisher(req defs.PathAddPublisherReq) {
 			return
 		}
 
-		pa.Log(logger.Info, "closing existing publisher")
+		pa.Log(logger.Info, nil, "closing existing publisher")
 		pa.source.(defs.Publisher).Close()
 		pa.executeRemovePublisher()
 	}
@@ -643,7 +643,7 @@ func (pa *path) doAddPublisher(req defs.PathAddPublisherReq) {
 
 	pa.source = req.Author
 
-	req.Author.Log(logger.Info, "is publishing to path '%s'",
+	req.Author.Log(logger.Info, nil, "is publishing to path '%s'",
 		pa.name)
 
 	if pa.conf.AlwaysAvailable {
@@ -1008,9 +1008,9 @@ func (pa *path) setAvailable(
 	}
 
 	if pa.conf.AlwaysAvailable {
-		pa.Log(logger.Info, "stream is available, %s", defs.MediasInfo(pa.stream.OrigDesc.Medias))
+		pa.Log(logger.Info, nil, "stream is available, %s", defs.MediasInfo(pa.stream.OrigDesc.Medias))
 	} else {
-		pa.Log(logger.Info, "stream is available and online, %s", defs.MediasInfo(pa.stream.OrigDesc.Medias))
+		pa.Log(logger.Info, nil, "stream is available and online, %s", defs.MediasInfo(pa.stream.OrigDesc.Medias))
 	}
 
 	pa.parent.setPathAvailable(pa)
