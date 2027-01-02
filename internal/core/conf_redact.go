@@ -67,6 +67,8 @@ func redactURL(s string) string {
 func redactForwardDest(dest conf.ForwardDest) conf.ForwardDest {
 	dest.Dest = redactURL(dest.Dest)
 	dest.WHIPBearerToken = redactSecretString(dest.WHIPBearerToken)
+	dest.ASCURL = redactURL(dest.ASCURL)
+	dest.ASCKey = redactSecretString(dest.ASCKey)
 	return dest
 }
 
@@ -192,6 +194,8 @@ func restoreRedactedPathValues(values any, old *conf.Path) {
 			}
 			dests[i].Dest = restoreURL(dests[i].Dest, old.Forward[i].Dest)
 			dests[i].WHIPBearerToken = restoreSecret(dests[i].WHIPBearerToken, old.Forward[i].WHIPBearerToken)
+			dests[i].ASCURL = restoreURL(dests[i].ASCURL, old.Forward[i].ASCURL)
+			dests[i].ASCKey = restoreSecret(dests[i].ASCKey, old.Forward[i].ASCKey)
 		}
 	}
 }

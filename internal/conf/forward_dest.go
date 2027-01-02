@@ -11,15 +11,50 @@ type ForwardDest struct {
 	DestFingerprint string       `json:"destFingerprint"`
 	MoQTransport    MoQTransport `json:"moqTransport"`
 	WHIPBearerToken string       `json:"whipBearerToken"`
+	ASCURL          string       `json:"ascURL"`
+	ASCKey          string       `json:"ascKey"`
 }
 
 func (p *ForwardDest) validate() error {
-	if p.Dest == "" {
-		return fmt.Errorf("destination is empty")
-	}
-
 	if err := checkNotRedacted(p.WHIPBearerToken); err != nil {
 		return fmt.Errorf("'whipBearerToken' %w", err)
+	}
+
+	if err := checkNotRedacted(p.ASCKey); err != nil {
+		return fmt.Errorf("'ascKey' %w", err)
+	}
+
+	if err := checkURLNotRedacted(p.ASCURL); err != nil {
+		return fmt.Errorf("'ascURL' %w", err)
+	}
+
+	if p.ASCURL != "" {
+		if p.Dest != "" {
+			return fmt.Errorf("'dest' and 'ascURL' cannot be set together")
+		}
+
+		ascURL := strings.ReplaceAll(p.ASCURL, "$MTX_PATH", "path")
+		ascURL = replaceURLPlaceholders(ascURL)
+
+		if !strings.HasPrefix(p.ASCURL, "http://") &&
+			!strings.HasPrefix(p.ASCURL, "https://") {
+			return fmt.Errorf("unsupported scheme in ascURL")
+		}
+
+		_, err := validateURL(ascURL)
+		if err != nil {
+			return fmt.Errorf("'ascURL': %w", err)
+		}
+
+		return nil
+	}
+
+	if p.ASCKey != "" {
+		return fmt.Errorf("'ascKey' requires 'ascURL'")
+	}
+
+	if p.Dest == "" {
+		return fmt.Errorf("destination is empty")
 	}
 
 	if err := checkURLNotRedacted(p.Dest); err != nil {

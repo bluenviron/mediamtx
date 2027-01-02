@@ -362,6 +362,13 @@ type Conf struct {
 	PlaybackAllowOrigins   []string   `json:"playbackAllowOrigins"`
 	PlaybackTrustedProxies IPNetworks `json:"playbackTrustedProxies"`
 
+	ASC               bool       `json:"asc"`
+	ASCAddress        string     `json:"ascAddress"`
+	ASCEncryption     bool       `json:"ascEncryption"`
+	ASCServerKey      string     `json:"ascServerKey"`
+	ASCServerCert     string     `json:"ascServerCert"`
+	ASCTrustedProxies IPNetworks `json:"ascTrustedProxies"`
+
 	// RTSP server
 	RTSP                  bool             `json:"rtsp"`
 	RTSPDisable           *bool            `json:"rtspDisable,omitempty" deprecated:"true"`
@@ -527,6 +534,10 @@ func (conf *Conf) setDefaults() {
 	conf.PlaybackServerKey = "server.key"
 	conf.PlaybackServerCert = "server.crt"
 	conf.PlaybackAllowOrigins = []string{"*"}
+
+	conf.ASCAddress = ":9995"
+	conf.ASCServerKey = "server.key"
+	conf.ASCServerCert = "server.crt"
 
 	// RTSP server
 	conf.RTSP = true
@@ -914,6 +925,15 @@ func (conf *Conf) validate(l logger.Writer) error {
 	if conf.Playback {
 		if conf.PlaybackAddress == "" {
 			return fmt.Errorf("'playbackAddress' must be set when playback is enabled")
+		}
+	}
+
+	if conf.ASC {
+		if conf.ASCAddress == "" {
+			return fmt.Errorf("'ascAddress' must be set when asc is enabled")
+		}
+		if !conf.RTMP {
+			return fmt.Errorf("'rtmp' must be enabled when asc is enabled")
 		}
 	}
 

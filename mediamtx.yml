@@ -264,6 +264,22 @@ playbackAllowOrigins: ["*"]
 playbackTrustedProxies: []
 
 ###############################################
+# Global settings -> ASC server
+
+# Enable the Automatic Stream Configuration (ASC) proxy server (e.g. Twitch Enhanced Broadcasting, Amazon IVS).
+asc: false
+# Address of the TCP/HTTP listener.
+ascAddress: :9995
+# Enable HTTPS.
+ascEncryption: false
+# Path to the server key. This is needed only when encryption is yes.
+ascServerKey: server.key
+# Path to the server certificate.
+ascServerCert: server.crt
+# IPs or CIDRs of proxies placed before the HTTP server.
+ascTrustedProxies: []
+
+###############################################
 # Global settings -> RTSP server
 
 # Enable the RTSP server, which allows to publish and read streams with the RTSP protocol.
@@ -605,6 +621,10 @@ pathDefaults:
     #   moqTransport: quic
     #   # Token to insert in the Authorization: Bearer header when using WHIP.
     #   whipBearerToken: ""
+    #   # Automatic Stream Configuration (ASC) endpoint URL (e.g. Twitch Enhanced Broadcasting, Amazon IVS).
+    #   ascURL: ""
+    #   # Optional stream key override for ascURL (if empty, uses the key sent by the client).
+    #   ascKey: ""
 
   ###############################################
   # Default path settings -> Record
