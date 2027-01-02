@@ -14,6 +14,7 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/flac"
+	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 
 	"github.com/bluenviron/mediamtx/internal/formatlabel"
@@ -45,6 +46,25 @@ func findFormatAndIndexes(d *description.Session, forma any) (*description.Media
 		}
 	}
 	return nil, -1, -1
+}
+
+func h264HasVideoSlice(payload unit.PayloadH264) bool {
+	for _, nalu := range payload {
+		if len(nalu) == 0 {
+			continue
+		}
+
+		switch h264.NALUType(nalu[0] & 0x1F) {
+		case h264.NALUTypeNonIDR,
+			h264.NALUTypeDataPartitionA,
+			h264.NALUTypeDataPartitionB,
+			h264.NALUTypeDataPartitionC,
+			h264.NALUTypeIDR:
+			return true
+		}
+	}
+
+	return false
 }
 
 func setupVideoTrack(
@@ -188,6 +208,10 @@ func setupVideoTrack(
 			track,
 			func(u *unit.Unit) error {
 				if u.NilPayload() {
+					return nil
+				}
+
+				if !h264HasVideoSlice(u.Payload.(unit.PayloadH264)) {
 					return nil
 				}
 
