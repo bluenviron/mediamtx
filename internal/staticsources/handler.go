@@ -37,7 +37,8 @@ func emptyTimer() *time.Timer {
 	return t
 }
 
-func resolveSource(s string, matches []string, query string) string {
+// ResolveSource replaces the variables of a source.
+func ResolveSource(s string, matches []string, query string) string {
 	for i := len(matches) - 1; i >= 1; i-- {
 		s = strings.ReplaceAll(s, "$G"+strconv.FormatInt(int64(i), 10), matches[i])
 	}
@@ -262,7 +263,7 @@ func (s *Handler) run() {
 	runReloadConf := make(chan *conf.Path)
 
 	recreate := func() {
-		resolvedSource := resolveSource(s.Conf.Source, s.Matches, s.query)
+		resolvedSource := ResolveSource(s.Conf.Source, s.Matches, s.query)
 
 		s.mutex.Lock()
 		s.state = defs.APIStaticSourceStateRunning

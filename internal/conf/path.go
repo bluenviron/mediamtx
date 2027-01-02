@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -69,7 +70,8 @@ func checkSRTPassphrase(passphrase string) error {
 	return nil
 }
 
-func checkRedirect(target string) error {
+// CheckRedirect checks whether the redirect target is valid.
+func CheckRedirect(target string) error {
 	if strings.HasPrefix(target, "/") {
 		return IsValidPathName(target[1:])
 	}
@@ -637,7 +639,7 @@ func (pconf *Path) validateShared(conf *Conf) error {
 	}
 
 	if pconf.Fallback != nil {
-		if err := checkRedirect(*pconf.Fallback); err != nil {
+		if err := CheckRedirect(*pconf.Fallback); err != nil {
 			return fmt.Errorf("'fallback': %w", err)
 		}
 	}
@@ -727,7 +729,10 @@ func (pconf *Path) validateShared(conf *Conf) error {
 	// Redirect source
 
 	if pconf.SourceRedirect != "" {
-		if err := checkRedirect(pconf.SourceRedirect); err != nil {
+		// fill variables with a value that is valid as a path, a host and a port
+		target := strings.ReplaceAll(pconf.SourceRedirect, "$MTX_QUERY", "10")
+		target = reSourcePlaceholder.ReplaceAllString(target, "10")
+		if err := CheckRedirect(target); err != nil {
 			return fmt.Errorf("'sourceRedirect': %w", err)
 		}
 	}
@@ -1157,6 +1162,17 @@ func (pconf *Path) validate(
 	case pconf.Source == "redirect":
 		if pconf.SourceRedirect == "" {
 			return fmt.Errorf("source redirect must be filled")
+		}
+
+		// check again, with the groups of the regular expression only
+		target := strings.ReplaceAll(pconf.SourceRedirect, "$MTX_QUERY", "10")
+		if pconf.Regexp != nil {
+			for i := pconf.Regexp.NumSubexp(); i >= 1; i-- {
+				target = strings.ReplaceAll(target, "$G"+strconv.Itoa(i), "10")
+			}
+		}
+		if err := CheckRedirect(target); err != nil {
+			return fmt.Errorf("'sourceRedirect': %w", err)
 		}
 
 	case pconf.Source == "rpiCamera":
