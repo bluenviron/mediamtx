@@ -60,14 +60,14 @@ func (w *muxerMP4) writeSample(
 
 	if len(w.curTrack.Samples) == 0 {
 		w.curTrack.TimeOffset = int32(dts)
+
+		// prevent warning "edit list: 1 Missing key frame while searching for timestamp: 0"
+		if !isNonSyncSample {
+			ptsOffset = 0
+		}
 	} else {
 		duration := max(dts-w.curTrack.lastDTS, 0)
 		w.curTrack.Samples[len(w.curTrack.Samples)-1].Duration = uint32(duration)
-	}
-
-	// prevent warning "edit list: 1 Missing key frame while searching for timestamp: 0"
-	if !isNonSyncSample {
-		ptsOffset = 0
 	}
 
 	w.curTrack.Samples = append(w.curTrack.Samples, &pmp4.Sample{

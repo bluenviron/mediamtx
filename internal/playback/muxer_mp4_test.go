@@ -6,6 +6,7 @@ import (
 
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 	mcodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
+	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bluenviron/mediamtx/internal/recordstore"
@@ -85,4 +86,56 @@ func TestMuxerMP4NoSamples(t *testing.T) {
 
 	err := mux.flush()
 	require.ErrorIs(t, err, recordstore.ErrNoSegmentsFound)
+}
+
+// Test that PTS offsets of key frames are preserved in GOPs after the first one
+func TestMuxerMP4BFrames(t *testing.T) {
+	var buf bytes.Buffer
+
+	mux := &muxerMP4{
+		w: &buf,
+	}
+
+	init := &fmp4.Init{
+		Tracks: []*fmp4.InitTrack{
+			{
+				ID:        1,
+				TimeScale: 90000,
+				Codec: &mcodecs.H264{
+					SPS: test.FormatH264.SPS,
+					PPS: test.FormatH264.PPS,
+				},
+			},
+		},
+	}
+
+	mux.writeInit(init)
+	mux.setTrack(1)
+
+	// two GOPs, each with frames in decoding order I P B
+	for i, ptsOffset := range []int32{3000, 6000, 0, 3000, 6000, 0} {
+		err := mux.writeSample(int64(i)*3000, ptsOffset, (i%3) != 0, 1, func() ([]byte, error) {
+			return []byte{0x01}, nil
+		})
+		require.NoError(t, err)
+	}
+
+	mux.writeFinalDTS(6 * 3000)
+
+	err := mux.flush()
+	require.NoError(t, err)
+
+	var pres pmp4.Presentation
+	err = pres.Unmarshal(bytes.NewReader(buf.Bytes()))
+	require.NoError(t, err)
+	require.Len(t, pres.Tracks, 1)
+
+	ptsOffsets := make([]int32, len(pres.Tracks[0].Samples))
+	for i, sa := range pres.Tracks[0].Samples {
+		ptsOffsets[i] = sa.PTSOffset
+	}
+
+	// the offset of the first sample is always zero, in order to prevent
+	// players from complaining about a missing key frame
+	require.Equal(t, []int32{0, 6000, 0, 3000, 6000, 0}, ptsOffsets)
 }
