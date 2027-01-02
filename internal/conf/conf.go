@@ -445,10 +445,12 @@ type Conf struct {
 	WebRTCICEServers2Computed          []WebRTCICEServer `json:"-"` // filled by Validate()
 
 	// SRT server
-	SRT           bool     `json:"srt"`
-	SRTAddress    string   `json:"srtAddress"`
-	SRTMinLatency Duration `json:"srtMinLatency"`
-	SRTLossMaxTTL uint64   `json:"srtLossMaxTTL"`
+	SRT             bool     `json:"srt"`
+	SRTAddress      string   `json:"srtAddress"`
+	SRTMinLatency   Duration `json:"srtMinLatency"`
+	SRTLossMaxTTL   uint64   `json:"srtLossMaxTTL"`
+	SRTLossMinTTL   uint64   `json:"srtLossMinTTL"`
+	SRTLossMaxDelay Duration `json:"srtLossMaxDelay"`
 
 	// MoQ server
 	MoQ               bool       `json:"moq"`
@@ -1115,6 +1117,18 @@ func (conf *Conf) validate(l logger.Writer) error {
 
 	if conf.SRTLossMaxTTL > math.MaxUint32 {
 		return fmt.Errorf("'srtLossMaxTTL' must be between 0 and 4294967295")
+	}
+
+	if conf.SRTLossMinTTL > conf.SRTLossMaxTTL {
+		return fmt.Errorf("'srtLossMinTTL' must not be greater than 'srtLossMaxTTL'")
+	}
+
+	if conf.SRTLossMaxDelay < 0 {
+		return fmt.Errorf("'srtLossMaxDelay' must not be negative")
+	}
+
+	if conf.SRTLossMaxDelay > 0 && conf.SRTLossMaxTTL == 0 {
+		return fmt.Errorf("'srtLossMaxDelay' requires 'srtLossMaxTTL' to be greater than 0")
 	}
 
 	// MoQ server (deprecated params)

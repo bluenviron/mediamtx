@@ -484,6 +484,9 @@ func (c *conn) apiItem() *defs.APISRTConn {
 		item.PacketsSendDrop = s.Accumulated.PktSendDrop
 		item.PacketsReceivedDrop = s.Accumulated.PktRecvDrop
 		item.PacketsReceivedUndecrypt = s.Accumulated.PktRecvUndecrypt
+		item.PacketsSentFilterExtra = s.Accumulated.PktSentFilterExtra
+		item.PacketsReceivedFilterExtra = s.Accumulated.PktRecvFilterExtra
+		item.PacketsReceivedFilterSupply = s.Accumulated.PktRecvFilterSupply
 		item.BytesSent = s.Accumulated.ByteSent
 		item.BytesReceived = s.Accumulated.ByteRecv
 		item.BytesSentUnique = s.Accumulated.ByteSentUnique

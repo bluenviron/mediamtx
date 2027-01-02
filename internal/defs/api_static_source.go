@@ -64,9 +64,10 @@ type APIStaticSourceTypeSpecificSRT struct {
 
 	// The metric names/comments are pulled from GoSRT
 
-	// The total number of sent DATA packets, including retransmitted packets
+	// The total number of sent DATA packets, including retransmitted packets, and packet filter (FEC) control packets
 	PacketsSent uint64 `json:"packetsSent"`
-	// The total number of received DATA packets, including retransmitted packets
+	// The total number of received DATA packets, including retransmitted packets, and packet filter (FEC) control packets.
+	// Packets rebuilt by the packet filter are not included
 	PacketsReceived uint64 `json:"packetsReceived"`
 	// The total number of unique DATA packets sent by the SRT sender
 	PacketsSentUnique uint64 `json:"packetsSentUnique"`
@@ -107,6 +108,13 @@ type APIStaticSourceTypeSpecificSRT struct {
 	PacketsReceivedDrop uint64 `json:"packetsReceivedDrop"`
 	// The total number of packets that failed to be decrypted at the receiver side
 	PacketsReceivedUndecrypt uint64 `json:"packetsReceivedUndecrypt"`
+	// The total number of control packets sent by the packet filter (FEC)
+	PacketsSentFilterExtra uint64 `json:"packetsSentFilterExtra"`
+	// The total number of packet filter (FEC) control packets received
+	PacketsReceivedFilterExtra uint64 `json:"packetsReceivedFilterExtra"`
+	// The total number of DATA packets rebuilt by the packet filter (FEC).
+	// They are not counted in packetsReceived and packetsReceivedRetrans
+	PacketsReceivedFilterSupply uint64 `json:"packetsReceivedFilterSupply"`
 
 	// Same as packetsReceived, but expressed in bytes, including payload and all the headers (IP, TCP, SRT)
 	BytesReceived uint64 `json:"bytesReceived"`

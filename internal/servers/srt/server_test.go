@@ -414,6 +414,8 @@ func TestServerPublish(t *testing.T) {
 		Address:             "127.0.0.1:8890",
 		MinLatency:          conf.Duration(200 * time.Millisecond),
 		LossMaxTTL:          10,
+		LossMinTTL:          5,
+		LossMaxDelay:        conf.Duration(50 * time.Millisecond),
 		RTSPAddress:         "",
 		ReadTimeout:         conf.Duration(10 * time.Second),
 		WriteTimeout:        conf.Duration(10 * time.Second),

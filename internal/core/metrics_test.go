@@ -222,6 +222,9 @@ srt_conns_packets_received_belated 0
 srt_conns_packets_send_drop 0
 srt_conns_packets_received_drop 0
 srt_conns_packets_received_undecrypt 0
+srt_conns_packets_sent_filter_extra 0
+srt_conns_packets_received_filter_extra 0
+srt_conns_packets_received_filter_supply 0
 srt_conns_bytes_sent 0
 srt_conns_bytes_received 0
 srt_conns_bytes_sent_unique 0
