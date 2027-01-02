@@ -171,9 +171,12 @@ func ToStream(
 			})
 
 		case *codecs.MPEG4Audio:
+			config := *codec.Config
+			config.ChannelCount = 0 //nolint:staticcheck
+
 			forma := &format.MPEG4Audio{
 				PayloadTyp:       96,
-				Config:           codec.Config,
+				Config:           &config,
 				SizeLength:       13,
 				IndexLength:      3,
 				IndexDeltaLength: 3,

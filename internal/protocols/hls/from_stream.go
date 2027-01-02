@@ -309,9 +309,12 @@ func setupAudioTracks(
 				}
 
 			case *format.MPEG4Audio:
+				config := *forma.Config
+				config.ChannelCount = 0 //nolint:staticcheck
+
 				track := &gohlslib.Track{
 					Codec: &codecs.MPEG4Audio{
-						Config: *forma.Config,
+						Config: config,
 					},
 					ClockRate: forma.ClockRate(),
 				}
@@ -339,9 +342,12 @@ func setupAudioTracks(
 
 			case *format.MPEG4AudioLATM:
 				if !forma.CPresent {
+					config := *forma.StreamMuxConfig.Programs[0].Layers[0].AudioSpecificConfig
+					config.ChannelCount = 0 //nolint:staticcheck
+
 					track := &gohlslib.Track{
 						Codec: &codecs.MPEG4Audio{
-							Config: *forma.StreamMuxConfig.Programs[0].Layers[0].AudioSpecificConfig,
+							Config: config,
 						},
 						ClockRate: forma.ClockRate(),
 					}

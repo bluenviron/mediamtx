@@ -56,7 +56,11 @@ func mediasAreCompatible(medias1 []*description.Media, medias2 []*description.Me
 			case *format.MPEG4Audio:
 				format2 := medias2[i].Formats[j].(*format.MPEG4Audio)
 
-				if !reflect.DeepEqual(format1.Config, format2.Config) {
+				config1, config2 := *format1.Config, *format2.Config
+				config1.ChannelCount = 0 //nolint:staticcheck
+				config2.ChannelCount = 0 //nolint:staticcheck
+
+				if config1 != config2 {
 					return fmt.Errorf("MPEG-4 audio configuration does not match, is %s, but stream expects %s",
 						formatMPEG4AudioConfig(format2.Config), formatMPEG4AudioConfig(format1.Config))
 				}

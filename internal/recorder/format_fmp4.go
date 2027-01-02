@@ -657,8 +657,11 @@ func (f *formatFMP4) initialize() bool {
 					})
 
 			case *rtspformat.MPEG4Audio:
+				config := *origFormat.Config
+				config.ChannelCount = 0 //nolint:staticcheck
+
 				codec := &mcodecs.MPEG4Audio{
-					Config: *origFormat.Config,
+					Config: config,
 				}
 				track := addTrack(origFormat, codec)
 
@@ -690,8 +693,11 @@ func (f *formatFMP4) initialize() bool {
 
 			case *rtspformat.MPEG4AudioLATM:
 				if !origFormat.CPresent {
+					config := *origFormat.StreamMuxConfig.Programs[0].Layers[0].AudioSpecificConfig
+					config.ChannelCount = 0 //nolint:staticcheck
+
 					codec := &mcodecs.MPEG4Audio{
-						Config: *origFormat.StreamMuxConfig.Programs[0].Layers[0].AudioSpecificConfig,
+						Config: config,
 					}
 					track := addTrack(origFormat, codec)
 

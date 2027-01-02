@@ -301,8 +301,11 @@ func (f *formatMPEGTS) initialize() bool {
 					})
 
 			case *rtspformat.MPEG4Audio:
+				config := *forma.Config
+				config.ChannelCount = 0 //nolint:staticcheck
+
 				track := addTrack(&tscodecs.MPEG4Audio{
-					Config: *forma.Config,
+					Config: config,
 				})
 
 				f.ri.reader.OnData(
@@ -328,8 +331,11 @@ func (f *formatMPEGTS) initialize() bool {
 
 			case *rtspformat.MPEG4AudioLATM:
 				if !forma.CPresent {
+					config := *forma.StreamMuxConfig.Programs[0].Layers[0].AudioSpecificConfig
+					config.ChannelCount = 0 //nolint:staticcheck
+
 					track := addTrack(&tscodecs.MPEG4Audio{
-						Config: *forma.StreamMuxConfig.Programs[0].Layers[0].AudioSpecificConfig,
+						Config: config,
 					})
 
 					f.ri.reader.OnData(

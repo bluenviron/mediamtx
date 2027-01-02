@@ -687,13 +687,8 @@ var casesDecodeEncode = []struct {
 		},
 	},
 	{
-		name: "mpeg4audio",
-		format: &format.MPEG4Audio{
-			PayloadTyp:       96,
-			SizeLength:       13,
-			IndexLength:      3,
-			IndexDeltaLength: 3,
-		},
+		name:   "mpeg4audio",
+		format: test.FormatMPEG4Audio,
 		encoded: []*rtp.Packet{
 			{
 				Version:        2,

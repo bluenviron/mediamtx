@@ -8,6 +8,7 @@ import (
 
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
+	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 	mcodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/stretchr/testify/require"
@@ -23,11 +24,26 @@ func TestRecorderFMP4AudioCodecParameters(t *testing.T) {
 	opus := &format.Opus{PayloadTyp: 96, ChannelCount: 6}
 	ac3WithoutSamples := &format.AC3{PayloadTyp: 96, SampleRate: 32000, ChannelCount: 6}
 	ac3WithSamples := &format.AC3{PayloadTyp: 96, SampleRate: 48000, ChannelCount: 2}
+	aac := &format.MPEG4Audio{
+		PayloadTyp: 96,
+		Config: &mpeg4audio.AudioSpecificConfig{
+			Type:                mpeg4audio.ObjectTypeAACLC,
+			SampleRate:          24000,
+			ChannelConfig:       7,
+			ChannelCount:        2, //nolint:staticcheck
+			ExtensionType:       mpeg4audio.ObjectTypeSBR,
+			ExtensionSampleRate: 48000,
+			FrameLengthFlag:     true,
+			DependsOnCoreCoder:  true,
+			CoreCoderDelay:      42,
+		},
+	}
 
 	desc := &description.Session{Medias: []*description.Media{
 		{Type: description.MediaTypeAudio, Formats: []format.Format{opus}},
 		{Type: description.MediaTypeAudio, Formats: []format.Format{ac3WithoutSamples}},
 		{Type: description.MediaTypeAudio, Formats: []format.Format{ac3WithSamples}},
+		{Type: description.MediaTypeAudio, Formats: []format.Format{aac}},
 	}}
 	strm := &stream.Stream{
 		OrigDesc:          desc,
@@ -88,7 +104,7 @@ func TestRecorderFMP4AudioCodecParameters(t *testing.T) {
 
 	var init fmp4.Init
 	require.NoError(t, init.Unmarshal(f))
-	require.Len(t, init.Tracks, 3)
+	require.Len(t, init.Tracks, 4)
 	require.Equal(t, &mcodecs.Opus{
 		ChannelCount:         6,
 		ChannelMappingFamily: 1,
@@ -115,4 +131,9 @@ func TestRecorderFMP4AudioCodecParameters(t *testing.T) {
 		SampleRate:   44100, //nolint:staticcheck
 		ChannelCount: 3,     //nolint:staticcheck
 	}, init.Tracks[2].Codec)
+
+	wantAAC := *aac.Config
+	wantAAC.ChannelCount = 8 //nolint:staticcheck
+	require.Equal(t, &mcodecs.MPEG4Audio{Config: wantAAC}, init.Tracks[3].Codec)
+	require.Equal(t, 2, aac.Config.ChannelCount) //nolint:staticcheck
 }

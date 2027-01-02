@@ -246,9 +246,12 @@ func FromStream(
 			case *format.MPEG4Audio:
 				if isEnhanced || legacyAudioTrackCount == 0 {
 					legacyAudioTrackCount++
+					config := *origFormat.Config
+					config.ChannelCount = 0 //nolint:staticcheck
+
 					track := &gortmplib.Track{
 						Codec: &codecs.MPEG4Audio{
-							Config: origFormat.Config,
+							Config: &config,
 						},
 					}
 					tracks = append(tracks, track)
@@ -282,9 +285,12 @@ func FromStream(
 			case *format.MPEG4AudioLATM:
 				if !origFormat.CPresent && (isEnhanced || legacyAudioTrackCount == 0) {
 					legacyAudioTrackCount++
+					config := *origFormat.StreamMuxConfig.Programs[0].Layers[0].AudioSpecificConfig
+					config.ChannelCount = 0 //nolint:staticcheck
+
 					track := &gortmplib.Track{
 						Codec: &codecs.MPEG4Audio{
-							Config: origFormat.StreamMuxConfig.Programs[0].Layers[0].AudioSpecificConfig,
+							Config: &config,
 						},
 					}
 					tracks = append(tracks, track)

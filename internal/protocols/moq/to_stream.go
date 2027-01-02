@@ -253,6 +253,8 @@ func ToStream(
 				}
 			}
 
+			config.ChannelCount = 0 //nolint:staticcheck
+
 			forma := &format.MPEG4Audio{
 				PayloadTyp:       96,
 				Config:           &config,

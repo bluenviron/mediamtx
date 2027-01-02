@@ -98,6 +98,9 @@ func mediasFromAlwaysAvailableFile(alwaysAvailableFile string) ([]*description.M
 			})
 
 		case *codecs.MPEG4Audio:
+			config := codec.Config
+			config.ChannelCount = 0 //nolint:staticcheck
+
 			medias = append(medias, &description.Media{
 				Type: description.MediaTypeAudio,
 				Formats: []format.Format{&format.MPEG4Audio{
@@ -105,11 +108,7 @@ func mediasFromAlwaysAvailableFile(alwaysAvailableFile string) ([]*description.M
 					SizeLength:       13,
 					IndexLength:      3,
 					IndexDeltaLength: 3,
-					Config: &mpeg4audio.AudioSpecificConfig{
-						Type:          codec.Config.Type,
-						SampleRate:    codec.Config.SampleRate,
-						ChannelConfig: codec.Config.ChannelConfig,
-					},
+					Config:           &config,
 				}},
 			})
 

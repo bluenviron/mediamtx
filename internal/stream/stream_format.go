@@ -3,10 +3,12 @@ package stream
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"slices"
 	"sync/atomic"
 	"time"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
+	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 	"github.com/pion/rtp"
 
 	"github.com/bluenviron/mediamtx/internal/errordumper"
@@ -36,6 +38,26 @@ func randUint32() (uint32, error) {
 		return 0, err
 	}
 	return binary.BigEndian.Uint32(b[:]), nil
+}
+
+func cloneStreamMuxConfigWithoutDeprecatedParams(in *mpeg4audio.StreamMuxConfig) *mpeg4audio.StreamMuxConfig {
+	out := *in
+	out.Programs = slices.Clone(in.Programs)
+	for i, program := range in.Programs {
+		outProgram := *program
+		outProgram.Layers = slices.Clone(program.Layers)
+		for j, layer := range program.Layers {
+			if layer.AudioSpecificConfig != nil {
+				outLayer := *layer
+				config := *layer.AudioSpecificConfig
+				config.ChannelCount = 0 //nolint:staticcheck
+				outLayer.AudioSpecificConfig = &config
+				outProgram.Layers[j] = &outLayer
+			}
+		}
+		out.Programs[i] = &outProgram
+	}
+	return &out
 }
 
 type streamFormat struct {
@@ -69,10 +91,23 @@ type streamFormat struct {
 func (sf *streamFormat) initialize() error {
 	sf.outFormat = cloneFormatShallow(sf.origFormat)
 
-	if forma, ok := sf.outFormat.(*format.H264); ok && forma.PacketizationMode == 0 {
-		sf.parent.Log(logger.Info, "remuxing in order to change H264 packetization-mode from 0 to 1")
-		forma.PacketizationMode = 1
-		sf.forceRemux = true
+	switch forma := sf.outFormat.(type) {
+	case *format.H264:
+		if forma.PacketizationMode == 0 {
+			sf.parent.Log(logger.Info, "remuxing in order to change H264 packetization-mode from 0 to 1")
+			forma.PacketizationMode = 1
+			sf.forceRemux = true
+		}
+
+	case *format.MPEG4Audio:
+		config := *forma.Config
+		config.ChannelCount = 0 //nolint:staticcheck
+		forma.Config = &config
+
+	case *format.MPEG4AudioLATM:
+		if forma.StreamMuxConfig != nil {
+			forma.StreamMuxConfig = cloneStreamMuxConfigWithoutDeprecatedParams(forma.StreamMuxConfig)
+		}
 	}
 
 	sf.formatUpdater = newFormatUpdater(sf.outFormat)

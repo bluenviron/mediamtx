@@ -1335,33 +1335,47 @@ func TestOnGetIncompleteSegmentHeader(t *testing.T) {
 	}
 }
 
-func TestOnGetOpusChannelMapping(t *testing.T) {
+func TestOnGetAudioCodecParameters(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "mypath"), 0o755))
 
-	// Older recordings used mapping family 0 even for multichannel Opus.
-	legacyCodec := &mcodecs.Opus{ChannelCount: 6}
-	explicitCodec := &mcodecs.Opus{
-		ChannelCount:         6,
-		ChannelMappingFamily: 255,
-		StreamCount:          6,
-		ChannelMapping:       []uint8{0, 1, 2, 3, 4, 5},
+	var init fmp4.Init
+	part := &fmp4.Part{}
+	for i, codec := range []mcodecs.Codec{
+		// Older recordings used mapping family 0 even for multichannel Opus.
+		&mcodecs.Opus{ChannelCount: 6},
+		&mcodecs.Opus{
+			ChannelCount:         6,
+			ChannelMappingFamily: 255,
+			StreamCount:          6,
+			ChannelMapping:       []uint8{0, 1, 2, 3, 4, 5},
+		},
+		// Dual mono has the same channel count as stereo, but a different Acmod.
+		&mcodecs.AC3{Bsid: 8, Acmod: 0, BitRateCode: 7},
+		// Two extra channel pairs in a dependent substream, for ten channels total.
+		&mcodecs.EAC3{DataRate: 640, Acmod: 7, LfeOn: true, NumDepSub: 1, ChanLoc: 3},
+	} {
+		id := i + 1
+		init.Tracks = append(init.Tracks, &fmp4.InitTrack{ID: id, TimeScale: 48000, Codec: codec})
+		part.Tracks = append(part.Tracks, &fmp4.PartTrack{
+			ID: id,
+			Samples: []*fmp4.Sample{
+				{Duration: 960, Payload: []byte{1}},
+				{Duration: 960, Payload: []byte{2}},
+			},
+		})
 	}
-	init := fmp4.Init{Tracks: []*fmp4.InitTrack{
-		{ID: 1, TimeScale: 48000, Codec: legacyCodec},
-		{ID: 2, TimeScale: 48000, Codec: explicitCodec},
-	}}
 	var header seekablebuffer.Buffer
 	require.NoError(t, init.Marshal(&header))
 
-	samples := []*fmp4.Sample{
-		{Duration: 960, Payload: []byte{0xf8, 0xff, 0xfe}},
-		{Duration: 960, Payload: []byte{0xf8, 0xff, 0xfe}},
+	var parsedInit fmp4.Init
+	require.NoError(t, parsedInit.Unmarshal(bytes.NewReader(header.Bytes())))
+	expected := make([]mcodecs.Codec, len(parsedInit.Tracks))
+	for i, track := range parsedInit.Tracks {
+		expected[i] = track.Codec
 	}
-	parts := fmp4.Parts{{Tracks: []*fmp4.PartTrack{
-		{ID: 1, Samples: samples},
-		{ID: 2, Samples: samples},
-	}}}
+
+	parts := fmp4.Parts{part}
 	var fragment seekablebuffer.Buffer
 	require.NoError(t, parts.Marshal(&fragment))
 	start := time.Date(2008, 11, 7, 11, 22, 0, 0, time.Local)
@@ -1411,7 +1425,7 @@ func TestOnGetOpusChannelMapping(t *testing.T) {
 					codecs = append(codecs, track.Codec)
 				}
 			}
-			require.Equal(t, []mcodecs.Codec{legacyCodec, explicitCodec}, codecs)
+			require.Equal(t, expected, codecs)
 		})
 	}
 }
