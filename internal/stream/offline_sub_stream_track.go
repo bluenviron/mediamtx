@@ -11,6 +11,7 @@ import (
 
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
+	"github.com/bluenviron/mediacommon/v2/pkg/bufferedreadseeker"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/av1"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
@@ -88,7 +89,13 @@ func (t *offlineSubStreamTrack) run() {
 		}
 		defer f.Close()
 
-		err = t.runFile(f, t.pos)
+		br := &bufferedreadseeker.ReadSeeker{R: f}
+		err = br.Initialize()
+		if err != nil {
+			panic(err)
+		}
+
+		err = t.runFile(br, t.pos)
 		if err != nil {
 			panic(err)
 		}
