@@ -36,22 +36,16 @@ func TestCoreFatalError(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			service := name
-			config := name + "Address: 127.0.0.1:0\n"
+			var config string
 			switch name {
 			case "rtsp":
-				config += "rtspTransports: [tcp]\n"
+				config = "rtspTransports: [tcp]\n"
 			case "rtsps":
 				service = "rtsp"
-				config += "rtspEncryption: strict\n"
+				config = "rtspEncryption: strict\n"
 			case "rtmps":
 				service = "rtmp"
-				config += "rtmpEncryption: strict\n"
-			case "webrtc":
-				config += "webrtcLocalUDPAddress: 127.0.0.1:0\n"
-			case "moq":
-				config = "moqHTTP2Address: 127.0.0.1:0\n" +
-					"moqHTTP3Address: 127.0.0.1:0\n" +
-					"moqQUICAddress: 127.0.0.1:0\n"
+				config = "rtmpEncryption: strict\n"
 			}
 			if name == "rtsps" || name == "rtmps" {
 				config += service + "ServerCert: " + test.CreateTempFile(t, test.TLSCertPub) + "\n" +
@@ -302,9 +296,8 @@ func TestValidateConf(t *testing.T) {
 
 func TestCoreHotReloadingRTSPSMulticastAndSRTPFields(t *testing.T) {
 	confPath := test.CreateTempFile(t, []byte("rtsp: yes\n"+
-		"rtspAddress: 127.0.0.1:0\n"+
 		"rtspEncryption: strict\n"+
-		"rtspsAddress: 127.0.0.1:0\n"+
+		"rtspsAddress: 127.0.0.1:8322\n"+
 		"rtspServerCert: "+test.CreateTempFile(t, test.TLSCertPub)+"\n"+
 		"rtspServerKey: "+test.CreateTempFile(t, test.TLSCertKey)+"\n"+
 		"srtpAddress: 127.0.0.1:8300\n"+

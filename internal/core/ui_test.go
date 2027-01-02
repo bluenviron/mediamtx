@@ -117,10 +117,10 @@ func TestCoreUI(t *testing.T) {
 	addresses := allocateUIAddresses(t, 3)
 	uiAddress, hlsAddress, apiAddress := addresses[0], addresses[1], addresses[2]
 	startForUI(t, "rtsp: no\nrtmp: no\nhlsAddress: "+hlsAddress+"\n"+
-		"webrtc: no\nwebrtcAddress: 127.0.0.1:0\nwebrtcLocalUDPAddress: 127.0.0.1:0\n"+
+		"webrtc: no\nwebrtcAddress: 127.0.0.1:18889\nwebrtcLocalUDPAddress: 127.0.0.1:18189\n"+
 		"srt: no\nmoq: no\nui: yes\nuiLiveProtocol: hls\nuiAddress: "+uiAddress+"\napi: yes\napiAddress: "+apiAddress+"\n"+
-		"pprof: yes\npprofAddress: 127.0.0.1:0\nplayback: yes\nplaybackAddress: 127.0.0.1:0\n"+
-		"metrics: yes\nmetricsAddress: 127.0.0.1:0\npaths:\n  all_others:\n"+uiTestAuthConfig)
+		"pprof: yes\npprofAddress: 127.0.0.1:19999\nplayback: yes\nplaybackAddress: 127.0.0.1:19996\n"+
+		"metrics: yes\nmetricsAddress: 127.0.0.1:19998\npaths:\n  all_others:\n"+uiTestAuthConfig)
 	hc := clientForUI(t)
 	base := "https://" + uiAddress
 
@@ -239,9 +239,9 @@ func TestCoreUIAuthorization(t *testing.T) {
 	require.NoError(t, uiListener.Close())
 	require.NoError(t, apiListener.Close())
 
-	startForUI(t, "rtsp: no\nrtmp: no\nwebrtc: no\nsrt: no\nmoq: no\nhlsAddress: 127.0.0.1:0\n"+
+	startForUI(t, "rtsp: no\nrtmp: no\nwebrtc: no\nsrt: no\nmoq: no\nhlsAddress: 127.0.0.1:18888\n"+
 		"ui: yes\nuiLiveProtocol: hls\nuiAddress: "+uiAddress+"\napi: yes\napiAddress: "+apiAddress+"\n"+
-		"pprof: yes\npprofAddress: 127.0.0.1:0\nplayback: yes\nplaybackAddress: 127.0.0.1:0\n")
+		"pprof: yes\npprofAddress: 127.0.0.1:19999\nplayback: yes\nplaybackAddress: 127.0.0.1:19996\n")
 	hc := clientForUI(t)
 	uiURL, apiURL := "https://"+uiAddress, "http://"+apiAddress
 
@@ -281,32 +281,22 @@ func TestCoreUIAuthorization(t *testing.T) {
 }
 
 func TestCoreUIEncryptedOnly(t *testing.T) {
-	// Use fixed ports outside the usual Linux ephemeral range so the :0 listeners
-	// cannot reclaim them during startup or reload.
-	const (
-		uiPort    = 18050
-		rtspPort  = 18554
-		rtspsPort = 18322
-		rtmpPort  = 11935
-		rtmpsPort = 11936
-	)
-
 	cert := test.CreateTempFile(t, test.TLSCertPub)
 	key := test.CreateTempFile(t, test.TLSCertKey)
-	startForUI(t, fmt.Sprintf("hlsAddress: 127.0.0.1:0\nwebrtc: no\nsrt: no\nmoq: no\n"+
-		"ui: yes\nuiLiveProtocol: hls\nuiAddress: 127.0.0.1:%d\napi: yes\napiAddress: 127.0.0.1:0\n"+
-		"pprof: yes\npprofAddress: 127.0.0.1:0\nplayback: yes\nplaybackAddress: 127.0.0.1:0\n"+
-		"rtspTransports: [tcp]\nrtspEncryption: optional\nrtspAddress: 127.0.0.1:%d\nrtspsAddress: 127.0.0.1:%d\n"+
-		"rtmpEncryption: optional\nrtmpAddress: 127.0.0.1:%d\nrtmpsAddress: 127.0.0.1:%d\n"+
+	startForUI(t, fmt.Sprintf("hlsAddress: 127.0.0.1:18888\nwebrtc: no\nsrt: no\nmoq: no\n"+
+		"ui: yes\nuiLiveProtocol: hls\nuiAddress: 127.0.0.1:18050\napi: yes\napiAddress: 127.0.0.1:19997\n"+
+		"pprof: yes\npprofAddress: 127.0.0.1:19999\nplayback: yes\nplaybackAddress: 127.0.0.1:19996\n"+
+		"rtspTransports: [tcp]\nrtspEncryption: optional\nrtspAddress: 127.0.0.1:18554\nrtspsAddress: 127.0.0.1:18322\n"+
+		"rtmpEncryption: optional\nrtmpAddress: 127.0.0.1:11935\nrtmpsAddress: 127.0.0.1:11936\n"+
 		"rtspServerCert: %s\nrtspServerKey: %s\nrtmpServerCert: %s\nrtmpServerKey: %s\n",
-		uiPort, rtspPort, rtspsPort, rtmpPort, rtmpsPort, cert, key, cert, key)+uiTestAuthConfig)
+		cert, key, cert, key)+uiTestAuthConfig)
 
 	hc := clientForUI(t)
-	base := fmt.Sprintf("https://127.0.0.1:%d", uiPort)
+	base := "https://127.0.0.1:18050"
 	res, body := requestUI(t, hc, http.MethodGet, base+"/ui", "")
 	require.Equal(t, http.StatusOK, res.StatusCode)
-	require.Contains(t, string(body), fmt.Sprintf(`"rtspPort":%d,"rtspEncryptedOnly":false`, rtspPort))
-	require.Contains(t, string(body), fmt.Sprintf(`"rtmpPort":%d,"rtmpEncryptedOnly":false`, rtmpPort))
+	require.Contains(t, string(body), `"rtspPort":18554,"rtspEncryptedOnly":false`)
+	require.Contains(t, string(body), `"rtmpPort":11935,"rtmpEncryptedOnly":false`)
 
 	res, _ = requestUI(t, hc, http.MethodPatch, base+"/api/v3/config/global/patch",
 		`{"rtspEncryption":"strict","rtmpEncryption":"strict"}`)
@@ -319,16 +309,16 @@ func TestCoreUIEncryptedOnly(t *testing.T) {
 		defer probe.Body.Close()
 		payload, err := io.ReadAll(probe.Body)
 		return err == nil && probe.StatusCode == http.StatusOK &&
-			strings.Contains(string(payload), fmt.Sprintf(`"rtspPort":%d,"rtspEncryptedOnly":true`, rtspsPort)) &&
-			strings.Contains(string(payload), fmt.Sprintf(`"rtmpPort":%d,"rtmpEncryptedOnly":true`, rtmpsPort))
+			strings.Contains(string(payload), `"rtspPort":18322,"rtspEncryptedOnly":true`) &&
+			strings.Contains(string(payload), `"rtmpPort":11936,"rtmpEncryptedOnly":true`)
 	}, 3*time.Second, 25*time.Millisecond)
 }
 
 func TestCoreUIViewDimensions(t *testing.T) {
-	startForUI(t, "rtsp: no\nrtmp: no\nhlsAddress: 127.0.0.1:0\nwebrtc: no\nsrt: no\nmoq: no\n"+
+	startForUI(t, "rtsp: no\nrtmp: no\nhlsAddress: 127.0.0.1:18888\nwebrtc: no\nsrt: no\nmoq: no\n"+
 		"ui: yes\nuiLiveProtocol: hls\nuiAddress: 127.0.0.1:18050\nuiAllStreamsRows: 3\nuiAllStreamsCols: 4\n"+
-		"api: yes\napiAddress: 127.0.0.1:0\npprof: yes\npprofAddress: 127.0.0.1:0\n"+
-		"playback: yes\nplaybackAddress: 127.0.0.1:0\n"+
+		"api: yes\napiAddress: 127.0.0.1:19997\npprof: yes\npprofAddress: 127.0.0.1:19999\n"+
+		"playback: yes\nplaybackAddress: 127.0.0.1:19996\n"+
 		"uiViews:\n"+
 		"  - {name: Lobby, rows: 0, paths: [{name: cam1, cols: 0}]}\n"+
 		"  - {name: Custom, cols: 5, paths: [{name: cam2, rows: 2, cols: 3}]}\n"+
@@ -402,9 +392,9 @@ func TestCoreUIViewDimensions(t *testing.T) {
 func TestCoreUIConcurrentReload(t *testing.T) {
 	addresses := allocateUIAddresses(t, 3)
 	apiAddress := addresses[2]
-	startForUI(t, "rtsp: no\nrtmp: no\nhlsAddress: 127.0.0.1:0\nwebrtc: no\nsrt: no\nmoq: no\n"+
+	startForUI(t, "rtsp: no\nrtmp: no\nhlsAddress: 127.0.0.1:18888\nwebrtc: no\nsrt: no\nmoq: no\n"+
 		"ui: yes\nuiLiveProtocol: hls\nuiAddress: "+addresses[0]+"\napi: yes\napiAddress: "+apiAddress+"\n"+
-		"pprof: yes\npprofAddress: 127.0.0.1:0\nplayback: yes\nplaybackAddress: 127.0.0.1:0\npaths:\n  test:\n"+
+		"pprof: yes\npprofAddress: 127.0.0.1:19999\nplayback: yes\nplaybackAddress: 127.0.0.1:19996\npaths:\n  test:\n"+
 		uiTestAuthConfig)
 	hc := clientForUI(t)
 	initial, _ := requestUI(t, hc, http.MethodGet, "https://"+addresses[0]+"/", "")
@@ -450,9 +440,10 @@ func TestCoreUIConcurrentReload(t *testing.T) {
 
 func TestCoreUIMoQ(t *testing.T) {
 	startForUI(t, "rtsp: no\nrtmp: no\nhls: no\nwebrtc: no\nsrt: no\n"+
-		"ui: yes\nuiLiveProtocol: moq\nuiAddress: 127.0.0.1:18050\napi: yes\napiAddress: 127.0.0.1:0\n"+
-		"pprof: yes\npprofAddress: 127.0.0.1:0\nplayback: yes\nplaybackAddress: 127.0.0.1:0\n"+
-		"moqHTTP2Address: 127.0.0.1:18892\nmoqHTTP3Address: 127.0.0.1:18892\nmoqQUICAddress: 127.0.0.1:0\n"+uiTestAuthConfig)
+		"ui: yes\nuiLiveProtocol: moq\nuiAddress: 127.0.0.1:18050\napi: yes\napiAddress: 127.0.0.1:19997\n"+
+		"pprof: yes\npprofAddress: 127.0.0.1:19999\nplayback: yes\nplaybackAddress: 127.0.0.1:19996\n"+
+		"moqHTTP2Address: 127.0.0.1:18892\nmoqHTTP3Address: 127.0.0.1:18892\n"+
+		"moqQUICAddress: 127.0.0.1:18893\n"+uiTestAuthConfig)
 	hc := clientForUI(t)
 	base := "https://127.0.0.1:18050"
 	res, fingerprint := requestUI(t, hc, http.MethodGet, base+"/moq/nested/cam/fingerprint", "")
