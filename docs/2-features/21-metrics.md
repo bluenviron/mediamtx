@@ -165,7 +165,7 @@ Bitrates are not provided directly as metrics because they can be computed from 
 Metrics can be filtered by using HTTP query parameters:
 
 - `type=[TYPE]`: show metrics of a certain type only. TYPE can be `paths`, `forward_dests`, `hls_sessions`, `hls_muxers`, `rtsp_conns`, `rtsp_sessions`, `rtsps_conns`, `rtsps_sessions`, `rtmp_conns`, `rtmps_conns`, `srt_conns`, `webrtc_sessions`, `moq_sessions`.
-- `path=[PATH]`: show metrics belonging to a specific path only
+- `path=[PATH]`: show metrics for a specific path and its forward destinations. This parameter does not filter sessions by their `path` label.
 - `hls_muxer=[PATH]`: show metrics belonging to a specific HLS muxer only
 - `hls_session=[ID]`: show metrics belonging to a specific HLS session only
 - `rtsp_conn=[ID]` show metrics belonging to a specific RTSP connection only
@@ -178,3 +178,5 @@ Metrics can be filtered by using HTTP query parameters:
 - `webrtc_session=[ID]` show metrics belonging to a specific WebRTC session only
 - `forward_dest=[ID]` show metrics belonging to a specific forward destination only
 - `moq_session=[ID]` show metrics belonging to a specific MoQ session only
+
+For example, to count WebRTC readers on `mypath`, request `/metrics?path=mypath` and look for `paths_readers` with `readerType="webRTCSession"`.
