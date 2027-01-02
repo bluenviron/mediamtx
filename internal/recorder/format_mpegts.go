@@ -39,6 +39,10 @@ func multiplyAndDivide2(v, m, d time.Duration) time.Duration {
 	return (secs*m + dec*m/d)
 }
 
+func durationToTimestamp(d time.Duration, clockRate int) int64 {
+	return int64(multiplyAndDivide2(d, time.Duration(clockRate), time.Second))
+}
+
 func timestampToDuration(t int64, clockRate int) time.Duration {
 	return multiplyAndDivide2(time.Duration(t), time.Second, time.Duration(clockRate))
 }
