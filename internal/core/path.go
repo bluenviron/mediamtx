@@ -6,6 +6,7 @@ import (
 	"net"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -138,6 +139,7 @@ type path struct {
 	pendingRequests                atomic.Int64
 	confMutex                      sync.RWMutex
 	source                         defs.Source
+	sourceID                       string
 	stream                         *stream.Stream
 	recorder                       *recorder.Recorder
 	forwardManager                 *forward.Manager
@@ -927,6 +929,10 @@ func (pa *path) onDemandPublisherStop(reason string) {
 func (pa *path) setOnline(sourceDesc *defs.APIPathSource, publisherQuery string) {
 	pa.setOffline()
 
+	if sourceDesc != nil {
+		pa.sourceID = sourceDesc.ID
+	}
+
 	pa.onOfflineHook = hooks.OnOnline(hooks.OnOnlineParams{
 		Logger:          pa,
 		ExternalCmdPool: pa.externalCmdPool,
@@ -938,16 +944,29 @@ func (pa *path) setOnline(sourceDesc *defs.APIPathSource, publisherQuery string)
 
 	pa.onlineTime = time.Now()
 
-	if pa.conf.AlwaysAvailable && pa.conf.Record &&
-		!pa.conf.AlwaysAvailableRecorded && pa.recorder == nil {
-		pa.startRecording()
+	if pa.conf.AlwaysAvailable && pa.conf.Record {
+		if !pa.conf.AlwaysAvailableRecorded && pa.recorder == nil {
+			pa.startRecording()
+		} else if pa.conf.AlwaysAvailableRecorded && pa.recorder != nil &&
+			pa.sourceID != "" && strings.Contains(pa.conf.RecordPath, "%sourceID") {
+			pa.recorder.Close()
+			pa.startRecording()
+		}
 	}
 }
 
 func (pa *path) setOffline() {
-	if pa.conf.AlwaysAvailable && !pa.conf.AlwaysAvailableRecorded && pa.recorder != nil {
-		pa.recorder.Close()
-		pa.recorder = nil
+	prevSourceID := pa.sourceID
+	pa.sourceID = ""
+
+	if pa.conf.AlwaysAvailable && pa.recorder != nil {
+		if !pa.conf.AlwaysAvailableRecorded {
+			pa.recorder.Close()
+			pa.recorder = nil
+		} else if prevSourceID != "" && strings.Contains(pa.conf.RecordPath, "%sourceID") {
+			pa.recorder.Close()
+			pa.startRecording()
+		}
 	}
 
 	if pa.onOfflineHook == nil {
@@ -1064,6 +1083,7 @@ func (pa *path) startRecording() {
 		MaxPartSize:     pa.conf.RecordMaxPartSize,
 		SegmentDuration: time.Duration(pa.conf.RecordSegmentDuration),
 		PathName:        pa.name,
+		SourceID:        pa.sourceID,
 		Stream:          pa.stream,
 		OnSegmentCreate: func(segmentPath string) {
 			if pa.conf.RunOnRecordSegmentCreate != "" {

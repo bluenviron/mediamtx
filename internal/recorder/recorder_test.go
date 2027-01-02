@@ -1531,3 +1531,160 @@ func TestRecorderTimeDriftDetector(t *testing.T) {
 		})
 	}
 }
+
+func TestRecorderSourceID(t *testing.T) {
+	desc := &description.Session{Medias: []*description.Media{
+		{
+			Type: description.MediaTypeVideo,
+			Formats: []rtspformat.Format{&rtspformat.H264{
+				PayloadTyp:        96,
+				PacketizationMode: 1,
+			}},
+		},
+	}}
+
+	for _, sourceID := range []string{"93a8f4c2-7e89-4c53-8d21-123456789abc", ""} {
+		name := "with_source_id"
+		if sourceID == "" {
+			name = "empty_source_id"
+		}
+		t.Run(name, func(t *testing.T) {
+			strm := &stream.Stream{
+				OrigDesc:          desc,
+				WriteQueueSize:    512,
+				UDPMaxPayloadSize: 1462,
+				Parent:            test.NilLogger,
+			}
+			require.NoError(t, strm.Initialize())
+			defer strm.Close()
+
+			subStream := &stream.SubStream{
+				Stream:        strm,
+				UseRTPPackets: false,
+			}
+			require.NoError(t, subStream.Initialize())
+
+			dir := t.TempDir()
+			recordPath := filepath.Join(dir, "%path/%sourceID/%Y-%m-%d_%H-%M-%S-%f")
+
+			var mu sync.Mutex
+			var created []string
+			segCreated := make(chan struct{}, 10)
+			segDone := make(chan struct{}, 10)
+
+			w := &Recorder{
+				location:        time.UTC,
+				PathFormat:      recordPath,
+				Format:          conf.RecordFormatFMP4,
+				PartDuration:    100 * time.Millisecond,
+				MaxPartSize:     50 * 1024 * 1024,
+				SegmentDuration: 500 * time.Millisecond,
+				PathName:        "live/room1",
+				SourceID:        sourceID,
+				Stream:          strm,
+				OnSegmentCreate: func(segPath string) {
+					mu.Lock()
+					created = append(created, segPath)
+					mu.Unlock()
+					segCreated <- struct{}{}
+				},
+				OnSegmentComplete: func(_ string, _ time.Duration) {
+					segDone <- struct{}{}
+				},
+				Parent:       test.NilLogger,
+				restartPause: 10 * time.Millisecond,
+			}
+			w.Initialize()
+
+			startDTS := int64(50 * 90000)
+			startNTP := time.Date(2026, 12, 19, 8, 0, 0, 0, time.UTC)
+
+			// Write across >500ms (0..700ms) to trigger segment rotation within the same session
+			for i := range 8 {
+				pts := startDTS + int64(i)*100*90000/1000
+				ntp := startNTP.Add(time.Duration(i*100) * time.Millisecond)
+				subStream.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0], &unit.Unit{
+					PTS: pts,
+					NTP: ntp,
+					Payload: unit.PayloadH264{
+						test.FormatH264.SPS,
+						test.FormatH264.PPS,
+						{5},
+					},
+				})
+			}
+
+			// Wait for 2 rotated segments (and drain first segment's completion)
+			for range 2 {
+				select {
+				case <-segCreated:
+				case <-time.After(2 * time.Second):
+					t.Fatal("timeout waiting for rotated segment")
+				}
+			}
+			select {
+			case <-segDone:
+			case <-time.After(2 * time.Second):
+				t.Fatal("timeout waiting for rotated segment completion")
+			}
+
+			// Trigger an internal recorder restart via >5s NTP drift inside segment 2
+			// (fMP4 buffers one sample to compute sample duration, so write 2 samples)
+			for i := 8; i < 10; i++ {
+				subStream.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0], &unit.Unit{
+					PTS: startDTS + int64(i)*100*90000/1000,
+					NTP: startNTP.Add(time.Duration(i*100)*time.Millisecond + 10*time.Second),
+					Payload: unit.PayloadH264{
+						test.FormatH264.SPS,
+						test.FormatH264.PPS,
+						{5},
+					},
+				})
+			}
+
+			select {
+			case <-segDone:
+			case <-time.After(2 * time.Second):
+				t.Fatal("timeout waiting for segment completion on restart")
+			}
+
+			time.Sleep(100 * time.Millisecond)
+
+			restartDTS := int64(70 * 90000)
+			restartNTP := time.Date(2026, 12, 19, 8, 1, 0, 0, time.UTC)
+			for i := range 5 {
+				pts := restartDTS + int64(i)*100*90000/1000
+				ntp := restartNTP.Add(time.Duration(i*100) * time.Millisecond)
+				subStream.WriteUnit(desc.Medias[0], desc.Medias[0].Formats[0], &unit.Unit{
+					PTS: pts,
+					NTP: ntp,
+					Payload: unit.PayloadH264{
+						test.FormatH264.SPS,
+						test.FormatH264.PPS,
+						{5},
+					},
+				})
+			}
+
+			select {
+			case <-segCreated:
+			case <-time.After(2 * time.Second):
+				t.Fatal("timeout waiting for segment after internal restart")
+			}
+
+			w.Close()
+
+			expectedDir := filepath.Join(dir, "live", "room1")
+			if sourceID != "" {
+				expectedDir = filepath.Join(expectedDir, sourceID)
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			require.GreaterOrEqual(t, len(created), 3)
+			for _, segPath := range created {
+				require.Equal(t, expectedDir, filepath.Dir(segPath))
+			}
+		})
+	}
+}

@@ -27,6 +27,7 @@ type Recorder struct {
 	MaxPartSize       conf.StringSize
 	SegmentDuration   time.Duration
 	PathName          string
+	SourceID          string
 	Stream            *stream.Stream
 	OnSegmentCreate   OnSegmentCreateFunc
 	OnSegmentComplete OnSegmentCompleteFunc
@@ -68,6 +69,7 @@ func (r *Recorder) Initialize() {
 		maxPartSize:       r.MaxPartSize,
 		segmentDuration:   r.SegmentDuration,
 		pathName:          r.PathName,
+		sourceID:          r.SourceID,
 		stream:            r.Stream,
 		onSegmentCreate:   r.OnSegmentCreate,
 		onSegmentComplete: r.OnSegmentComplete,
@@ -116,6 +118,7 @@ func (r *Recorder) run() {
 			maxPartSize:       r.MaxPartSize,
 			segmentDuration:   r.SegmentDuration,
 			pathName:          r.PathName,
+			sourceID:          r.SourceID,
 			stream:            r.Stream,
 			onSegmentCreate:   r.OnSegmentCreate,
 			onSegmentComplete: r.OnSegmentComplete,

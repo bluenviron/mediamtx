@@ -198,3 +198,98 @@ func TestPathRecordAlwaysAvailableRecordedReloadWhileOffline(t *testing.T) {
 	n, _ := recordedFiles(t, recDir)
 	require.Equal(t, 0, n, "recording started during a reload while the source was offline")
 }
+
+func TestPathRecordSourceID(t *testing.T) {
+	dir := t.TempDir()
+	hookLog := filepath.Join(dir, "online_ids.txt")
+
+	p, ok := newInstance(t,
+		"hls: false\n"+
+			"webrtc: false\n"+
+			"srt: false\n"+
+			"moq: false\n"+
+			"pathDefaults:\n"+
+			"  recordPath: "+filepath.Join(dir, "%path/%sourceID/%Y-%m-%d_%H-%M-%S-%f")+"\n"+
+			"paths:\n"+
+			"  live/room1:\n"+
+			"    record: true\n"+
+			"    runOnOnline: sh -c 'echo \"$MTX_SOURCE_ID\" >> "+hookLog+"'\n"+
+			"  feeder:\n"+
+			"  static_pull:\n"+
+			"    source: rtsp://localhost:8554/feeder\n"+
+			"    record: true\n")
+	require.Equal(t, true, ok)
+	defer p.Close()
+
+	// Two consecutive publishing sessions to the same path must produce two distinct %sourceID directories
+	for session := range 2 {
+		pub, write := publishH264(t, "live/room1", 90000)
+		for range 4 {
+			require.NoError(t, write())
+		}
+		require.Eventually(t, func() bool {
+			entries, err := os.ReadDir(filepath.Join(dir, "live", "room1"))
+			return err == nil && len(entries) == session+1
+		}, 10*time.Second, 50*time.Millisecond)
+		pub.Close()
+		time.Sleep(200 * time.Millisecond)
+	}
+
+	var hookIDs []string
+	require.Eventually(t, func() bool {
+		raw, err := os.ReadFile(hookLog)
+		if err != nil {
+			return false
+		}
+		hookIDs = splitNonEmptyLines(string(raw))
+		return len(hookIDs) == 2
+	}, 5*time.Second, 50*time.Millisecond)
+	require.NotEqual(t, hookIDs[0], hookIDs[1])
+
+	for _, id := range hookIDs {
+		n, _ := recordedFiles(t, filepath.Join(dir, "live", "room1", id))
+		require.GreaterOrEqual(t, n, 1)
+	}
+
+	// Static source without sourceID records directly under static_pull/
+	feeder, write := publishH264(t, "feeder", 9000)
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(100 * time.Millisecond):
+				if write() != nil {
+					return
+				}
+			}
+		}
+	}()
+
+	require.Eventually(t, func() bool {
+		entries, err := os.ReadDir(filepath.Join(dir, "static_pull"))
+		return err == nil && len(entries) >= 1 && !entries[0].IsDir()
+	}, 10*time.Second, 100*time.Millisecond)
+	feeder.Close()
+}
+
+func splitNonEmptyLines(s string) []string {
+	var out []string
+	cur := ""
+	for i := range len(s) {
+		if s[i] == '\n' || s[i] == '\r' {
+			if cur != "" {
+				out = append(out, cur)
+				cur = ""
+			}
+		} else {
+			cur += string(s[i])
+		}
+	}
+	if cur != "" {
+		out = append(out, cur)
+	}
+	return out
+}

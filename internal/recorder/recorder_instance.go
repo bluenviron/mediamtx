@@ -19,6 +19,7 @@ type recorderInstance struct {
 	maxPartSize       conf.StringSize
 	segmentDuration   time.Duration
 	pathName          string
+	sourceID          string
 	stream            *stream.Stream
 	onSegmentCreate   OnSegmentCreateFunc
 	onSegmentComplete OnSegmentCompleteFunc
@@ -43,10 +44,9 @@ func (ri *recorderInstance) Log(level logger.Level, format string, args ...any) 
 func (ri *recorderInstance) initialize() {
 	ri.streamID = uuid.New()
 	ri.pathFormat2 = ri.pathFormat
-	ri.pathFormat2 = recordstore.PathAddExtension(
-		strings.ReplaceAll(ri.pathFormat2, "%path", ri.pathName),
-		ri.format,
-	)
+	ri.pathFormat2 = strings.ReplaceAll(ri.pathFormat2, "%path", ri.pathName)
+	ri.pathFormat2 = recordstore.ReplaceSourceID(ri.pathFormat2, ri.sourceID)
+	ri.pathFormat2 = recordstore.PathAddExtension(ri.pathFormat2, ri.format)
 	ri.reader = &stream.Reader{
 		SkipOutboundBytes: true,
 		Parent:            ri,

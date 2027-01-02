@@ -96,6 +96,36 @@ var pathCases = []struct {
 		},
 		"mypath/2021-12-02_12-15-23-567324_-0330.mp4",
 	},
+	{
+		"sourceID directory",
+		"%path/%sourceID/%Y-%m-%d_%H-%M-%S-%f_%z.mp4",
+		recordstore.Path{
+			Start:    time.Date(2021, 12, 2, 12, 15, 23, 567324000, time.UTC),
+			Path:     "live/room1",
+			SourceID: "93a8f4c2-7e89-4c53-8d21-123456789abc",
+		},
+		"live/room1/93a8f4c2-7e89-4c53-8d21-123456789abc/2021-12-02_12-15-23-567324_Z.mp4",
+	},
+	{
+		"sourceID directory empty",
+		"%path/%sourceID/%Y-%m-%d_%H-%M-%S-%f_%z.mp4",
+		recordstore.Path{
+			Start:    time.Date(2021, 12, 2, 12, 15, 23, 567324000, time.UTC),
+			Path:     "live/room1",
+			SourceID: "",
+		},
+		"live/room1/2021-12-02_12-15-23-567324_Z.mp4",
+	},
+	{
+		"sourceID filename prefix",
+		"%path/%sourceID_%Y-%m-%d_%H-%M-%S-%f_%z.mp4",
+		recordstore.Path{
+			Start:    time.Date(2021, 12, 2, 12, 15, 23, 567324000, time.UTC),
+			Path:     "mypath",
+			SourceID: "93a8f4c2-7e89-4c53-8d21-123456789abc",
+		},
+		"mypath/93a8f4c2-7e89-4c53-8d21-123456789abc_2021-12-02_12-15-23-567324_Z.mp4",
+	},
 }
 
 func TestPathDecode(t *testing.T) {

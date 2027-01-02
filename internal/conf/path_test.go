@@ -90,6 +90,12 @@ func TestRecordPathTimeZoneWarning(t *testing.T) {
 			true,
 		},
 		{
+			"with %sourceID and without %z",
+			"yes",
+			"./recordings/%path/%sourceID/%Y-%m-%d_%H-%M-%S-%f",
+			true,
+		},
+		{
 			"with %z",
 			"yes",
 			"./recordings/%path/%Y-%m-%d_%H-%M-%S-%f_%z",
