@@ -109,19 +109,19 @@ func copyStructFields(dest any, source any) {
 
 	for i := range nf {
 		fnew := rvsource.Field(i)
+
+		// skip unset values before calling FieldByName(), which is slow
+		if fnew.Kind() == reflect.Pointer && fnew.IsNil() {
+			continue
+		}
+
 		f := rvdest.Elem().FieldByName(rvsource.Type().Field(i).Name)
 		if f == zero {
 			continue
 		}
 
-		if fnew.Kind() == reflect.Pointer {
-			if !fnew.IsNil() {
-				if f.Kind() == reflect.Pointer {
-					f.Set(fnew)
-				} else {
-					f.Set(fnew.Elem())
-				}
-			}
+		if fnew.Kind() == reflect.Pointer && f.Kind() != reflect.Pointer {
+			f.Set(fnew.Elem())
 		} else {
 			f.Set(fnew)
 		}
