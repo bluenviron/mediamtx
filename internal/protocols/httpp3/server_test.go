@@ -3,6 +3,7 @@ package httpp3_test
 import (
 	"context"
 	"crypto/tls"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"testing"
@@ -94,4 +95,48 @@ func TestServerWebTransportSettings(t *testing.T) {
 	require.NotZero(t, settings.Other[settingsInitialMaxStreamsUni])
 	require.NotZero(t, settings.Other[settingsInitialMaxStreamsBidi])
 	require.NotZero(t, settings.Other[settingsInitialMaxData])
+}
+
+func TestServerGetCertificate(t *testing.T) {
+	// test that when GetCertificate is set, the provided certificate is served
+	// instead of the auto-generated WebTransport one
+	cert, err := tls.X509KeyPair(test.TLSCertPub, test.TLSCertKey)
+	require.NoError(t, err)
+
+	s := &httpp3.Server{
+		Address:            "127.0.0.1:18445",
+		EnableWebTransport: true,
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			return &cert, nil
+		},
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+		Parent: test.NilLogger,
+	}
+	err = s.Initialize()
+	require.NoError(t, err)
+	defer s.Close()
+
+	require.Equal(t, &cert, s.Certificate())
+
+	tr := &http3.Transport{
+		TLSClientConfig: &tls.Config{
+			InsecureSkipVerify: true, //nolint:gosec
+		},
+	}
+	defer tr.Close() //nolint:errcheck
+	hc := &http.Client{Transport: tr}
+
+	res, err := hc.Get("https://127.0.0.1:18445/")
+	require.NoError(t, err)
+	defer res.Body.Close()
+
+	require.Equal(t, http.StatusOK, res.StatusCode)
+	require.NotNil(t, res.TLS)
+	require.Len(t, res.TLS.PeerCertificates, 1)
+
+	block, _ := pem.Decode(test.TLSCertPub)
+	require.NotNil(t, block)
+	require.Equal(t, block.Bytes, res.TLS.PeerCertificates[0].Raw)
 }
