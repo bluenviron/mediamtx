@@ -605,6 +605,20 @@ pathDefaults:
     #   whipBearerToken: ""
 
   ###############################################
+  # Default path settings -> Fallback source
+
+  # URL of a source (RTSP, RTMP, SRT or any other supported pull protocol)
+  # that is streamed to readers while no publisher is connected.
+  # Can only be used when source is "publisher". It must have the same tracks
+  # and codecs as the publisher. Sources switch on the next keyframe.
+  fallbackSource: ""
+  # How the fallback source is connected:
+  #   preconnect: always.
+  #   ondemand: only while no publisher is present. If it does not connect
+  #     within 10 seconds, readers are disconnected.
+  fallbackSourceMode: preconnect
+
+  ###############################################
   # Default path settings -> Record
 
   # Record streams to disk.

@@ -296,6 +296,7 @@ type Stream struct {
 	AlwaysAvailable       bool
 	AlwaysAvailableTracks []conf.AlwaysAvailableTrack
 	AlwaysAvailableFile   string
+	Swappable             bool // sub streams can replace each other; timestamps continue across swaps
 	WriteQueueSize        uint64
 	UDPMaxPayloadSize     uint64
 	RTSPEncryption        conf.Encryption
@@ -308,6 +309,7 @@ type Stream struct {
 	offlineDesc          *description.Session
 	mutex                sync.RWMutex
 	subStream            *SubStream
+	pendingActivation    atomic.Pointer[pendingActivation]
 	offlineSubStream     *offlineSubStream
 	inboundBytes         atomic.Uint64
 	outboundBytes        atomic.Uint64
@@ -367,6 +369,7 @@ func (s *Stream) Initialize() error {
 		sm := &streamMedia{
 			origMedia:                       origMedia,
 			alwaysAvailable:                 s.AlwaysAvailable,
+			swappable:                       s.Swappable,
 			rtspRTPMaxUnencryptedPacketSize: s.rtspRTPMaxUnencryptedPacketSize,
 			rtspRTPMaxPayloadSize:           s.rtspRTPMaxPayloadSize,
 			replaceNTP:                      s.ReplaceNTP,

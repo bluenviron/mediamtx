@@ -41,6 +41,7 @@ func randUint32() (uint32, error) {
 type streamFormat struct {
 	origFormat                      format.Format
 	alwaysAvailable                 bool
+	swappable                       bool
 	rtspRTPMaxUnencryptedPacketSize int
 	rtspRTPMaxPayloadSize           int
 	replaceNTP                      bool
@@ -64,6 +65,9 @@ type streamFormat struct {
 	timeInitialized bool
 	lastPTS         time.Duration
 	lastSystemTime  time.Time
+	frameDuration   time.Duration
+
+	lastSeq uint16
 }
 
 func (sf *streamFormat) initialize() error {
@@ -78,10 +82,19 @@ func (sf *streamFormat) initialize() error {
 	sf.formatUpdater = newFormatUpdater(sf.outFormat)
 	sf.unitRemuxer = newUnitRemuxer(sf.outFormat)
 
-	if sf.replaceNTP {
+	if sf.replaceNTP || sf.swappable {
 		sf.ntpEstimator = &ntpestimator.Estimator{
 			ClockRate: sf.outFormat.ClockRate(),
 		}
+	}
+
+	if sf.swappable {
+		var err error
+		sf.rtpTimeOffset, err = randUint32()
+		if err != nil {
+			return err
+		}
+		sf.lastSeq = uint16(sf.rtpTimeOffset)
 	}
 
 	sf.onDatas = make(map[*Reader]OnDataFunc)
