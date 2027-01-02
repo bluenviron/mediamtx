@@ -11,6 +11,7 @@ import (
 	"github.com/bluenviron/gortsplib/v5"
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
+	"github.com/bluenviron/mediacommon/v2/pkg/bufferedreadseeker"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
@@ -40,8 +41,14 @@ func mediasFromAlwaysAvailableFile(alwaysAvailableFile string) ([]*description.M
 	}
 	defer f.Close()
 
+	br := &bufferedreadseeker.ReadSeeker{R: f}
+	err = br.Initialize()
+	if err != nil {
+		return nil, err
+	}
+
 	var presentation pmp4.Presentation
-	err = presentation.Unmarshal(f)
+	err = presentation.Unmarshal(br)
 	if err != nil {
 		return nil, err
 	}

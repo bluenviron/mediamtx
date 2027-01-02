@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/base"
+	"github.com/bluenviron/mediacommon/v2/pkg/bufferedreadseeker"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
 
@@ -233,8 +234,14 @@ func checkAlwaysAvailableFile(fpath string) error {
 		return err
 	}
 
+	br := &bufferedreadseeker.ReadSeeker{R: f}
+	err = br.Initialize()
+	if err != nil {
+		return err
+	}
+
 	var presentation pmp4.Presentation
-	err = presentation.Unmarshal(f)
+	err = presentation.Unmarshal(br)
 	if err != nil {
 		return err
 	}
