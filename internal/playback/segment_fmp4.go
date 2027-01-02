@@ -11,12 +11,24 @@ import (
 	"time"
 
 	amp4 "github.com/abema/go-mp4"
+	"github.com/bluenviron/mediacommon/v2/pkg/bufferedreadseeker"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 
 	"github.com/bluenviron/mediamtx/internal/recordstore"
 )
 
 const concatenationTolerance = 1 * time.Second
+
+type readSeekerAt interface {
+	io.Reader
+	io.Seeker
+	io.ReaderAt
+}
+
+type bufferedReadSeekerAt struct {
+	*bufferedreadseeker.ReadSeeker
+	io.ReaderAt
+}
 
 func durationGoToMp4(v time.Duration, timeScale uint32) int64 {
 	timeScale64 := int64(timeScale)
@@ -97,7 +109,7 @@ func segmentFMP4CanBeConcatenated(
 
 func segmentFMP4MuxParts(
 	ctx context.Context,
-	r readSeekerAt,
+	src readSeekerAt,
 	startDTS time.Duration,
 	duration time.Duration,
 	tracks []*fmp4.InitTrack,
@@ -117,6 +129,16 @@ func segmentFMP4MuxParts(
 	)
 
 	// we are starting after ftyp and moov, which have already been read by SegmentFMP4ReadHeader
+
+	// buffer sequential fragment metadata reads
+	r := &bufferedReadSeekerAt{
+		ReadSeeker: &bufferedreadseeker.ReadSeeker{R: src},
+		ReaderAt:   src,
+	}
+	err := r.Initialize()
+	if err != nil {
+		return 0, err
+	}
 
 	moofPos, err := r.Seek(0, io.SeekCurrent)
 	if err != nil {
@@ -400,10 +422,4 @@ outer:
 	}
 
 	return segmentDuration, nil
-}
-
-type readSeekerAt interface {
-	io.Reader
-	io.Seeker
-	io.ReaderAt
 }
