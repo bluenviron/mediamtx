@@ -243,6 +243,10 @@ func (f *formatMPEGTS) initialize() bool {
 					})
 
 			case *rtspformat.Opus:
+				if forma.ChannelCount < 1 || forma.ChannelCount > 8 {
+					continue
+				}
+
 				track := addTrack(&tscodecs.Opus{
 					Desc: &substructs.OpusAudioDescriptor{
 						ChannelConfigCode: uint8(forma.ChannelCount),
@@ -382,7 +386,7 @@ func (f *formatMPEGTS) initialize() bool {
 					})
 
 			case *rtspformat.AC3:
-				track := addTrack(&tscodecs.AC3{})
+				track := addTrack(&tscodecs.AC3{ChannelCount: forma.ChannelCount})
 
 				f.ri.reader.OnData(
 					media,
@@ -431,7 +435,8 @@ func (f *formatMPEGTS) initialize() bool {
 	f.mw = &mpegts.Writer{W: f.bw, Tracks: tracks}
 	err := f.mw.Initialize()
 	if err != nil {
-		panic(err)
+		f.ri.Log(logger.Warn, "unable to initialize MPEG-TS writer: %v", err)
+		return false
 	}
 
 	f.ri.Log(logger.Info, "recording %s",

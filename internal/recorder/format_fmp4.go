@@ -614,8 +614,17 @@ func (f *formatFMP4) initialize() bool {
 					})
 
 			case *rtspformat.Opus:
+				params, err := opus.ParamsFromChannelCount(origFormat.ChannelCount)
+				if err != nil {
+					continue
+				}
+
 				codec := &mcodecs.Opus{
-					ChannelCount: origFormat.ChannelCount,
+					ChannelCount:         origFormat.ChannelCount,
+					ChannelMappingFamily: params.ChannelMappingFamily,
+					StreamCount:          params.StreamCount,
+					CoupledCount:         params.CoupledCount,
+					ChannelMapping:       params.ChannelMapping,
 				}
 				track := addTrack(origFormat, codec)
 
@@ -630,15 +639,15 @@ func (f *formatFMP4) initialize() bool {
 						pts := u.PTS
 
 						for _, packet := range u.Payload.(unit.PayloadOpus) {
-							err := track.write(&formatFMP4Sample{
+							err2 := track.write(&formatFMP4Sample{
 								Sample: &fmp4.Sample{
 									Payload: packet,
 								},
 								dts: pts,
 								ntp: u.NTP.Add(timestampToDuration(pts-u.PTS, clockRate)),
 							})
-							if err != nil {
-								return err
+							if err2 != nil {
+								return err2
 							}
 
 							pts += opus.PacketDuration2(packet)
@@ -762,14 +771,17 @@ func (f *formatFMP4) initialize() bool {
 					})
 
 			case *rtspformat.AC3:
+				params, err := ac3.ParamsFromChannelCountAndSampleRate(origFormat.ChannelCount, origFormat.SampleRate)
+				if err != nil {
+					continue
+				}
+
 				codec := &mcodecs.AC3{
-					SampleRate:   origFormat.SampleRate,
-					ChannelCount: origFormat.ChannelCount,
-					Bsid:         8,
-					Bsmod:        0,
-					Acmod:        7,
-					LfeOn:        true,
-					BitRateCode:  7,
+					Fscod:       params.Fscod,
+					Bsid:        8,
+					Acmod:       params.Acmod,
+					LfeOn:       params.LfeOn,
+					BitRateCode: 7,
 				}
 				track := addTrack(origFormat, codec)
 
@@ -798,8 +810,7 @@ func (f *formatFMP4) initialize() bool {
 
 							if !parsed {
 								parsed = true
-								codec.SampleRate = syncInfo.SampleRate()
-								codec.ChannelCount = bsi.ChannelCount()
+								codec.Fscod = syncInfo.Fscod
 								codec.Bsid = bsi.Bsid
 								codec.Bsmod = bsi.Bsmod
 								codec.Acmod = bsi.Acmod
